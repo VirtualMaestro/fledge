@@ -1,0 +1,110 @@
+// Nested containers, item moves and an undo stack of at most 32 commands. Usage: inventory_undo FRAMES
+struct Item { id: int, name: str, count: int, inside: Bag? }
+struct Bag { label: str, room: int, items: [Item] }
+enum Command { Take(Item), Drop(Item, int), Move(Bag, Bag, Item), Rename(Item, str) }
+struct Player { bag: Bag, chest: Bag, undo: [Command], names: {str: int}, made: int }
+
+fn weight(b: Bag) -> int {
+	var w = 0
+	for it in b.items {
+		w += it.count
+		if let inner = it.inside { w += weight(inner)+1 }
+	}
+	return w
+}
+
+fn index_of(b: Bag, id: int) -> int {
+	for i in 0..len(b.items) {
+		if b.items[i].id==id { return i }
+	}
+	return -1
+}
+
+fn new_item(p: Player, seed: int) -> Item {
+	p.made += 1
+	let name = "item-"+str(seed%17)
+	var inner: Bag? = none
+	if seed%5==0 {
+		let pouch = Bag { label: "pouch of "+name, room: 2, items: [] }
+		push(pouch.items, Item { id: -p.made, name: "gem", count: seed%3+1, inside: none })
+		inner = pouch
+	}
+	return Item { id: p.made, name: name, count: seed%4+1, inside: inner }
+}
+
+fn record(p: Player, c: Command) {
+	push(p.undo, c)
+	if len(p.undo)>32 { remove(p.undo, 0) }
+}
+
+fn take(p: Player, it: Item) {
+	push(p.bag.items, it)
+	p.names[it.name] = get(p.names, it.name, 0)+1
+	record(p, Take(it))
+}
+
+fn drop_at(p: Player, i: int) {
+	let it = remove(p.bag.items, i)
+	record(p, Drop(it, i))
+}
+
+fn move_first(p: Player, from: Bag, to: Bag) {
+	if len(from.items)==0||len(to.items)>=to.room { return }
+	let it = remove(from.items, 0)
+	push(to.items, it)
+	record(p, Move(from, to, it))
+}
+
+fn undo(p: Player) {
+	if len(p.undo)==0 { return }
+	match pop(p.undo) {
+		Take(it) => {
+			let i = index_of(p.bag, it.id)
+			if i>=0 { remove(p.bag.items, i) }
+		}
+		Drop(it, i) => insert(p.bag.items, min(i, len(p.bag.items)), it)
+		Move(from, to, it) => {
+			let i = index_of(to, it.id)
+			if i>=0 {
+				remove(to.items, i)
+				push(from.items, it)
+			}
+		}
+		Rename(it, old) => {
+			it.name = old
+		}
+	}
+}
+
+fn describe(b: Bag) -> str {
+	let out: [str] = []
+	for it in b.items {
+		var s = it.name+"x"+str(it.count)
+		if let inner = it.inside { s += "("+describe(inner)+")" }
+		push(out, s)
+	}
+	return b.label+": "+join(out, " ")
+}
+
+fn main() {
+	let p = Player { bag: Bag { label: "bag", room: 12, items: [] }, chest: Bag { label: "chest", room: 20, items: [] }, undo: [], names: {}, made: 0 }
+	var sum: long = 0
+	var most = 0
+	for f in 0..int(args()[0]) {
+		let act = (f*7+f/13)%11
+		if act<4&&len(p.bag.items)<p.bag.room { take(p, new_item(p, f)) }
+		else if act<6&&len(p.bag.items)>0 { drop_at(p, f%len(p.bag.items)) }
+		else if act==6 { move_first(p, p.bag, p.chest) }
+		else if act==7 { move_first(p, p.chest, p.bag) }
+		else if act==8&&len(p.bag.items)>0 {
+			let it = p.bag.items[f%len(p.bag.items)]
+			record(p, Rename(it, it.name))
+			it.name = "renamed-"+str(f%9)
+		} else { undo(p) }
+		if len(p.chest.items)>=p.chest.room { p.chest.items = [] }
+		sum = (sum*31+weight(p.bag)+weight(p.chest)+len(describe(p.bag)))%1000000007
+		most = max(most, len(p.bag.items)+len(p.chest.items)+len(p.undo)+len(p.names))
+	}
+	print(sum)
+	print($"most {most} made {p.made>0} {describe(p.chest)}")
+}

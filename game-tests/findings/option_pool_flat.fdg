@@ -1,0 +1,22 @@
+// As option_pool.fdg, but each field gets a `Node?` that is already there: flat.
+struct Node { id: int, next: Node? }
+struct Pool { free: Node?, used: Node? }
+fn main() {
+	let p = Pool { free: none, used: none }
+	for i in 0..5 { p.free = Node { id: i, next: p.free } }
+	for f in 0..int(args()[0]) {
+		let top = p.free
+		if let n = top {
+			p.free = n.next
+			n.next = p.used
+			p.used = top
+		}
+		let top2 = p.used
+		if let n = top2 {
+			p.used = n.next
+			n.next = p.free
+			p.free = top2
+		}
+	}
+	if let n = p.free { print(n.id) }
+}

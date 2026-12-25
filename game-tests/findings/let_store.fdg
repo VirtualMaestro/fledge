@@ -1,0 +1,16 @@
+// The live data is two items, but a release build keeps about 40 bytes a round: the text of each round.
+// `w.a = w.b` without the variable, or `var x` before the loop, is flat. Usage: let_store ROUNDS
+struct Item { id: int, tags: [int] }
+struct World { a: Item, b: Item }
+
+fn main() {
+	let w = World { a: Item { id: 1, tags: [1] }, b: Item { id: 2, tags: [2] } }
+	var total: long = 0
+	for i in 0..int(args()[0]) {
+		let x = w.b
+		w.a = x
+		total += len("text "+str(i+1000000)+" of a frame of the game")
+	}
+	w.a.tags = [3]
+	print(total+w.b.tags[0])
+}

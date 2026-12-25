@@ -1,0 +1,107 @@
+// A pool of bullets, cells of a grid that hold linked lists, nodes that go from list to list. Usage: pools_grid FRAMES
+struct Bullet { id: int, x: int, y: int, vx: int, vy: int, life: int, tag: str, next: Bullet? }
+struct Cell { first: Bullet?, count: int }
+struct Pool { free: Bullet?, spare: int, made: int }
+struct World { w: int, h: int, cells: [Cell], pool: Pool, live: int, hits: {int: int} }
+
+fn get_bullet(p: Pool) -> Bullet {
+	if let b = p.free {
+		p.free = b.next
+		b.next = none
+		p.spare -= 1
+		return b
+	}
+	p.made += 1
+	return Bullet { id: p.made, x: 0, y: 0, vx: 0, vy: 0, life: 0, tag: "", next: none }
+}
+
+fn give_back(p: Pool, b: Bullet) {
+	b.next = p.free
+	p.free = b
+	p.spare += 1
+}
+
+fn put(c: Cell, b: Bullet) {
+	b.next = c.first
+	c.first = b
+	c.count += 1
+}
+
+fn take(c: Cell) -> Bullet? {
+	if let b = c.first {
+		c.first = b.next
+		b.next = none
+		c.count -= 1
+		return b
+	}
+	return none
+}
+
+fn fire(w: World, f: int) {
+	let b = get_bullet(w.pool)
+	b.x = f*7%w.w
+	b.y = f*3%w.h
+	b.vx = f%3-1
+	b.vy = f%2*2-1
+	b.life = 5+f%11
+	b.tag = "shot "+str(f%100)
+	put(w.cells[b.y*w.w+b.x], b)
+	w.live += 1
+}
+
+fn move_all(w: World) {
+	let moved = Cell { first: none, count: 0 }
+	for c in w.cells {
+		while true {
+			if let b = take(c) {
+				b.life -= 1
+				if b.life<=0 {
+					give_back(w.pool, b)
+					w.live -= 1
+					continue
+				}
+				b.x = (b.x+b.vx+w.w)%w.w
+				b.y = (b.y+b.vy+w.h)%w.h
+				put(moved, b)
+				continue
+			}
+			break
+		}
+	}
+	while true {
+		if let b = take(moved) {
+			let c = w.cells[b.y*w.w+b.x]
+			put(c, b)
+			if c.count>1 { w.hits[b.id] = get(w.hits, b.id, 0)+1 }
+			continue
+		}
+		break
+	}
+}
+
+fn tags(first: Bullet?) -> str {
+	var out = ""
+	var at = first
+	while true {
+		if let b = at {
+			out += b.tag+";"
+			at = b.next
+			continue
+		}
+		break
+	}
+	return out
+}
+
+fn main() {
+	let w = World { w: 6, h: 5, cells: map(range(0, 30), i => Cell { first: none, count: 0 }), pool: Pool { free: none, spare: 0, made: 0 }, live: 0, hits: {} }
+	var sum: long = 0
+	for f in 0..int(args()[0]) {
+		if f%2==0||f%5==0 { fire(w, f) }
+		move_all(w)
+		let c = w.cells[f%30]
+		sum = (sum*31+c.count*7+len(tags(c.first))+w.live)%1000000007
+	}
+	print(sum)
+	print($"made {w.pool.made} live and spare {w.live+w.pool.spare} hits {len(w.hits)}")
+}

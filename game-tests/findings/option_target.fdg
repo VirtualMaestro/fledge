@@ -1,0 +1,12 @@
+// Each call of `aim` keeps 16 bytes: the box of `some(t)` in the field. Usage: option_target ROUNDS
+struct Unit { id: int, tags: [int], target: Unit? }
+
+fn aim(u: Unit, t: Unit) {
+	u.target = t
+}
+
+fn main() {
+	let units = map(range(0, 4), i => Unit { id: i, tags: [i], target: none })
+	for f in 0..int(args()[0]) { aim(units[f%4], units[(f+1)%4]) }
+	if let t = units[0].target { print(t.id) }
+}

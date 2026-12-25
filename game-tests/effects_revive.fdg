@@ -1,0 +1,113 @@
+// Units with effects that run out, death into a graveyard and revival; targets are other units. Usage: effects_revive FRAMES
+enum Effect { Poison(int, int), Shield(int), Bleed(Unit, int), Bless(str, int) }
+struct Unit { id: int, name: str, hp: int, effects: [Effect], target: Unit?, kills: int }
+struct World { alive: [Unit], dead: [Unit], log: [str], tick: int, deaths: int, revived: int }
+
+fn rnd(w: World, n: int) -> int {
+	w.tick = int((long(w.tick)*48271+11)%2147483647)
+	return w.tick%n
+}
+
+fn spawn_unit(id: int) -> Unit = Unit { id: id, name: "unit"+str(id), hp: 50+id%7, effects: [], target: none, kills: 0 }
+
+fn note(w: World, s: str) {
+	push(w.log, s)
+	if len(w.log)>16 { remove(w.log, 0) }
+}
+
+fn step_effects(w: World, u: Unit) {
+	let next: [Effect] = []
+	for e in u.effects {
+		match e {
+			Poison(dmg, left) => {
+				u.hp -= dmg
+				if left>1 { push(next, Poison(dmg, left-1)) }
+			}
+			Shield(left) => if left>1 { push(next, Shield(left-1)) }
+			Bleed(by, left) => {
+				u.hp -= 1+by.kills%3
+				if left>1&&by.hp>0 { push(next, Bleed(by, left-1)) }
+			}
+			Bless(who, left) => {
+				u.hp += len(who)%4
+				if left>1 { push(next, Bless(who, left-1)) }
+			}
+		}
+	}
+	u.effects = next
+}
+
+fn shielded(u: Unit) -> bool = any(u.effects, e => is_shield(e))
+
+fn is_shield(e: Effect) -> bool {
+	match e {
+		Shield(_) => return true
+		_ => return false
+	}
+}
+
+fn attack(w: World, u: Unit) {
+	if let t = u.target {
+		if t.hp<=0 {
+			u.target = none
+			return
+		}
+		if shielded(t) { return }
+		t.hp -= 3+u.id%4
+		let kind = rnd(w, 5)
+		if len(t.effects)<6 {
+			if kind==0 { push(t.effects, Poison(1+u.id%2, 4)) }
+			if kind==1 { push(t.effects, Bleed(u, 3)) }
+			if kind==2 { push(t.effects, Shield(2)) }
+			if kind==3 { push(u.effects, Bless("priest of "+t.name, 3)) }
+		}
+		if t.hp<=0 {
+			u.kills += 1
+			note(w, u.name+" killed "+t.name)
+		}
+		return
+	}
+	let i = rnd(w, len(w.alive))
+	if w.alive[i].id!=u.id { u.target = w.alive[i] }
+}
+
+fn bury(w: World) {
+	var i = 0
+	while i<len(w.alive) {
+		if w.alive[i].hp<=0 {
+			let u = remove(w.alive, i)
+			u.effects = []
+			u.target = none
+			push(w.dead, u)
+			w.deaths += 1
+		} else { i++ }
+	}
+}
+
+fn revive(w: World) {
+	if len(w.dead)==0 { return }
+	let u = remove(w.dead, 0)
+	u.hp = 40+rnd(w, 20)
+	u.kills = 0
+	push(w.alive, u)
+	w.revived += 1
+	note(w, u.name+" is back")
+}
+
+fn main() {
+	let w = World { alive: map(range(0, 12), i => spawn_unit(i)), dead: [], log: [], tick: 17, deaths: 0, revived: 0 }
+	var sum: long = 0
+	var most = 0
+	for f in 0..int(args()[0]) {
+		for u in w.alive { step_effects(w, u) }
+		for u in w.alive {
+			if u.hp>0 { attack(w, u) }
+		}
+		bury(w)
+		if len(w.alive)<7||f%5==0 { revive(w) }
+		sum = (sum*31+sum(w.alive, u => u.hp)+len(w.log)*w.deaths%97)%1000000007
+		most = max(most, int(sum(w.alive, u => len(u.effects)))+len(w.alive)+len(w.dead)+len(w.log))
+	}
+	print(sum)
+	print($"most {most} last {w.log[len(w.log)-1]} {w.deaths-w.revived}")
+}

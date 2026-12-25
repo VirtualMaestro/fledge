@@ -1,0 +1,115 @@
+// A generic ring queue, timers with callbacks by name, events as an enum, quests that advance. Usage: timers_quests FRAMES
+struct Queue[T] { items: [T?], head: int, size: int }
+struct Quest { id: int, title: str, need: {str: int}, stage: Stage }
+enum Stage { Open, Active(int, [str]), Done(str) }
+enum Event { Killed(str, int), Found(str), Timer(Timer), Quest_done(Quest) }
+struct Timer { at: int, name: str, every: int }
+struct Game { now: int, events: Queue[Event], timers: [Timer], quests: [Quest], done: Queue[str], score: long, made: int }
+
+fn new_queue[T](n: int) -> Queue[T] {
+	let items: [T?] = []
+	for i in 0..n { push(items, none) }
+	return Queue { items: items, head: 0, size: 0 }
+}
+
+fn put[T](q: Queue[T], x: T) {
+	if q.size==len(q.items) { take(q) }
+	q.items[(q.head+q.size)%len(q.items)] = x
+	q.size += 1
+}
+
+fn take[T](q: Queue[T]) -> T? {
+	if q.size==0 { return none }
+	let x = q.items[q.head]
+	q.items[q.head] = none
+	q.head = (q.head+1)%len(q.items)
+	q.size -= 1
+	return x
+}
+
+fn new_quest(g: Game) -> Quest {
+	g.made += 1
+	let kind = g.made%3==0 ? "rat" : g.made%3==1 ? "wolf" : "herb"
+	return Quest { id: g.made, title: "quest "+str(g.made%50)+" for "+kind, need: {kind: 2+g.made%3, "coin": 1}, stage: Open }
+}
+
+fn progress(g: Game, q: Quest, what: str, n: int) {
+	match q.stage {
+		Open => {
+			q.stage = Active(g.now, ["began "+q.title])
+		}
+		Active(since, notes) => {
+			if !has(q.need, what) { return }
+			q.need[what] -= n
+			if len(notes)<4 { push(notes, what+" at "+str(g.now-since)) }
+			if q.need[what]<=0 { remove(q.need, what) }
+			if len(q.need)==0 {
+				q.stage = Done(join(notes, ", "))
+				put(g.events, Quest_done(q))
+			}
+		}
+		Done(_) => {}
+	}
+}
+
+fn handle(g: Game, e: Event) {
+	match e {
+		Killed(what, n) => {
+			for q in g.quests { progress(g, q, what, n) }
+		}
+		Found(what) => {
+			for q in g.quests { progress(g, q, what, 1) }
+		}
+		Timer(t) => {
+			g.score += len(t.name)
+			if t.every>0 { push(g.timers, Timer { at: g.now+t.every, name: t.name, every: t.every }) }
+		}
+		Quest_done(q) => {
+			match q.stage {
+				Done(notes) => put(g.done, q.title+": "+notes)
+				_ => fail_loud(q.title)
+			}
+			let i = find_quest(g, q.id)
+			if i>=0 { g.quests[i] = new_quest(g) }
+		}
+	}
+}
+
+fn fail_loud(s: str) {
+	print("wrong stage "+s)
+	exit(3)
+}
+
+fn find_quest(g: Game, id: int) -> int {
+	for i in 0..len(g.quests) {
+		if g.quests[i].id==id { return i }
+	}
+	return -1
+}
+
+fn run_timers(g: Game) {
+	var i = 0
+	while i<len(g.timers) {
+		if g.timers[i].at<=g.now { put(g.events, Timer(remove(g.timers, i))) } else { i++ }
+	}
+}
+
+fn main() {
+	let g = Game { now: 0, events: new_queue(16), timers: [Timer { at: 3, name: "regen", every: 3 }, Timer { at: 5, name: "spawn wave", every: 7 }], quests: [], done: new_queue(8), score: 0, made: 0 }
+	for i in 0..4 { push(g.quests, new_quest(g)) }
+	var sum: long = 0
+	var most = 0
+	for f in 0..int(args()[0]) {
+		g.now = f
+		run_timers(g)
+		if f%2==0 { put(g.events, Killed(f%4==0 ? "rat" : "wolf", 1+f%2)) }
+		if f%3==0 { put(g.events, Found(f%9==0 ? "coin" : "herb")) }
+		for k in 0..2 {
+			if let e = take(g.events) { handle(g, e) }
+		}
+		sum = (sum*31+g.score%1000+g.events.size+g.made)%1000000007
+		most = max(most, len(g.timers)+len(g.quests)+g.events.size+g.done.size)
+	}
+	print(sum)
+	print($"most {most} made {g.made} {take(g.done)??"none"}")
+}

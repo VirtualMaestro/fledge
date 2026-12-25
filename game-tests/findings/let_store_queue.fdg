@@ -1,0 +1,26 @@
+struct Node { id: int, next: Node? }
+struct World { top: Node? }
+fn show(first: Node?) -> str {
+	var out = ""
+	var at = first
+	while true {
+		if let n = at {
+			out += str(n.id)+","
+			at = n.next
+			continue
+		}
+		break
+	}
+	return out
+}
+fn main() {
+	let w = World { top: none }
+	for i in 0..10 { w.top = Node { id: 1000000+i, next: w.top } }
+	var total: long = 0
+	for i in 0..int(args()[0]) {
+		if let n = w.top { w.top = n.next }
+		w.top = Node { id: 1000000+i, next: w.top }
+		total += len(show(w.top))
+	}
+	print(total)
+}

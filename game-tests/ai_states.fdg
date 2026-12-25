@@ -1,0 +1,100 @@
+// Agents whose state is an enum that holds a path or a target; paths come from a search on a grid. Usage: ai_states FRAMES
+struct Pos { x: int, y: int }
+enum State { Idle(int), Walk([Pos], int), Chase(Agent, [Pos]), Flee(Pos, str) }
+struct Agent { id: int, at: Pos, state: State, seen: {str: int}, last: State }
+struct Map { w: int, h: int, wall: [bool] }
+
+fn free(m: Map, x: int, y: int) -> bool = x>=0&&y>=0&&x<m.w&&y<m.h&&!m.wall[y*m.w+x]
+
+fn path(m: Map, from: Pos, to: Pos) -> [Pos] {
+	let prev = array(m.w*m.h, -1)
+	let start = from.y*m.w+from.x
+	let goal = to.y*m.w+to.x
+	let queue = [start]
+	prev[start] = start
+	var at = 0
+	while at<len(queue)&&prev[goal]<0 {
+		let c = queue[at]
+		at++
+		for d in 0..4 {
+			let x = c%m.w+(d==0 ? 1 : d==1 ? -1 : 0)
+			let y = c/m.w+(d==2 ? 1 : d==3 ? -1 : 0)
+			if free(m, x, y)&&prev[y*m.w+x]<0 {
+				prev[y*m.w+x] = c
+				push(queue, y*m.w+x)
+			}
+		}
+	}
+	let out: [Pos] = []
+	if prev[goal]<0 { return out }
+	var c = goal
+	while c!=start {
+		push(out, Pos { x: c%m.w, y: c/m.w })
+		c = prev[c]
+	}
+	reverse(out)
+	return out
+}
+
+fn dist(a: Pos, b: Pos) -> int = abs(a.x-b.x)+abs(a.y-b.y)
+
+fn name(s: State) -> str {
+	match s {
+		Idle(n) => return "idle"+str(n%3)
+		Walk(p, i) => return "walk"+str(len(p)-i)
+		Chase(a, _) => return "chase"+str(a.id)
+		Flee(_, why) => return "flee "+why
+	}
+}
+
+fn think(m: Map, all: [Agent], a: Agent, f: int) {
+	let old = a.state
+	match a.state {
+		Idle(n) => {
+			if n>0 { a.state = Idle(n-1) }
+			else if f%3==0 {
+				let other = all[(a.id+1+f%2)%len(all)]
+				a.state = Chase(other, path(m, a.at, other.at))
+			} else {
+				let to = Pos { x: (f*5+a.id)%m.w, y: (f*3+a.id*2)%m.h }
+				if free(m, to.x, to.y) { a.state = Walk(path(m, a.at, to), 0) }
+			}
+		}
+		Walk(p, i) => {
+			if i<len(p) {
+				a.at = p[i]
+				a.state = Walk(p, i+1)
+			} else { a.state = Idle(2) }
+		}
+		Chase(t, p) => {
+			if len(p)==0 { a.state = Flee(t.at, "from "+str(t.id)) }
+			else {
+				a.at = p[0]
+				a.state = dist(a.at, t.at)<=1 ? Idle(3) : Chase(t, p[1..])
+			}
+		}
+		Flee(from, why) => {
+			if dist(a.at, from)>4||f%7==0 { a.state = Idle(1) }
+			else if free(m, a.at.x+1, a.at.y) { a.at = Pos { x: a.at.x+1, y: a.at.y } }
+			else { a.state = Idle(len(why)%3) }
+		}
+	}
+	a.last = old
+	let k = name(a.state)
+	a.seen[k] = get(a.seen, k, 0)+1
+}
+
+fn main() {
+	let m = Map { w: 10, h: 8, wall: map(range(0, 80), i => i%10==4&&i/10!=3) }
+	let all = map(range(0, 4), i => Agent { id: i, at: Pos { x: i, y: i }, state: Idle(i), seen: {}, last: Idle(0) })
+	var sum: long = 0
+	var most = 0
+	for f in 0..int(args()[0]) {
+		think(m, all, all[f%4], f)
+		let a = all[(f+1)%4]
+		sum = (sum*31+a.at.x*8+a.at.y+len(name(a.last)))%1000000007
+		most = max(most, int(sum(all, b => len(b.seen))))
+	}
+	print(sum)
+	print($"most {most} {name(all[0].state)} {name(all[3].last)}")
+}

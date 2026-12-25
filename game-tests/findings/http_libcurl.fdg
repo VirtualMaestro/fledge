@@ -1,0 +1,22 @@
+// A handler that asks its own server, with one thread. Usage: http_libcurl; prints the answer and the time.
+use http
+use time
+
+var port = 0
+
+fn answer(r: http.Request) -> http.Response {
+	if r.path=="/inner" { return http.text(200, "inner") }
+	let a = http.get("http://127.0.0.1:"+http.query(r, "port")+"/inner")
+	if let ok = a { return http.text(200, "got "+ok.body) } else e { return http.text(502, str(e)) }
+}
+
+fn main() {
+	let o = http.options()
+	o.threads = 1
+	if let s = http.start_with(0, o, answer) {
+		let from = time.now()
+		if let r = http.get($"http://127.0.0.1:{s.port}/outer?port={s.port}") { print($"{r.status} {r.body}") } else e { print($"error {e}") }
+		print($"{int(time.now()-from)} ms")
+		http.stop(s)
+	} else e { print(str(e)) }
+}

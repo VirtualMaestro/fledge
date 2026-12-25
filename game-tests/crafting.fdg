@@ -1,0 +1,78 @@
+// Recipes that need other recipes, a stock, orders that wait, a cache of plans. Usage: crafting FRAMES
+struct Recipe { out: str, parts: {str: int}, time: int }
+struct Plan { steps: [str], cost: {str: int}, total: int }
+struct Order { what: str, left: int, plan: Plan?, by: str }
+struct Shop { book: {str: Recipe}, stock: {str: int}, orders: [Order], plans: {str: Plan}, history: [Order], sold: int }
+
+fn recipe(out: str, parts: {str: int}, time: int) -> Recipe = Recipe { out: out, parts: parts, time: time }
+
+fn make_plan(s: Shop, what: str, n: int, p: Plan) {
+	if !has(s.book, what) {
+		p.cost[what] = get(p.cost, what, 0)+n
+		return
+	}
+	let r = s.book[what]
+	for k in keys(r.parts) { make_plan(s, k, r.parts[k]*n, p) }
+	push(p.steps, what+"*"+str(n))
+	p.total += r.time*n
+}
+
+fn plan_for(s: Shop, what: str) -> Plan {
+	if has(s.plans, what) { return s.plans[what] }
+	let p = Plan { steps: [], cost: {}, total: 0 }
+	make_plan(s, what, 1, p)
+	s.plans[what] = p
+	return p
+}
+
+fn can(s: Shop, p: Plan) -> bool = all(keys(p.cost), k => get(s.stock, k, 0)>=p.cost[k])
+
+fn work(s: Shop) {
+	let waiting: [Order] = []
+	for o in s.orders {
+		if let p = o.plan {
+			if can(s, p) {
+				for k in keys(p.cost) { s.stock[k] -= p.cost[k] }
+				o.left -= p.total
+				o.plan = none
+			}
+			push(waiting, o)
+			continue
+		}
+		o.left -= 2
+		if o.left<=0 {
+			s.sold += 1
+			push(s.history, o)
+			if len(s.history)>10 { remove(s.history, 0) }
+		} else { push(waiting, o) }
+	}
+	s.orders = waiting
+}
+
+fn report(s: Shop) -> str {
+	let names = map(s.orders, o => o.what+"/"+o.by)
+	sort(names)
+	return join(names, ",")
+}
+
+fn main() {
+	let book = {"plank": recipe("plank", {"wood": 2}, 1), "nail": recipe("nail", {"iron": 1}, 1), "box": recipe("box", {"plank": 4, "nail": 6}, 3), "cart": recipe("cart", {"box": 1, "plank": 3, "wheel": 4}, 9), "wheel": recipe("wheel", {"plank": 1, "nail": 2}, 2)}
+	let s = Shop { book: book, stock: {}, orders: [], plans: {}, history: [], sold: 0 }
+	let goods = keys(book)
+	var sum: long = 0
+	var most = 0
+	for f in 0..int(args()[0]) {
+		s.stock["wood"] = min(get(s.stock, "wood", 0)+3, 500)
+		s.stock["iron"] = min(get(s.stock, "iron", 0)+2, 500)
+		if len(s.orders)<8 {
+			let what = goods[f*7%len(goods)]
+			push(s.orders, Order { what: what, left: 20, plan: plan_for(s, what), by: "client "+str(f%40) })
+		}
+		if f%50==49 { s.plans = {} }
+		work(s)
+		sum = (sum*31+len(report(s))+s.stock["wood"]+s.sold%100)%1000000007
+		most = max(most, len(s.orders)+len(s.history)+len(s.plans))
+	}
+	print(sum)
+	print($"most {most} sold {s.sold} {s.history[0].what} {join(plan_for(s, "cart").steps, " ")}")
+}
