@@ -1,4 +1,4 @@
-own: a literal may hold an older value next to one that a call makes
+# own: a literal may hold an older value next to one that a call makes
 
 Hi Alex,
 
@@ -33,3 +33,11 @@ The change is only in `src/own.rs`. `tn_keep_made` can already leave a part wher
 
 If one of the first two does not hold, the loop frees nothing, as before. A `c ? old : new` also stays as it was, because the compiler can't know which of the two it gets.
 
+Tests:
+- `tests/ok/keep_mixed.fdg`: older parts in structs, enums, literals in literals, lists and maps, places that lose the older part before or after, and the two cases that are refused.
+- I removed each of the conditions in turn (six small changes), and the test fails for every one of them under ASan.
+- `tests/memory/mixed_store.fdg` for the memory.
+
+On Linux x64 I ran `PART=ok tests/run.sh`, `tests/memory.sh --short`, and the replaced, rounds, movefuzz, semantics, spec, fmt, lsp, repo, hot, emit_c, combos, threads and interp_lite scripts, all green. Not the rest of the suite, and nothing on macOS or Windows. It merges cleanly with #6, which touches the same file.
+
+Cheers

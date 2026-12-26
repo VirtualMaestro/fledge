@@ -1,4 +1,4 @@
-own: a literal under a name in a function may not hold a value from elsewhere
+# own: a literal under a name in a function may not hold a value from elsewhere
 
 Hi Alex,
 
