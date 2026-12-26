@@ -23,7 +23,8 @@ TOML 4,000 documents; `fixed` 3,000 inputs; `collections` with simple models (`p
 
 ## Not looked at
 
-audio, com, hot, js, llm, mobile, objc, postgres, shaders on a GPU, vk, wasm, webgl, webgpu, window; packages and agents
-only read.
+audio, com, js, llm, mobile, objc, postgres, shaders on a GPU, vk, wasm, webgl, webgpu, window; agents only read.
+packages.md: versions, hashes, vendor, offline, capabilities and `internal` tried with local git repositories, no index server.
 
-`probes/export/` is a library and a C host for export.md, `probes/embed.c` a host for embedding.md: no difference found.
+`probes/export/` is a library and a C host for export.md, `probes/embed.c` a host for embedding.md, `probes/hot.py` for
+hot.md (`run --hot`, not `watch`): no difference found.
