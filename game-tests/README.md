@@ -164,6 +164,6 @@ Long runs of `loop_fuzz.py` then found a bug in main itself: a value with a seco
 (`fix-double-free`, `outbox/pull-request-double-free.md`).
 
 `tools/data_fuzz.py` writes programs with functions, closures, options, enums, maps and nested loops over linked data; every
-function works on a few places only, so that they meet more often. `tools/reduce.py` makes a program that fails smaller. The
+function works on a few places only, so that they meet more often. `tools/reduce_asan.py` makes a program that fails smaller. The
 first long run found a bug in #16: `push(w.a, wrap(node(i)).opt??w.a[0])` kept a value of the round as an older one
 (`outbox/comment-mixed-store.md`).
