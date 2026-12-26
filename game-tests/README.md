@@ -1,22 +1,53 @@
 # Game programs as tests
 
 Written from outside to find programs on which Fledge is wrong or keeps memory. Commit `3a66fcb`, Linux x64, clang 18.
-The compiler and the runtime are not changed on this branch; a fix for finding 1 is on `fix-let-store`.
+The compiler and the runtime are not changed on this branch: each fix has a branch of its own, `fix-*` or `docs-*`.
 
-## Findings
+## What was sent to the author
 
-Drafts of issues, not sent. Each has its smallest programs next to it.
+24 pull requests and 8 issues, all open on 26 December 2026. The texts are in `outbox/`.
 
-| Draft | In short | Known limit? |
-|---|---|---|
-| [1](findings/1-let-store.md) | `let x = w.b`, `w.a = x` in a loop keeps every text of the loop; `w.a = w.b` does not | not written down |
-| [2](findings/2-http-libcurl.md) | `https_proxy` in the environment makes `http.get` in a handler hold the thread | blocking: yes; that a proxy variable does it, also for `no_proxy` hosts: no |
-| [3](findings/3-option-boxes.md) | `u.target = t` in a function, and object pools, keep 16 bytes a store | not written down |
-| [4](findings/4-spec-gaps.md) | six questions about built-ins that the spec does not answer | gaps of the spec |
-| [5](findings/5-generics.md) | `T!E`, types from the result, and `abs` of u64 in generics are not as written | the spec and the compiler differ |
-| 7: [programs](findings/7-calls), [text](outbox/issue-calls.md) | a function that moves or stores an existing value makes the calling loop free nothing | "Limits" names other cases |
-| 8: [programs](findings/8-callee-let), [text](outbox/pull-request-callee-let.md) | **use after free**: `let b = Box { item: p.cur }`, `p.last = b` in a function | no |
-| 9: [programs](findings/9-mixed-store), [text](outbox/pull-request-mixed-store.md) | `Chase(w.units[i], path(m))` and `c ? a : b` of older values stop a loop from freeing | not written down |
+| Pull request | In short |
+|---|---|
+| **Memory** | |
+| [#6](https://github.com/chromealex/fledge/pull/6) [text](outbox/pull-request-let-store.md) | `let x = w.b`, `w.a = x` in a loop kept every text of the loop ([finding 1](findings/1-let-store.md)) |
+| [#15](https://github.com/chromealex/fledge/pull/15) [text](outbox/pull-request-callee-let.md) | **use after free**: `let b = Box { item: p.cur }`, `p.last = b` in a function ([programs](findings/8-callee-let)) |
+| [#16](https://github.com/chromealex/fledge/pull/16) [text](outbox/pull-request-mixed-store.md) | `Chase(w.units[i], path(m))` and `c ? a : b` of older values stopped a loop from freeing ([programs](findings/9-mixed-store)) |
+| [#18](https://github.com/chromealex/fledge/pull/18) [text](outbox/pull-request-two-lets.md) | two values under names in a function that stores them ([programs](findings/10-two-lets)) |
+| [#22](https://github.com/chromealex/fledge/pull/22) [text](outbox/pull-request-callee-loop.md) | a store from a loop of the function into a value that it gives away ([programs](findings/11-loop-in-callee)) |
+| **Language and tools** | |
+| [#8](https://github.com/chromealex/fledge/pull/8) [text](outbox/pull-request-interface-names.md) | a function name in two interfaces called the wrong one |
+| [#19](https://github.com/chromealex/fledge/pull/19) [text](outbox/pull-request-js-numbers.md) | wasm32-browser: u64 above 2^63, small types, texts with a zero byte |
+| [#23](https://github.com/chromealex/fledge/pull/23) [text](outbox/pull-request-rename.md) | `rename` and `query uses` missed places |
+| [#24](https://github.com/chromealex/fledge/pull/24) [text](outbox/pull-request-generic-literal.md) | a wrong field in a generic literal crashed the compiler |
+| [#31](https://github.com/chromealex/fledge/pull/31) [text](outbox/pull-request-stream-stop.md) | an error did not stop the stream of `sum`, `map` .. inside an expression: open files stayed |
+| [#32](https://github.com/chromealex/fledge/pull/32) [text](outbox/pull-request-shader-constants.md) | shaders: wrong values of constants, internal errors |
+| [#33](https://github.com/chromealex/fledge/pull/33) [text](outbox/pull-request-bind.md) | `fledge bind`: overloads, text results, types per processor |
+| **Standard modules** | |
+| [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
+| [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |
+| [#11](https://github.com/chromealex/fledge/pull/11) [text](outbox/pull-request-log-lines.md) | log: a line break made a second line |
+| [#20](https://github.com/chromealex/fledge/pull/20) [text](outbox/pull-request-postgres.md) | postgres: a lost transaction was reported as committed |
+| [#21](https://github.com/chromealex/fledge/pull/21) [text](outbox/pull-request-sqlite-columns.md) | sqlite: columns of a statement after its table changed |
+| [#25](https://github.com/chromealex/fledge/pull/25) [text](outbox/pull-request-mail.md) | mail: names in addresses, long lines, zero bytes |
+| [#26](https://github.com/chromealex/fledge/pull/26) [text](outbox/pull-request-websocket-frames.md) | websocket: text that is not UTF-8, code 1009 |
+| [#27](https://github.com/chromealex/fledge/pull/27) [text](outbox/pull-request-url-parts.md) | url: the host could change on the way through `build` |
+| [#28](https://github.com/chromealex/fledge/pull/28) [text](outbox/pull-request-zip-extract.md) | zip: `extract` hid errors of writing |
+| [#29](https://github.com/chromealex/fledge/pull/29) [text](outbox/pull-request-jobs-seconds.md) | jobs: a time too far away ran at once |
+| **Documentation** | |
+| [#7](https://github.com/chromealex/fledge/pull/7) [text](outbox/pull-request-docs-concurrency.md), [#12](https://github.com/chromealex/fledge/pull/12) [text](outbox/pull-request-docs-small.md) | lines of the spec that did not fit the compiler |
+
+| Issue: the author has to decide | In short |
+|---|---|
+| [#2](https://github.com/chromealex/fledge/issues/2) [text](outbox/issue-http-proxy.md) | `https_proxy` makes `http.get` in a handler hold the thread ([finding 2](findings/2-http-libcurl.md)) |
+| [#3](https://github.com/chromealex/fledge/issues/3) [text](outbox/issue-option-boxes.md) | a `T` stored into a `T?` keeps 16 bytes a store ([finding 3](findings/3-option-boxes.md)) |
+| [#4](https://github.com/chromealex/fledge/issues/4) [text](outbox/issue-spec-gaps.md), [#13](https://github.com/chromealex/fledge/issues/13) [text](outbox/issue-spec-language.md) | what the spec does not say about the language and its built-ins |
+| [#5](https://github.com/chromealex/fledge/issues/5) [text](outbox/issue-generics.md) | `T!E`, types from the result, `abs` of u64 in generics |
+| [#14](https://github.com/chromealex/fledge/issues/14) [text](outbox/issue-spec-modules.md), [#30](https://github.com/chromealex/fledge/issues/30) [text](outbox/issue-spec-modules-two.md) | small things in the standard modules |
+| [#17](https://github.com/chromealex/fledge/issues/17) [text](outbox/issue-calls.md) | a function that moves or stores an existing value makes the calling loop free nothing ([programs](findings/7-calls)) |
+
+Not tried: `spec/mobile.md` (needs a phone or a Mac), Metal and Direct3D for real, Windows and macOS as a whole.
+Tried without a find: `cli`, `terminal`, `reflect`, `prop`, package versions, the language server, `lint --fix`.
 
 ## On a phone
 
@@ -84,6 +115,20 @@ with one text of 40 bytes made in the same round.
 - `ring`, `undo_enum`, `move_*` in a function: the function stores a value that already exists, so the loop frees nothing.
   spec/memory.md says this in general ("a call to a function that keeps what it gets in other ways").
 - `filter_items` is in spec/memory.md: items that are structs belong to the other array too.
+
+## Random programs
+
+`tools/` holds the generators. Each says in its first lines how to call it.
+
+| Tool | What it compares |
+|---|---|
+| `callee_fuzz.py` | functions that store what they make: the interpreter against release C under ASan |
+| `shader_fuzz.py`, `vkrun.c` | compute shaders: the CPU against SPIR-V on lavapipe, and that HLSL, GLSL and MSL are written |
+| `lint_fix.py` | a program before and after `fledge lint --fix` |
+| `packages_model.py` | versions that `fledge` picks against a model written for the test |
+| `lsp_fuzz.py` | random edits and requests to the language server |
+| `bind_names.py`, `bind_impl.py`, `bind_layout.py` | bindings of random Windows names: they check, compile, and have the layout of mingw |
+| `reduce.py` | makes a failing program smaller |
 
 ## Mutation testing
 
