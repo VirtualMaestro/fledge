@@ -11,15 +11,15 @@ TOML 4,000 documents; `fixed` 3,000 inputs; `collections` with simple models (`p
 
 | Find | Text |
 |---|---|
-| A type with two interfaces that share a function name: the call goes to the one written first | `outbox/pull-request-interface-names.md` |
-| `json.read` and `config.read`: a small type out of its range stops the program | `outbox/pull-request-json-small.md` |
-| `fs.copy(p, p)` empties the file and says ok; a folder into itself makes hundreds of folders | `outbox/pull-request-fs-copy.md` |
-| `log`: a line break in a message makes a second line | `outbox/pull-request-log-lines.md` |
-| Lines of the pages json, tools, globals, fixed and simd | `outbox/pull-request-docs-small.md` |
+| A type with two interfaces that share a function name: the call goes to the one written first | `outbox/pull-request-interface-names.md`, sent as [#8](https://github.com/chromealex/fledge/pull/8) |
+| `json.read` and `config.read`: a small type out of its range stops the program | `outbox/pull-request-json-small.md`, sent as [#9](https://github.com/chromealex/fledge/pull/9) |
+| `fs.copy(p, p)` empties the file and says ok; a folder into itself makes hundreds of folders | `outbox/pull-request-fs-copy.md`, sent as [#10](https://github.com/chromealex/fledge/pull/10) |
+| `log`: a line break in a message makes a second line | `outbox/pull-request-log-lines.md`, sent as [#11](https://github.com/chromealex/fledge/pull/11) |
+| Lines of the pages json, tools, globals, fixed and simd | `outbox/pull-request-docs-small.md`, sent as [#12](https://github.com/chromealex/fledge/pull/12) |
 
 ## Questions
 
-`outbox/issue-spec-language.md` and `outbox/issue-spec-modules.md`.
+`outbox/issue-spec-language.md`, sent as [#13](https://github.com/chromealex/fledge/issues/13), and `outbox/issue-spec-modules.md`, sent as [#14](https://github.com/chromealex/fledge/issues/14).
 
 ## Not looked at
 
