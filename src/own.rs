@@ -1517,8 +1517,12 @@ impl<'a> Walk<'a> {
             EK::Array(v) | EK::Variant(_, _, v) => v.iter().all(|x| self.keeps_as_is(x, l)),
             EK::Map(v) => v.is_empty(),
             // `c ? a : b` of older values, and any other `match` that gives one. `decl` does not know the names of a pattern
-            // here (`x ?? y` has one too): they are as old as the value that the `match` is on.
-            EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_none_or(|x| self.old(x, l) && (a.binds.is_empty() || self.old(&m.on, l)))),
+            // here (`x ?? y` has one too): they are as old as the value that the `match` is on. An arm with a body makes its
+            // value there (`filter` of a stream).
+            EK::Match(m) => {
+                let old = |a: &Arm, x| self.old(x, l) && a.body.is_empty() && (a.binds.is_empty() || self.old(&m.on, l));
+                m.arms.iter().all(|a| a.value.as_ref().is_none_or(|x| old(a, x)))
+            }
             _ => self.old(e, l),
         }
     }
