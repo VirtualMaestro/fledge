@@ -37,6 +37,6 @@ Now `only_used` and the two counters of uses in `own.rs` look into these bodies 
 
 `tests/ok/keep_stream_uses.fdg` has 7 tests: the value in the items, in new arrays, changed by a call, in the stored value itself, taken out with `pop`, and the same in a function. 4 of them panic on main.
 
-RUNLINE
+On Linux x64 I ran `PART=ok tests/run.sh` plus the memory, replaced, rounds, movefuzz, semantics, spec, fmt, lsp, repo, hot, emit_c, combos, threads and interp_lite scripts, all green. It merges cleanly with #6, #15, #16, #18, #22 and #34. I haven't run the rest of the suite, or anything on macOS and Windows.
 
 Cheers
