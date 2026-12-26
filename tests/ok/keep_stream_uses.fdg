@@ -146,3 +146,18 @@ test "in a function that stores it" {
 	assert w.n==2500
 	for i in 0..500 { assert same(w.nums[i], [i, i+1])&&w.nodes[i].v==i&&same(w.nodes[i].kids, [2, i]) }
 }
+
+test "older data in each item" {
+	let w = world()
+	let all = [Node { v: 1, kids: [7] }, Node { v: 2, kids: [8] }]
+	for i in 0..500 {
+		let k = Node { v: i, kids: [i] }
+		w.n += len(map(src(2), x => all[x-1]))
+		push(w.nodes, k)
+		let got = map(src(2), x => all[2-x])
+		w.n += got[0].v+len(filter(map(src(2), x => all[0]), a => a.kids[0]==7))
+		assert len("t"+str(i))>1
+	}
+	assert w.n==3000&&same(all[0].kids, [7])&&same(all[1].kids, [8])
+	for i in 0..500 { assert w.nodes[i].v==i&&same(w.nodes[i].kids, [i]) }
+}

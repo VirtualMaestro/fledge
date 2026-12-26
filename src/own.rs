@@ -477,6 +477,9 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
     let own = own_vars(&f.body);
+    // a store that is in no site would stay in the arena of the round: then the loop frees nothing
+    let known: HashSet<usize, Quickly> = w.sites.iter().map(Site::at).collect();
+    loops.retain(|(.., stores)| stores.iter().all(|a| known.contains(a)));
     if !takes {
         w.born(f, &own, &loops);
     } else {
@@ -484,7 +487,6 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     }
     // candidates: loops that only keep through stores, and make something else that can be freed
     let mut keep: Vec<*const Stmt> = vec![];
-    let known: HashSet<usize, Quickly> = w.sites.iter().map(Site::at).collect();
     fn split_loops(b: &[Stmt], out: &mut HashSet<*const Stmt>) {
         for s in b {
             if matches!(&s.k, SK::Each(_, _, a, ..) if lazy_split(a)) {
@@ -495,11 +497,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     }
     let mut splits = HashSet::new();
     split_loops(&f.body, &mut splits);
-    for (s, cond, body, stores) in loops {
-        // a store that is in no site would stay in the arena of the round: then the loop frees nothing
-        if !stores.iter().all(|a| known.contains(a)) {
-            continue;
-        }
+    for (s, cond, body, _) in loops {
         // `for w in split(..)` makes a piece in each round outside its body (tn_split_next)
         if splits.contains(&s) || w.waste(s, cond, body) || w.replaces(s) {
             keep.push(s);
