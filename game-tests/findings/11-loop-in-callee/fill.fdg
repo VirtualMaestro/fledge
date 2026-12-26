@@ -1,0 +1,23 @@
+struct Item {
+	n: int
+	name: str
+}
+
+struct Shop {
+	items: [Item]
+}
+
+fn add(s: Shop, k: int) {
+	let b: [Item] = []
+	for i in 0..4 {
+		let nm = "item "+str(k+i)
+		push(b, Item { n: k+i, name: nm })
+	}
+	s.items = b
+}
+
+fn main() {
+	let s = Shop { items: [] }
+	add(s, 10)
+	for t in s.items { print($"{t.n} {t.name}") }
+}
