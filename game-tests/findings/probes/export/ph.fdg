@@ -1,0 +1,67 @@
+struct Vec3 {
+	x: f32
+	y: f32
+	z: f32
+}
+
+enum Shape { Ball, Box }
+
+struct Mix {
+	a: u8
+	b: f64
+	s: Shape
+	c: int
+}
+
+enum Bad { Small, Large(int) }
+
+let TABLE = map(range(0, 5), i => i*i)
+
+@export fn step(ps: [Vec3], vs: [Vec3], dt: f32) {
+	for i in 0..len(ps) {
+		let p = ps[i]
+		let v = vs[i]
+		ps[i] = Vec3 { x: p.x+v.x*dt, y: p.y+v.y*dt, z: p.z+v.z*dt }
+	}
+}
+
+@export(ph_version) fn version() -> str { return "1.0" }
+
+@export fn mix(m: Mix) -> Mix = Mix { a: m.a, b: m.b*2.0, s: m.s==Ball ? Box : Ball, c: m.c+1 }
+
+@export fn grow(xs: [int]) -> [int] {
+	xs[0] = 77
+	push(xs, 5)
+	xs[0] = 88
+	return xs
+}
+
+@export fn words(s: str) -> [str] = split(s, " ")
+
+@export fn find(xs: [int], x: int) -> int? {
+	for i in 0..len(xs) { if xs[i]==x { return i } }
+	return none
+}
+
+@export fn opt(x: int?) -> int = x??-1
+
+@export fn num(s: str) -> int! {
+	if s=="big" { fail("too big") }
+	return int(s)
+}
+
+@export fn coded(n: int) -> int!Bad {
+	if n>10 { fail(Large(n)) }
+	if n<0 { fail(Small) }
+	return n
+}
+
+@export fn at(i: int) -> int = TABLE[i]
+
+@export fn apply(f: fn(int) -> int, x: int) -> int = f(x)+1
+
+@export fn adder(n: int) -> fn(int) -> int = x => x+n
+
+@export fn quit() { exit(3) }
+
+@export fn big(n: int) -> str = join(array(n, "x"), "")

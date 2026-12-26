@@ -11,7 +11,6 @@ I compared json, csv, url, base64, hex, time, regex, unicode, crypto, inflate an
 6. **`memory.md` on long texts.** "Replaced values" says that texts of more than 4 KB are not freed when a loop replaces them, "Limits" says that texts of more than 64 KB are freed only at exit. What I measured: `d.t = base+str(i)` is flat up to 4 KB and grows from there on (10,000 rounds of 10 KB: 101 MB, in all modes), while a local `let t = read_file(..)` of 200 KB is flat. So the line under "Limits" seems too strict for locals and too loose for fields.
 7. **`zip.extract` over its own archive.** If `a.zip` has an entry named `a.zip` and is extracted into its own folder, the entry replaces the archive while it is being read. The call stops with "the archive is damaged", and the other entries are lost. Should such an entry be refused?
 8. **`fs.rename` of a link onto its own file.** After `echo keep > f; ln -s f s`, `fs.rename("s", "f")` leaves only a link `f -> f`, and the content is gone. That is what `rename(2)` does, while `mv` refuses it. Is the plain system call what you want here?
-9. **`fledge test --only`.** `--only FILE:LINE` with a line where no test starts gives `"ok":true,"passed":0` and exit code 0. With `--filter` and `--in` "nothing was tested" is FDG0031 and exit code 2. Is the difference meant for `verify`?
 
 Tested on Linux x64 with 3a66fcb.
 

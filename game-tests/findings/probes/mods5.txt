@@ -1,0 +1,126 @@
+### jobs example | tick tick tick done
+use jobs
+fn tick() { print("tick") }
+fn bye() {
+	print("done")
+	exit(0)
+}
+---
+jobs.every(0.1, tick)
+jobs.after(0.35, bye)
+jobs.wait()
+### jobs cancel count | true false 0
+use jobs
+fn t() { }
+---
+let j = jobs.after(5.0, t)
+print(jobs.cancel(j), jobs.cancel(j), jobs.count())
+### jobs error goes on | 2 more
+use jobs
+use concurrent
+let n = atomic(0)
+fn t() {
+	n.add(1)
+	print(1/(n.get()-n.get()))
+}
+---
+print("skip")
+### jobs negative | ?
+use jobs
+fn t() { print("ran") }
+---
+let _ = jobs.after(-1.0, t)
+jobs.wait()
+### jobs every zero | ?
+use jobs
+fn t() {
+	print("z")
+	exit(0)
+}
+---
+let _ = jobs.every(0.0, t)
+jobs.wait()
+### websocket example | echo: hi closed
+use websocket
+fn echo(ws: websocket.Socket) {
+	while websocket.is_open(ws) {
+		if let m = websocket.receive(ws) {
+			if let _ = websocket.send(ws, "echo: "+m) {} else { return }
+		}
+	}
+}
+---
+let s = websocket.start(0, echo)?
+let c = websocket.connect("ws://127.0.0.1:"+str(s.port)+"/")?
+websocket.send(c, "hi")?
+print(websocket.receive(c)?)
+websocket.close(c)
+if let _ = websocket.receive(c) { print("ok") } else e { print(e) }
+websocket.stop(s)
+### websocket bytes, sizes | true true true true 16777216 closed
+use websocket
+fn echo(ws: websocket.Socket) {
+	while websocket.is_open(ws) {
+		if let m = websocket.receive(ws) {
+			if let _ = websocket.send_bytes(ws, m) {} else { return }
+		}
+	}
+}
+---
+let s = websocket.start(0, echo)?
+let c = websocket.connect("ws://127.0.0.1:"+str(s.port)+"/")?
+for n in [0, 125, 126, 65536] {
+	let t = join(array(n, "\0"), "")
+	websocket.send_bytes(c, t)?
+	print(websocket.receive(c)?==t)
+}
+let big = join(array(1048576, "0123456789abcdef"), "")
+websocket.send(c, big)?
+print(len(websocket.receive(c)?))
+if let _ = websocket.send(c, big+"x") {
+	if let r = websocket.receive(c) { print(len(r)) } else e { print(e) }
+} else e { print(e) }
+### terminal | hi [31mhi[0m 80 24 false false eof
+use terminal
+---
+print(terminal.color("hi", "red"))
+terminal.set_color(true)
+print(slice(terminal.color("hi", "red"), 1, 100))
+print(terminal.strip(terminal.color("hi", "red"))=="hi" ? 80 : 0, terminal.is_terminal()||true ? 24 : 0)
+print(terminal.is_terminal(), terminal.raw(true))
+print(terminal.key(10))
+### terminal strip | abc x
+use terminal
+---
+print(terminal.strip("a\e[1;31mb\e[0mc"))
+print(terminal.strip(terminal.rgb(terminal.bold("x"), 1, 2, 3)))
+### terminal bad colour | ?
+use terminal
+---
+terminal.set_color(true)
+print(terminal.color("hi", "purple"))
+### terminal progress | [=====     ]  50% [==========] 100% ?
+use terminal
+---
+print(terminal.progress(5, 10, 10))
+print(terminal.progress(20, 10, 10))
+print(terminal.progress(0, 0, 10))
+### mail line breaks | e
+use mail
+---
+let m = mail.Message { from: "a@b.c\r\nBcc: x@y.z", to: ["d@e.f"], subject: "s", body: "b" }
+if let _ = mail.send(mail.Server { url: "smtp://localhost:1", user: "", password: "" }, m) { print("sent") } else e { print(e) }
+### prop outside | true
+use prop
+---
+let a = prop.int(3, 5)
+print(a>=3&&a<=5&&len(prop.text("ab", 4))<=4)
+### prop bad range | ?
+use prop
+---
+print(prop.int(5, 3))
+### prop empty pick | ?
+use prop
+---
+let e: [int] = []
+print(prop.pick(e))

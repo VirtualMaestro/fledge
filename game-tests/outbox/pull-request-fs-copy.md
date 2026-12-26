@@ -25,6 +25,6 @@ Things to know:
 
 There are new tests in `tests/ok/std_fs.fdg` and `tests/fs_links.sh`, and the page says it.
 
-TESTED
+I ran `std_fs` with `fledge test` and with `--interpret`, the fs, zip, std, permissions, package_capabilities, spec, fmt and repo tests, and the unit tests of `caps.rs`, on Linux x64. All passed. I did not run the full suite, macOS or Windows.
 
 Cheers

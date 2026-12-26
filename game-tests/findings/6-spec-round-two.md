@@ -23,5 +23,7 @@ TOML 4,000 documents; `fixed` 3,000 inputs; `collections` with simple models (`p
 
 ## Not looked at
 
-audio, com, export, embedding, hot, js, llm, mail, mobile, objc, postgres, shaders on a GPU, terminal, vk, wasm, webgl,
-webgpu, websocket, window; packages and agents only read.
+audio, com, hot, js, llm, mobile, objc, postgres, shaders on a GPU, vk, wasm, webgl, webgpu, window; packages and agents
+only read.
+
+`probes/export/` is a library and a C host for export.md, `probes/embed.c` a host for embedding.md: no difference found.
