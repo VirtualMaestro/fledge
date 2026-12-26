@@ -1368,12 +1368,6 @@ impl<'a> Walk<'a> {
         }
     }
     fn born(&mut self, f: &Func, own: &Ids, loops: &[Could<'a>]) {
-        fn count(e: &Expr, n: &mut HashMap<usize, usize>) {
-            match &e.k {
-                EK::Var(_, v) => *n.entry(*v).or_default() += 1,
-                _ => parts(e, &mut |x| count(x, n)),
-            }
-        }
         if f.name.contains(" parallel ") {
             return;
         }
@@ -1408,12 +1402,6 @@ impl<'a> Walk<'a> {
                 let Some(next) = place(s).and_then(|i| body.get(i + 1)) else { return false };
                 let SK::If(_, yes, no) = &next.k else { return false };
                 if !no.is_empty() || yes.len() != 1 || !std::ptr::eq(site.stmt, &yes[0]) { return false; }
-                fn reads(b: &[Stmt], n: &mut HashMap<usize, usize>) {
-                    for s in b {
-                        for (e, _) in exprs(s) { count(e, n); }
-                        for part in blocks(s) { reads(part, n); }
-                    }
-                }
                 n.clear();
                 reads(body, &mut n);
                 if n.get(v) != Some(&1) { return false; }
@@ -1721,12 +1709,6 @@ pub fn fresh_fn(p: &Prog, values: &Vals, t: &Ty) -> bool {
 /// body (`all.cur = b`): b and the store's address, when b is used only so. Then a function that stores into the data of
 /// its parameters (`Facts::pkeep`) makes b in the arena of that data (`Walk::born_outer`), as `born` does in a loop.
 fn born_top<'a>(p: &Prog, values: &Vals, f: &'a Func, i: usize) -> Option<(usize, &'a Stmt)> {
-    fn count(e: &Expr, v: usize, n: &mut usize) {
-        match &e.k {
-            EK::Var(_, x) => *n += usize::from(*x == v),
-            _ => parts(e, &mut |x| count(x, v, n)),
-        }
-    }
     fn lets(b: &[Stmt], v: usize, n: &mut usize) {
         for s in b {
             *n += usize::from(matches!(s.k, SK::Let(.., x) if x == v));
@@ -1757,10 +1739,28 @@ fn born_top<'a>(p: &Prog, values: &Vals, f: &'a Func, i: usize) -> Option<(usize
         SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Push)), .. }) => (&a[0], &a[1]),
         _ => return None,
     };
-    let mut n = 0;
-    count(value, *v, &mut n);
+    let mut n = HashMap::new();
+    count(value, &mut n);
     let keyed = matches!(&place.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
-    (n == 1 && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, at, values)).then_some((*v, at))
+    (n.get(v) == Some(&1) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, at, values)).then_some((*v, at))
+}
+/// How often each variable is named in an expression, also in the blocks in it: `map` or `count` of a stream is a match
+/// with a loop.
+fn count(e: &Expr, n: &mut HashMap<usize, usize>) {
+    match &e.k {
+        EK::Var(_, v) => *n.entry(*v).or_default() += 1,
+        _ => parts(e, &mut |x| count(x, n)),
+    }
+    if let EK::Match(m) = &e.k {
+        m.arms.iter().for_each(|a| reads(&a.body, n));
+    }
+}
+/// `count` for the statements of a block
+fn reads(b: &[Stmt], n: &mut HashMap<usize, usize>) {
+    for s in b {
+        exprs(s).into_iter().for_each(|(e, _)| count(e, n));
+        blocks(s).into_iter().for_each(|b| reads(b, n));
+    }
 }
 /// Is variable `v` used only in these ways, apart from the store `at` of its value: a number, text or other plain value is
 /// read out of its data, something is stored or pushed into its data (a site of its own), or one of a few built-ins that
@@ -1774,30 +1774,33 @@ fn only_used(b: &[Stmt], v: usize, at: *const Stmt, values: &Vals) -> bool {
         }
     }
     /// the indices of a place
-    fn inside(e: &Expr, v: usize, values: &Vals) -> bool {
+    fn inside(e: &Expr, v: usize, at: *const Stmt, values: &Vals) -> bool {
         match &e.k {
-            EK::Field(x, ..) => inside(x, v, values),
-            EK::Index(x, i) => inside(x, v, values) && uses(i, v, values),
+            EK::Field(x, ..) => inside(x, v, at, values),
+            EK::Index(x, i) => inside(x, v, at, values) && uses(i, v, at, values),
             _ => true,
         }
     }
     fn none(e: &Expr, v: usize) -> bool {
-        let mut ok = !matches!(e.k, EK::Var(_, x) if x == v);
-        parts(e, &mut |x| ok &= none(x, v));
-        ok
+        let mut n = HashMap::new();
+        count(e, &mut n);
+        !n.contains_key(&v)
     }
-    fn uses(e: &Expr, v: usize, values: &Vals) -> bool {
+    fn uses(e: &Expr, v: usize, at: *const Stmt, values: &Vals) -> bool {
         let mine = |e: &Expr| root(e) == Some(v);
         match &e.k {
             EK::Var(_, x) => *x != v,
-            EK::Field(..) | EK::Index(..) if mine(e) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, values),
+            EK::Field(..) | EK::Index(..) if mine(e) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, at, values),
             EK::Fun(..) => none(e, v),
             EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push | B::Join | B::Contains | B::Has | B::Sum | B::Sort | B::Reverse)) => {
-                a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, values) } else { uses(x, v, values) })
+                a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values) } else { uses(x, v, at, values) })
             }
             _ => {
                 let mut ok = true;
-                parts(e, &mut |x| ok &= uses(x, v, values));
+                parts(e, &mut |x| ok &= uses(x, v, at, values));
+                if let EK::Match(m) = &e.k {
+                    ok &= m.arms.iter().all(|a| only_used(&a.body, v, at, values)); // `map(s, x => ..)` of a stream has a loop here
+                }
                 ok
             }
         }
@@ -1808,8 +1811,8 @@ fn only_used(b: &[Stmt], v: usize, at: *const Stmt, values: &Vals) -> bool {
             SK::Assign(l, ..) if std::ptr::eq(s, at) => none(l, v),
             SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Push)), .. }) if std::ptr::eq(s, at) => none(&a[0], v),
             _ if std::ptr::eq(s, at) => false,
-            SK::Assign(l, _, r) if root(l) == Some(v) => !matches!(l.k, EK::Var(..)) && inside(l, v, values) && uses(r, v, values),
-            _ => exprs(s).into_iter().all(|(e, _)| uses(e, v, values)),
+            SK::Assign(l, _, r) if root(l) == Some(v) => !matches!(l.k, EK::Var(..)) && inside(l, v, at, values) && uses(r, v, at, values),
+            _ => exprs(s).into_iter().all(|(e, _)| uses(e, v, at, values)),
         };
         here && blocks(s).into_iter().all(|b| only_used(b, v, at, values))
     })
