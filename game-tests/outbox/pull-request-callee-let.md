@@ -27,3 +27,23 @@ If a loop calls `note(p, i)` now and then and `put(p, i)` each round, `p.last.it
 **The fix.** The literal has to be `strict`, or new as a whole (`new_value`), as for every other value that such a function stores. If it isn't, the function is treated like one that stores `p.cur` directly: the loop frees nothing, which is safe.
 
 It only makes the set of these functions smaller. `tests/memory/callee.fdg` stays flat at 2 MB.
+
+Tests: `tests/ok/keep_callee_let.fdg` has five cases, and four of them fail without the change, under `run` and as release builds. The last one, about a younger value that the function gets, needs ASan to show it (`tests/memory.sh`). This program prints 4016000 as a release build, where 2015890 is right (`P` is `{ log: [Box], cur: Item }` here):
+
+```
+fn main() {
+	let log: [Box] = []
+	var s = 0
+	for i in 0..2000 {
+		let p = P { log: log, cur: Item { n: i, name: "item "+str(i) } }
+		let t = "junk "+str(i)
+		note(p, len(t))              // let b = Box { item: p.cur, k: k }, then push(p.log, b)
+	}
+	for b in log { s += b.item.n+len(b.item.name) }
+	print(s)
+}
+```
+
+On Linux x64 I ran `PART=ok tests/run.sh`, `tests/memory.sh --short`, and the replaced, rounds, movefuzz, semantics, spec, fmt, lsp, repo, hot, emit_c, combos, threads and interp_lite scripts, all green. Not the rest of the suite, and nothing on macOS or Windows. #6 and the next one touch the same file, and all of them merge cleanly in any order.
+
+Cheers
