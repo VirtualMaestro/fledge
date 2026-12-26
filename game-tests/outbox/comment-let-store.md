@@ -2,7 +2,7 @@
 
 I set this one back to a draft for a while because I found a bug in my own change. It's fixed now, so it is ready to look at again.
 
-This printed `node 1` for the wrong items, or read freed memory, with the first version of the branch. main is fine:
+With the first version of the branch this gave wrong output or read freed memory. main is fine:
 
 ```
 let x = pop(w.a)
