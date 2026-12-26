@@ -15,6 +15,11 @@ Drafts of issues, not sent. Each has its smallest programs next to it.
 | [4](findings/4-spec-gaps.md) | six questions about built-ins that the spec does not answer | gaps of the spec |
 | [5](findings/5-generics.md) | `T!E`, types from the result, and `abs` of u64 in generics are not as written | the spec and the compiler differ |
 
+## On a phone
+
+`python3 android.py` runs `tests/semantics` with 1 and 8 threads and the game programs on an Android phone over `adb` and
+compares the output. Not run on a phone yet: tried here only with a stand-in for `adb`.
+
 ## Programs
 
 `python3 check.py ../target/release/fledge` checks them all in about 12 s: the same output from `--interpret`, `run` and
