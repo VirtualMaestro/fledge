@@ -1,0 +1,91 @@
+"""Statements of spec/errors.md and spec/generics.md as small programs in three modes. Prints those that do not hold (BAD) or
+have no expected answer here (?). Usage: python3 spec_probe_generics.py FLEDGE"""
+import subprocess,os,re,sys,tempfile
+from concurrent.futures import ThreadPoolExecutor
+F=os.path.abspath(sys.argv[1]); os.chdir(tempfile.mkdtemp())
+def T(name,main,want,top=''): L.append((name,top+'\nfn main() {\n'+''.join('\t'+l+'\n' for l in main.strip().split('\n'))+'}\n',want))
+L=[]; X=lambda c:('ERR',c)
+half='fn half(n: int) -> int! {\n\tif n%2!=0 { fail("odd: "+str(n)) }\n\treturn n/2\n}\nfn opt(n: int) -> int? {\n\tif n>0 { return n }\n\treturn none\n}\n'
+pe='enum PE { Empty, Bad(int) }\nfn p(n: int) -> int!PE {\n\tif n==0 { fail(Empty) }\n\tif n<0 { fail(Bad(n)) }\n\treturn n\n}\n'
+# errors.md
+T('T to T? everywhere','let a: int? = 1\nvar b: int? = none\nb = 2\nlet xs: [int?] = [1, none, 3]\npush(xs, 4)\nlet m: {str: int?} = {"a": 1}\nm["b"] = none\nlet s = S { v: 5 }\ns.v = 6\nprint((a??0)+(b??0)+(xs[1]??10)+(xs[3]??0)+(m["b"]??100)+(s.v??0))','123','struct S { v: int? }')
+T('T? never T','let a: int? = 1\nprint(a+1)',X('FDG'))
+T('match some none','match opt(3) {\n\tsome(x) => print(x)\n\tnone => print("n")\n}\nmatch opt(0) {\n\tsome(x) => print(x)\n\tnone => print("n")\n}','3 n',half)
+T('T?? not allowed','let a: int?? = none\nprint(1)',X('FDG'))
+T('T?! not allowed','print(1)',X('FDG'),'fn f() -> int?! { return none }')
+T('[str]? and {str: str?}','let a: [str]? = ["x"]\nlet m: {str: str?} = {"k": "v"}\nif let v = a { print(len(v)) }\nprint(m["k"]??"-")','1 v')
+T('fail value ? chain','if let v = q(8) { print(v) } else e { print(e) }\nif let v = q(6) { print(v) } else e { print(e) }','2 odd: 3',half+'fn q(n: int) -> int! {\n\tlet h = half(n)?\n\treturn half(h)?\n}\n')
+T('dropped T!','half(3)',X('FDG'),half)
+T('dropped T?','opt(3)\nprint("ok")',None,half)
+T('-> ! ends','if let _ = v(1) { print("ok") }\nif let _ = v(2) { print("ok") }\nif let _ = v(3) { print("ok") } else e { print(e) }','ok ok three','fn v(n: int) -> ! {\n\tif n==1 { return }\n\tif n==3 { fail("three") }\n}\n')
+T('fail in match arm','if let v = f(0) { print(v) } else e { print(e) }\nprint(f(2)??9)','zero 20','fn f(n: int) -> int! {\n\tlet k = match n {\n\t\t0 => fail("zero")\n\t\t_ => n*10\n\t}\n\treturn k\n}\n')
+T('?? lazy','print(opt(1)??loud())\nprint(opt(0)??loud())\nprint(half(3)??loud())','1 loud 7 loud 7',half+'fn loud() -> int {\n\tprint("loud")\n\treturn 7\n}\n')
+T('== none','print(opt(1)==none)\nprint(opt(0)==none)\nprint(opt(0)!=none)','false true false',half)
+T('match ok err','match half(3) {\n\tok(x) => print(x)\n\terr(e) => print(e)\n}','odd: 3',half)
+T('?? groups right, tighter than ==','let a: int? = none\nlet b: int? = 3\nprint(a??b??0==3)','true')
+T('T!E into T! gives name','if let v = g(0) { print(v) } else e { print(e) }\nif let v = g(-2) { print(v) } else e { print(e) }','Empty Bad',pe+'fn g(n: int) -> int! = p(n)?')
+T('T! into T!E refused','print(1)',X('FDG'),pe+half+'fn g(n: int) -> int!PE { return half(n)? }')
+T('? of T! in fn of T?','print(1)',X('FDG'),half+'fn g(n: int) -> int? { return half(n)? }')
+T('? of T? in fn of T!','print(1)',X('FDG'),half+'fn g(n: int) -> int! { return opt(n)? }')
+T('? in map argument','print(1)',X('FDG'),half+'fn g(a: [int]) -> [int]! { return map(a, x => half(x)?) }')
+T('? in fn value','let f: fn(int) -> int! = x => half(x)?+1\nprint(f(4)??0)\nprint(f(3)??0)','3 0',half)
+T('main ? str','print(half(3)?)',X('FDG1018'),half); T('main ? enum','print(p(0)?)',X('FDG1018'),pe); T('main ? none','print(opt(0)?)',X('FDG1018'),half); T('main fail','fail("x")',X('FDG1018'))
+T('? inside expression','print(h(4)??-1)\nprint(h(3)??-1)','7 -1',half+'fn h(n: int) -> int! = half(n)?*2+(opt(n)??0)-1')
+T('?: chooses optional','let a: int? = true ? 5 : none\nprint(a??0)','5')
+T('if let on field of none','let n = N { next: none, v: 1 }\nif let x = n.next { print(x.v) } else { print("end") }','end','struct N { v: int, next: N? }')
+T('T? == value','print(opt(3)==3)',None,half); T('print T?','print(opt(3))',None,half); T('T? of T! ','let a: int?! = none\nprint(1)',X('FDG'))
+T('optional map get','let m = {"a": 1}\nlet v: int? = has(m, "b") ? m["b"] : none\nprint(v??-5)','-5')
+T('?? right is T?','let a: int? = none\nlet b: int? = 4\nlet c = a??b\nif let v = c { print(v) }',None)
+T('err enum payload','if let v = p(-7) { print(v) } else e {\n\tmatch e {\n\t\tBad(n) => print(n)\n\t\tEmpty => print("e")\n\t}\n}','-7',pe)
+T('fail keeps loop state','var n = 0\nfor i in 0..6 { n += half(i)??100 }\nprint(n)','303',half)
+# generics.md
+G='struct Pair[A, B] {\n\ta: A\n\tb: B\n}\nfn first[T](items: [T]) -> T? {\n\tif len(items)==0 { return none }\n\treturn items[0]\n}\nfn swap[A, B](p: Pair[A, B]) -> Pair[B, A] {\n\treturn Pair { a: p.b, b: p.a }\n}\nfn same[T](x: T) -> T = x\nfn apply[T, U](a: [T], f: fn(T) -> U) -> [U] = map(a, f)\nfn big[T: ord](a: T, b: T) -> T = a>b ? a : b\n'
+T('infer result type','let q: Pair[int, [str]] = Pair { a: 1, b: [] }\nprint(len(q.b))\nlet r: int? = first([])\nprint(r??8)','0 8',G)
+T('explicit args','print(first[f64]([])??1.5)\nlet p = Pair[int, str] { a: 1, b: "z" }\nprint(swap(p).a)','1.5 z',G)
+T('nothing tells','let x = first([])',X('FDG0016'),G)
+T('lambda last','print(sum(apply([1, 2], x => x*2)))','6',G)
+T('int beside long','let l: long = 5000000000\nprint(big(1, l))','5000000000',G)
+T('u8 array','let a: [u8] = [200, 1]\nif let x = first(a) { print(x+100) }','300',G)
+T('T u8 then array of T','let a: [u8] = [200, 1]\nlet b = dup(a)\nprint(b[0]+b[1])',None,G+'fn dup[T](a: [T]) -> [T] {\n\tlet out: [T] = []\n\tfor x in a { push(out, x) }\n\tfor x in a { push(out, x) }\n\treturn out\n}\n')
+T('generic as fn value','let f: fn(int) -> int = same\nprint(f(4))\nprint(sum(map([1, 2], same)))','4 3',G)
+T('generic no value','let f = same',X('FDG'),G)
+T('T? of T?','print(first([opt(1)])==none)',X('FDG'),G+half)
+T('no constraint ==','print(1)',X('FDG0016'),'fn e[T](a: T, b: T) -> bool = a==b'); T('eq no <','print(1)',X('FDG0016'),'fn e[T: eq](a: T, b: T) -> bool = a<b'); T('ord no +','print(1)',X('FDG0016'),'fn e[T: ord](a: T, b: T) -> T = a+b')
+T('eq allows','print(e(2, 2))\nprint(e(Red, Blue))\nprint(e("a", "a"))','true 2 false Red true a','enum C { Red, Blue }\nfn e[T: eq](a: T, b: T) -> str = str(a==b&&contains([a], b)&&find([a], b)==0)+" "+str(a)')
+T('eq struct refused','print(e(P { x: 1 }, P { x: 1 }))',X('FDG0016'),'struct P { x: int }\nfn e[T: eq](a: T, b: T) -> bool = a==b')
+T('ord sort','print(join(s(["b", "a"]), ""))\nprint(s([2.5, 1.5])[0])','ab 1.5','fn s[T: ord](a: [T]) -> [T] {\n\tlet b = copy(a)\n\tsort(b)\n\treturn b\n}')
+T('ord min of str','print(m("a", "b"))',None,'fn m[T: ord](a: T, b: T) -> T = min(a, b)')
+T('ord bool refused','print(big(true, false))',X('FDG0016'),G)
+T('num ops','print(n(7, 2))\nprint(n(7.0, 2.0))\nlet l: long = 7\nprint(n(l, l))\nprint(n(u64(9), u64(2)))',None,'fn n[T: num](a: T, b: T) -> T = (a+b)*(a-b)/b')
+T('num neg u64','print(n(u64(9)))',None,'fn n[T: num](a: T) -> T = abs(-a)')
+T('num to int f64','print(n(7.9))\nprint(n(3))','7 7.9 3 3.0','fn n[T: num](a: T) -> str = str(int(a))+" "+str(f64(a))')
+T('num no %','print(1)',X('FDG'),'fn n[T: num](a: T, b: T) -> T = a%b')
+T('num has <','print(n(1, 2))',None,'fn n[T: num](a: T, b: T) -> bool = a<b')
+T('num has ==','print(n(1, 2))',None,'fn n[T: num](a: T, b: T) -> bool = a==b')
+T('literal is not T','print(1)',X('FDG'),'fn n[T: num](a: T) -> T = a+1')
+T('sum of [T]','print(1)',X('FDG'),'fn n[T: num](a: [T]) -> T = sum(a)')
+T('key','print(len(k(["a", "b", "a"])))\nprint(len(k([1, 1])))\nprint(len(k([Red, Blue])))','2 1 2','enum C { Red, Blue }\nfn k[K: key](a: [K]) -> {K: int} {\n\tlet m: {K: int} = {}\n\tfor x in a { m[x] = get(m, x, 0)+1 }\n\tassert len(unique(a))==len(m)&&hash(a[0])==hash(a[0])&&a[0]==a[0]\n\treturn m\n}')
+T('key f64 refused','print(k(1.0))',X('FDG0016'),'fn k[K: key](a: K) -> long = hash(a)')
+T('key+ord','print(k(["b", "a"]))','a','fn k[K: key + ord](a: [K]) -> K {\n\tlet u = unique(a)\n\tsort(u)\n\treturn u[0]\n}')
+T('never end','f(1)',X('FDG0016'),'fn f[T](x: T) { f([x]) }')
+T('wrong count','let p: Pair[int] = Pair { a: 1, b: 2 }',X('FDG0016'),G)
+T('unused generic checked','print(1)',X('FDG0016'),'fn e[T](a: T) -> str = str(a)')
+T('generic enum','let a: Tree[int] = Leaf(1)',None,'enum Tree[T] { Leaf(T), Two(Tree[T], Tree[T]) }')
+T('generic recursive struct','let l = L { v: 1, next: L { v: 2, next: none } }\nif let n = l.next { print(n.v) }','2','struct L[T] { v: T, next: L[T]? }')
+T('T!E with generic E','if let v = r(1, PE.Empty) { print(v) } else e { print("err") }','err',pe+'fn r[T, E](x: T, e: E) -> T!E { fail(e) }')
+T('T with fn type','let fs = [same[int], same[int]]\nprint(len(fs))',None,G)
+T('clamp','print(math.clamp(5, 1, 3))\nprint(math.clamp("m", "a", "c"))','3 c')
+def run(c):
+    try: r=subprocess.run(c,capture_output=True,timeout=60)
+    except subprocess.TimeoutExpired: return 'timeout'
+    o=(r.stdout+r.stderr).decode('utf8','replace'); m=re.search(r'"code":"(FDG[01]\d+)","message":"((?:[^"\\]|\\.)*)',o)
+    return m[1]+': '+m[2] if m else ' '.join(o.split())[:300]+(f' (exit {r.returncode})' if r.returncode else '')
+def one(k):
+    i,(n,src,w)=k; f=f'{i}.fdg'; open(f,'w').write(src); a=[run([F,'run',f]),run([F,'run','--interpret',f])]
+    b=run([F,'build','--release',f,'-o',f'{i}x']); a.append(run([f'./{i}x']) if os.path.exists(f'{i}x') else b); return n,w,a
+with ThreadPoolExecutor(4) as ex: R=list(ex.map(one,enumerate(L)))
+for n,w,a in R:
+    ok='?' if w is None else 'ok' if (a[0].startswith(w[1]) if isinstance(w,tuple) else a[0]==w) else 'BAD'
+    same=len(set(a))==1
+    if ok!='ok' or not same: print(ok,'' if same else 'MODES DIFFER',n,'| want',w,'| got',a[0][:260] if same else a)
+print(len(R),'cases,',sum(1 for r in R if r[1] is not None),'with a claim')

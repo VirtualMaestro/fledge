@@ -13,6 +13,7 @@ Drafts of issues, not sent. Each has its smallest programs next to it.
 | [2](findings/2-http-libcurl.md) | `https_proxy` in the environment makes `http.get` in a handler hold the thread | blocking: yes; that a proxy variable does it, also for `no_proxy` hosts: no |
 | [3](findings/3-option-boxes.md) | `u.target = t` in a function, and object pools, keep 16 bytes a store | not written down |
 | [4](findings/4-spec-gaps.md) | six questions about built-ins that the spec does not answer | gaps of the spec |
+| [5](findings/5-generics.md) | `T!E`, types from the result, and `abs` of u64 in generics are not as written | the spec and the compiler differ |
 
 ## Programs
 
