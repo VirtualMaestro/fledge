@@ -45,6 +45,17 @@ struct World {
 
 fn item(i: int) -> Item = Item { id: i, name: "n"+str(i), tags: [i, i+1] }
 
+// what it gives is new, also the item in it
+fn maybe(i: int) -> Item? {
+	if i%4==3 { return none }
+	return item(i)
+}
+
+fn picked(i: int) -> State {
+	if i%2==0 { return Chase(item(i), []) }
+	return Idle(i)
+}
+
 fn words(i: int) -> [str] {
 	let v: [str] = []
 	for k in 0..3 {
@@ -210,4 +221,61 @@ test "in the inner of two loops" {
 		assert sound(w.pair.a)&&len("t"+str(i))>1
 	}
 	assert w.pair.a.id==99
+}
+
+test "the value in an option of the round, or an older one" {
+	let w = world()
+	for i in 0..3000 {
+		w.one = maybe(i)??w.two
+		w.pair = Pair { a: maybe(i+1)??w.two, words: words(i), n: i }
+		let one = w.one
+		w.all[i%3] = item(i+5)
+		assert sound(one)&&one.id==(i%4==3 ? w.two.id : i)&&sound(w.pair.a)&&said(w.pair.words, i)&&len("t"+str(i))>1
+		if i>2 { assert sound(w.all[(i+1)%3]) }
+	}
+	push(w.all, maybe(1)??w.two)
+	for i in 0..300 {
+		push(w.all, maybe(i)??w.two)
+		assert len("t"+str(i))>1
+	}
+	for i in 0..300 {
+		assert sound(w.all[i+4])&&w.all[i+4].id==(i%4==3 ? w.two.id : i)
+	}
+}
+
+test "the value in an older option" {
+	let w = world()
+	var top: Item? = item(1)
+	for i in 0..3000 {
+		w.one = top??w.two
+		w.pair = Pair { a: top??w.two, words: words(i), n: i }
+		if i%5==0 { top = none } else if i%5==2 { top = w.all[i%3] }
+		w.all[i%3] = item(i+5)
+		assert sound(w.one)&&sound(w.pair.a)&&said(w.pair.words, i)&&len("t"+str(i))>1
+	}
+}
+
+test "the item in a state of the round, or an older one" {
+	let w = world()
+	for i in 0..3000 {
+		w.one = match picked(i) {
+			Chase(x, _) => x
+			_ => w.two
+		}
+		let was = w.one
+		w.all[i%3] = item(i+5)
+		assert sound(was)&&was.id==(i%2==0 ? i : w.two.id)&&len("t"+str(i))>1
+	}
+	for i in 0..300 {
+		w.pairs = [Pair { a: w.two, words: words(i), n: i }]
+		let x = match picked(i) {
+			Chase(x, _) => x
+			_ => w.two
+		}
+		push(w.all, x)
+		assert len("t"+str(i))>1
+	}
+	for i in 0..300 {
+		assert sound(w.all[i+3])&&w.all[i+3].id==(i%2==0 ? i : w.two.id)
+	}
 }
