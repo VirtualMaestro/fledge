@@ -10,7 +10,7 @@
 //! The backends ask `Keep` at three places: the loop (enter, reset per round, exit), each store, each push.
 use crate::ast::*;
 use crate::names::Quickly;
-use crate::fast::{Ids, blocks, chain, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
+use crate::fast::{match_of, Ids, blocks, chain, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
 use std::collections::{HashMap, HashSet};
 
 /// Expose a leading text update to the usual loop analysis. The helper
@@ -235,6 +235,8 @@ pub struct Keep {
     /// in a function that takes the caller's arena: the types of what its stores there free when the caller lets it
     /// (`tn_drop_ks`); empty when it frees nothing
     pub kdrops: HashSet<String>,
+    /// and the types of the structs, arrays and maps that those values are in
+    kinto: Vec<Ty>,
     /// the stores, pushes and calls that the backend asked for (`Keep::check`)
     asked: std::cell::RefCell<HashSet<usize, Quickly>>,
 }
@@ -590,12 +592,13 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
         }
     }
     k.born = w.born.iter().copied().filter(|v| w.sites.iter().any(|s| s.whole && s.root == Some(*v) && k.stores.contains_key(&s.stmt))).collect();
-    let shared = frees(p, &w, &mut k, &keep, &own);
+    let from = Origins::new(p, facts, me);
+    let shared = frees(p, &w, &from, &mut k, &keep, &own);
     if takes && keep.is_empty() {
-        kdrops(p, &w, &shared, &own, &mut k);
+        kdrops(p, &w, &from, &shared, &own, &mut k);
     }
     if callees {
-        dcalls(p, facts, &w, &shared, &mut k);
+        dcalls(p, facts, &w, &from, &shared, &mut k);
     }
     inner(p, f, &w, &shared, &mut k);
     k
@@ -851,7 +854,7 @@ fn holds(p: &Prog, t: &Ty, of: &HashSet<String>, seen: &mut HashSet<String>) -> 
 /// it (`Keep::dcalls`). Only plain stores of fields, array items and map values (`m[k] = t`: the key stays): not with an
 /// operator, not of boxed numbers, and not in a function that calls another one that keeps (what that one stores may
 /// share a value here).
-fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep) {
+fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Ids, k: &mut Keep) {
     if !k.calls.is_empty() || !k.pushes.is_empty() && k.pushes.values().any(|t| *t != Target::Outer) {
         return;
     }
@@ -859,10 +862,13 @@ fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep)
     if w.sites.iter().any(|s| outer(s) && (s.key.is_some() && s.place.is_some_and(|(_, op)| op.is_some()) || s.boxed || s.text)) {
         return;
     }
+    let born = k.born.clone();
+    let before = |v: usize| !w.decl.contains_key(&v) || born.contains(&v); // a parameter, or a value made in the older memory
     let mut drops = vec![];
     for site in w.sites.iter().filter(|s| outer(s) && s.push.is_none()) {
         let Some((l, None)) = site.place else { continue };
-        if !matches!(&l.k, EK::Field(..) | EK::Index(..)) {
+        let (EK::Field(x, ..) | EK::Index(x, _)) = &l.k else { continue };
+        if !from.only_place(x, &gone(p, p.place(l), shared), &before) {
             continue;
         }
         let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
@@ -870,6 +876,7 @@ fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep)
             continue;
         }
         k.kdrops.extend(s.at.into_keys());
+        k.kinto.push(x.ty.clone());
         drops.push((site.stmt, s.v));
     }
     k.drops.extend(drops);
@@ -879,6 +886,13 @@ fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep)
         let (Some(Target::Outer), Some((ty, key))) = (w.target(site, &[], own, true), taken(site.value)) else { continue };
         let EK::Call(_, _, a, _) = &site.value.k else { continue };
         let map = matches!(a[0].ty, Ty::Map(..)) && matches!(&unsafe { &*site.stmt }.k, SK::Expr(e) if std::ptr::eq(e, site.value));
+        let mut out = gone(p, ty, shared);
+        if key {
+            out.insert(format!("{:?}", Ty::Str));
+        }
+        if !from.only_place(&a[0], &out, &before) {
+            continue;
+        }
         if !(map || matches!(a[0].ty, Ty::Arr(_)) && !key) || ty.is_128() || p.is_value(ty) && !key {
             continue;
         }
@@ -888,24 +902,245 @@ fn kdrops(p: &Prog, w: &Walk, shared: &HashSet<String>, own: &Ids, k: &mut Keep)
         if key {
             k.kdrops.insert(format!("{:?}", Ty::Str));
         }
+        k.kinto.push(a[0].ty.clone());
         k.outs.insert(site.value, (Target::Outer, v));
     }
 }
 /// The calls of a keep loop to functions that may free what they replace in its arena (`kdrops`): the loop lets them when
 /// none of those types can be held elsewhere by what the loop keeps (`shared`). Then the loop frees (`reuse`).
-fn dcalls(p: &Prog, facts: &Facts, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
-    let mut asked: HashMap<usize, HashSet<String>> = HashMap::new();
+fn dcalls(p: &Prog, facts: &Facts, w: &Walk, from: &Origins, shared: &HashSet<String>, k: &mut Keep) {
+    let mut asked: HashMap<usize, (HashSet<String>, Vec<Ty>)> = HashMap::new();
     for site in &w.sites {
         let (Some(c), EK::Call(_, _, _, Callee::User(g))) = (site.call, &site.value.k) else { continue };
+        let EK::Call(_, _, a, _) = &site.value.k else { continue };
         let Some(&Target::Loop(t)) = k.calls.get(&c) else { continue };
-        let types = asked.entry(*g).or_insert_with(|| plan_in(p, facts, &p.funcs[*g], *g, false).kdrops);
-        if !types.is_empty() && types.is_disjoint(shared) {
+        let (types, into) = asked.entry(*g).or_insert_with(|| {
+            let k = plan_in(p, facts, &p.funcs[*g], *g, false);
+            (k.kdrops, k.kinto)
+        });
+        let before = |v: usize| !w.decl.get(&v).is_some_and(|d| site.around.iter().any(|l| k.loops.get(l) == Some(&t) && d.contains(l)));
+        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")]), &mut HashSet::new()) || !from.shares(t, types));
+        if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
             k.dcalls.insert(c);
             k.reuse.insert(t);
         }
     }
 }
-fn frees(p: &Prog, w: &Walk, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> HashSet<String> {
+/// What a function puts where: the types of the containers (structs, arrays, maps, enums) into which it puts a value that
+/// may have another place already, with the type of that value; and what it gets from code that is not known here.
+/// Variables are no containers here: what a round replaces is freed when the next one begins, so only places in data count.
+#[derive(Default)]
+struct Puts {
+    into: Vec<(Ty, Ty)>,
+    unknown: Vec<Ty>,
+    /// the functions that it calls or makes a function value of
+    calls: Vec<usize>,
+}
+/// `Puts` of the whole program (`Facts::seconds`)
+#[derive(Default)]
+pub struct Seconds {
+    /// by the container: the functions, and what they put in
+    into: HashMap<String, Vec<(usize, Ty)>>,
+    unknown: Vec<(usize, Ty)>,
+    calls: Vec<Vec<usize>>,
+}
+impl Seconds {
+    pub fn new(p: &Prog, values: &Vals) -> Seconds {
+        let mut all = Seconds::default();
+        for (i, f) in p.funcs.iter().enumerate() {
+            let mut puts = Puts::default();
+            puts.block(p, values, &f.body);
+            if f.ext.is_some() {
+                puts.unknown.push(f.ret_ty.clone());
+            }
+            for (c, t) in puts.into {
+                let v = all.into.entry(format!("{c:?}")).or_default();
+                if !v.contains(&(i, t.clone())) {
+                    v.push((i, t));
+                }
+            }
+            all.unknown.extend(puts.unknown.into_iter().filter(|t| !scalar(t) && *t != Ty::Str).map(|t| (i, t)));
+            puts.calls.sort_unstable();
+            puts.calls.dedup();
+            all.calls.push(puts.calls);
+        }
+        all
+    }
+}
+impl Puts {
+    fn block(&mut self, p: &Prog, values: &Vals, b: &[Stmt]) {
+        for s in b {
+            if let SK::Assign(Expr { k: EK::Field(x, ..) | EK::Index(x, _), .. }, _, r) = &s.k {
+                self.put(p, values, &x.ty, r);
+                if let (Ty::Map(..), SK::Assign(Expr { k: EK::Index(_, key), .. }, ..)) = (&x.ty, &s.k) {
+                    self.put(p, values, &x.ty, key);
+                }
+            }
+            exprs(s).into_iter().for_each(|(e, _)| self.expr(p, values, e));
+            blocks(s).into_iter().for_each(|b| self.block(p, values, b));
+        }
+    }
+    /// `e` goes into a `c`
+    fn put(&mut self, p: &Prog, values: &Vals, c: &Ty, e: &Expr) {
+        let new = match &e.k {
+            _ if scalar(&e.ty) => true,
+            // the parts of a literal are looked at where it stands
+            EK::Struct(..) | EK::Array(_) | EK::Map(_) | EK::Variant(..) | EK::Str(_) => true,
+            EK::Match(m) => {
+                m.arms.iter().filter_map(|a| a.value.as_ref()).for_each(|x| self.put(p, values, c, x));
+                true
+            }
+            EK::Bin(..) => true, // `+` of texts always makes a new one
+            EK::Call(_, _, a, Callee::Builtin(B::Str)) => a[0].ty != Ty::Str,
+            // texts in it may have another place: what the function puts in is looked at there
+            EK::Call(_, _, _, Callee::User(_)) => e.ty != Ty::Str && new_value(p, values, e, 0),
+            _ => false,
+        };
+        if !new {
+            self.into.push((c.clone(), e.ty.clone()));
+        }
+    }
+    fn expr(&mut self, p: &Prog, values: &Vals, e: &Expr) {
+        match &e.k {
+            EK::Struct(_, v) => v.iter().for_each(|i| self.put(p, values, &e.ty, &i.val)),
+            EK::Array(v) | EK::Variant(_, _, v) => v.iter().for_each(|x| self.put(p, values, &e.ty, x)),
+            EK::Map(v) => v.iter().for_each(|(a, b)| {
+                self.put(p, values, &e.ty, a);
+                self.put(p, values, &e.ty, b)
+            }),
+            EK::Call(_, _, _, Callee::User(g)) | EK::Func(g) => self.calls.push(*g),
+            EK::Closure(g, _) => self.calls.push(*g),
+            EK::CallFn(_, a) => self.unknown.extend(a.iter().chain([e]).map(|x| x.ty.clone())),
+            EK::Call(_, _, a, Callee::Builtin(b)) => match b {
+                B::Pop | B::Remove | B::Globals => {}
+                B::Push => self.put(p, values, &a[0].ty, &a[1]),
+                B::Insert => self.put(p, values, &a[0].ty, &a[2]),
+                // gives the value that is in the map: nothing new, except when an option is made around it
+                B::Get => {
+                    if let (Ty::Enum(..), Ty::Map(_, t)) = (&e.ty, &a[0].ty) {
+                        self.into.push((e.ty.clone(), (**t).clone()));
+                    }
+                }
+                // the data of the mutex itself
+                B::Conc if matches!(a[0].k, EK::Int(op::LOCK)) => {}
+                // `filter`, `copy` and others make a new array or map of values that have a place already
+                _ => match &e.ty {
+                    Ty::Arr(t) if !scalar(t) => self.into.push((e.ty.clone(), (**t).clone())),
+                    Ty::Map(k, t) => self.into.extend([k, t].into_iter().filter(|t| !scalar(t)).map(|t| (e.ty.clone(), (**t).clone()))),
+                    Ty::Struct(_) | Ty::Enum(..) => self.unknown.push(e.ty.clone()),
+                    _ => {}
+                },
+            },
+            _ => {}
+        }
+        parts(e, &mut |x| self.expr(p, values, x));
+    }
+}
+/// Where the variables of a function get their values from. A store may free what it replaces only when that value has no
+/// other place. `let c = Box { item: w.cur }` gives it a second one without a store into older data (`aliases` sees only
+/// those), and so does a function that makes such a Box: then `c.item = ..` must not free it.
+struct Origins<'a> {
+    p: &'a Prog,
+    facts: &'a Facts,
+    me: usize,
+    /// the values that a variable gets by `let`, `=`, `for x in` and a pattern
+    of: HashMap<usize, Vec<&'a Expr>>,
+    /// parameters of inline functions, whose values are not known, and the names that a `match` inside an expression gives
+    /// (`f(g(x)?)`): `Walk::decl` has none of these, so `before` cannot say when they were made
+    hidden: HashSet<usize>,
+    /// this function and those that it calls
+    calls: std::cell::OnceCell<Vec<bool>>,
+}
+impl<'a> Origins<'a> {
+    fn new(p: &'a Prog, facts: &'a Facts, me: usize) -> Self {
+        fn expr<'a>(e: &'a Expr, w: &mut Origins<'a>) {
+            match &e.k {
+                EK::Fun(v, _) => w.hidden.extend(v.iter().map(|v| v.2)),
+                EK::Match(m) => w.hidden.extend(m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1)),
+                _ => {}
+            }
+            parts(e, &mut |x| expr(x, w));
+        }
+        fn block<'a>(b: &'a [Stmt], w: &mut Origins<'a>) {
+            for s in b {
+                exprs(s).into_iter().for_each(|(e, _)| expr(e, w));
+                if let SK::Let(.., e, id) | SK::Each(_, _, e, _, id) = &s.k {
+                    w.of.entry(*id).or_default().push(e);
+                }
+                if let SK::Assign(Expr { k: EK::Var(_, id), .. }, _, e) = &s.k {
+                    w.of.entry(*id).or_default().push(e);
+                }
+                for (id, on) in match_of(s).into_iter().flat_map(|m| m.arms.iter().flat_map(|a| &a.binds).map(|b| (b.1, &m.on))) {
+                    w.of.entry(id).or_default().push(on);
+                }
+                blocks(s).into_iter().for_each(|b| block(b, w));
+            }
+        }
+        let mut w = Origins { p, facts, me, of: HashMap::new(), hidden: HashSet::new(), calls: Default::default() };
+        block(&p.funcs[me].body, &mut w);
+        w
+    }
+    /// May a store into `x`, or a `pop` out of it, free values of the types `gone`, that were there? `before`: is this
+    /// variable from before the loop (or the function)?
+    fn only_place(&self, mut x: &Expr, gone: &HashSet<String>, before: &dyn Fn(usize) -> bool) -> bool {
+        // a value struct lies in the data around it
+        while let (EK::Field(y, ..) | EK::Index(y, _), true) = (&x.k, self.p.is_value(&x.ty)) {
+            x = y;
+        }
+        self.old(x, before, 0) || !self.shares(&x.ty, gone)
+    }
+    /// Was `e` surely there before? What went into such data since then went there by a store that `aliases` saw, which made
+    /// its type a shared one.
+    fn old(&self, e: &Expr, before: &dyn Fn(usize) -> bool, depth: usize) -> bool {
+        let old = |e: &Expr| self.old(e, before, depth + 1);
+        match &e.k {
+            _ if depth > 8 => false,
+            // a variable of which nothing is known is not from before
+            EK::Var(_, v) if self.hidden.contains(v) => false,
+            EK::Var(_, v) => {
+                let from = self.of.get(v);
+                (from.is_some() || *v < self.p.funcs[self.me].nparams) && before(*v) || from.is_some_and(|v| v.iter().all(|e| old(e)))
+            }
+            EK::Field(x, ..) | EK::Index(x, _) => old(x),
+            EK::Cap(..) | EK::Call(_, _, _, Callee::Builtin(B::Globals)) => true,
+            EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove)) => old(&a[0]),
+            EK::Call(_, _, a, Callee::Builtin(B::Conc)) => matches!(a[0].k, EK::Int(op::LOCK)) && old(&a[1]), // the data of the mutex
+            EK::Match(m) => m.arms.iter().filter_map(|a| a.value.as_ref()).all(old),
+            _ => false,
+        }
+    }
+    /// Does this function, or one that it calls, put a value that holds one of `gone` into a `t`, or into data of the types
+    /// `gone`, when that value may have another place already?
+    fn shares(&self, t: &Ty, gone: &HashSet<String>) -> bool {
+        let all = self.facts.seconds.get_or_init(|| Seconds::new(self.p, self.facts.values()));
+        let holds = |t: &Ty, of: &HashSet<String>| holds(self.p, t, of, &mut HashSet::new());
+        let t = format!("{t:?}");
+        let into = gone.iter().chain((!gone.contains(&t)).then_some(&t)).filter_map(|c| all.into.get(c)).flatten();
+        let mut found = into.filter(|(_, x)| holds(x, gone)).map(|x| x.0).peekable();
+        let of = HashSet::from([t.clone()]);
+        let mut unknown = all.unknown.iter().filter(|(_, x)| holds(x, &of) || holds(x, gone)).map(|x| x.0).peekable();
+        if found.peek().is_none() && unknown.peek().is_none() {
+            return false;
+        }
+        let calls = self.calls.get_or_init(|| {
+            let (mut seen, mut todo) = (vec![false; all.calls.len()], vec![self.me]);
+            while let Some(g) = todo.pop() {
+                if !std::mem::replace(&mut seen[g], true) {
+                    todo.extend(&all.calls[g]);
+                }
+            }
+            seen
+        });
+        found.chain(unknown).any(|g| calls[g])
+    }
+}
+/// The types of what a store that replaces a `t` frees (as `shape` names them)
+fn gone(p: &Prog, t: &Ty, shared: &HashSet<String>) -> HashSet<String> {
+    let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
+    s.node(t);
+    s.at.into_keys().collect()
+}
+fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> HashSet<String> {
     let mut shared = HashSet::new();
     for site in w.sites.iter().filter(|s| k.stores.contains_key(&s.stmt) || s.push.is_some_and(|e| k.pushes.contains_key(&e))) {
         // what a call made for this store, and a variable born for it, has no other place
@@ -923,6 +1158,7 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> H
     // a loop that calls a function storing into older data (`Keep::calls`) frees nothing: what the function
     // stores may share a value of the loop
     let calls: HashSet<usize> = w.sites.iter().filter(|s| s.call.is_some_and(|c| k.calls.contains_key(&c))).flat_map(|s| s.around.iter().filter_map(|l| k.loops.get(l).copied())).collect();
+    let before = |t: usize| move |v: usize| !w.decl.get(&v).is_some_and(|d| d.contains(&keep[t]));
     for site in &w.sites {
         // only in a loop of this function
         let Some(&(Target::Loop(t) | Target::OuterOr(t))) = k.stores.get(&site.stmt) else { continue };
@@ -937,6 +1173,11 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> H
         }
         if op.is_some() && *ty != Ty::Str {
             continue;
+        }
+        if let (EK::Field(x, ..) | EK::Index(x, _), false) = (&l.k, scalar(ty)) {
+            if !from.only_place(x, &gone(p, ty, &shared), &before(t)) {
+                continue;
+            }
         }
         let map = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
         let sh = if map && (ty.is_128() || p.is_value(ty)) { boxed(p, ty) } else { shape(p, ty, &shared) };
@@ -961,6 +1202,13 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> H
         }
         let (Some(to @ (Target::Loop(t) | Target::OuterOr(t))), Some((ty, key))) = (w.target(site, keep, own, k.takes), taken(site.value)) else { continue };
         if calls.contains(&t) {
+            continue;
+        }
+        let mut out = gone(p, ty, &shared);
+        if key {
+            out.insert(format!("{:?}", Ty::Str));
+        }
+        if site.into.is_some_and(|x| !from.only_place(x, &out, &before(t))) {
             continue;
         }
         let map = matches!(&site.value.k, EK::Call(_, _, a, _) if matches!(a[0].ty, Ty::Map(..)));
