@@ -1,0 +1,24 @@
+// What some built-ins do where the spec says nothing (4-spec-gaps.md).
+fn main() {
+	var t = ""
+	var k = ""
+	for b in 0..256 {
+		if trim(chr(b)+"x")=="x" { t += str(b)+" " }
+		if is_int(chr(b)+"5"+chr(b)) { k += str(b)+" " }
+	}
+	print("trim "+t)
+	print("is_int "+k)
+	print($"find {find("abc", "")} {find("", "")} contains {contains("abc", "")} starts {starts_with("a", "")}")
+	print($"unique {join(unique(["b", "a", "b", "c", "a"]), "")}")
+	print($"replace {replace("aaaaa", "aa", "ba")}")
+	let e: [int] = []
+	print($"empty {any(e, x => true)} {all(e, x => false)} {sum(e)} {count(e, x => true)}")
+	print($"range {len(range(5, 1))} join {len(join([], ","))}")
+	let a = [1, 2, 3, 4, 5]
+	var seen = ""
+	for x in a {
+		seen += str(x)
+		if x==2 { remove(a, 0) }
+	}
+	print("loop "+seen)
+}

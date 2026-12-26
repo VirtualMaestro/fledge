@@ -39,7 +39,8 @@ there and back. A game that moves 1000 objects a frame at 60 frames a second wou
 A `Unit?` that holds a value is a box of 16 bytes (`tn_some`, src/runtime.c). A store of a `Unit` makes a new one, and the
 round does not free it:
 
-- in a loop, because the value comes from a variable of the round (`if let n = ..`), as in [draft 1](1-let-store.md).
+- in a loop, because the value comes from a variable of the round (`if let n = ..`), as in [draft 1](1-let-store.md). The fix
+  of draft 1 does not help here: with it `option_pool` still has 50.8 MB at 1 600 000 rounds.
   `w.goal = w.all[i%4]` directly in the loop is flat, `let x = w.all[i%4]`, `w.goal = x` is not;
 - in a function, because it stores a value that already exists (rule 1 of "For the compiler" in spec/memory.md).
 

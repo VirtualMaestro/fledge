@@ -1,7 +1,7 @@
 # Game programs as tests
 
 Written from outside to find programs on which Fledge is wrong or keeps memory. Commit `3a66fcb`, Linux x64, clang 18.
-The compiler and the runtime are not changed on this branch.
+The compiler and the runtime are not changed on this branch; a fix for finding 1 is on `fix-let-store`.
 
 ## Findings
 
@@ -12,6 +12,7 @@ Drafts of issues, not sent. Each has its smallest programs next to it.
 | [1](findings/1-let-store.md) | `let x = w.b`, `w.a = x` in a loop keeps every text of the loop; `w.a = w.b` does not | not written down |
 | [2](findings/2-http-libcurl.md) | `https_proxy` in the environment makes `http.get` in a handler hold the thread | blocking: yes; that a proxy variable does it, also for `no_proxy` hosts: no |
 | [3](findings/3-option-boxes.md) | `u.target = t` in a function, and object pools, keep 16 bytes a store | not written down |
+| [4](findings/4-spec-gaps.md) | six questions about built-ins that the spec does not answer | gaps of the spec |
 
 ## Programs
 

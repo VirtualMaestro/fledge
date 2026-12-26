@@ -61,9 +61,12 @@ EK::Var(_, id) => !self.decl.get(id).is_some_and(|d| d.contains(&l)),
 ```
 
 So `x` is not old, although its value `w.b` is. `keepable` then fails and `plan_in` takes the keep away from the loop.
-An immutable `let` whose value is `old` could count as old too, and so could the item of `for x in a` with an old `a`.
-This is from reading the code and from the table; no changed compiler was tried. The case of `aim` goes another way
-(`param_keepers`, rule 1 in "For the compiler").
+`Walk::below` in the same file, for `return`, already follows a `let` and the item of a `for` to where the value comes from.
+
+**Tried:** branch `fix-let-store` does the same in `old`, and for names of patterns. All rows of the table that stand in the loop
+itself become flat, and so do both programs: 13.4 MB for `let_store` and 13.3 MB for `let_store_queue` at 1 600 000 rounds.
+The branch has tests for what could go wrong, a named value whose place gets another one. The case of `aim` goes another way
+(`param_keepers`, rule 1 in "For the compiler") and still grows.
 
 ## Is it a known limit?
 
@@ -72,7 +75,7 @@ values stored again only for *replaced values*, and "Keep loops" says "a value r
 already", which does not hold through a `let`. The nearest text is the general "A loop that stores anything else into
 older data frees nothing per round".
 
-If it stays for 1.0, this could go to "Limits":
+If the fix does not go into 1.0, this could go to "Limits":
 
 > - A loop that stores a struct, array or enum which it read from older data into a variable of the round first
 >   (`let x = w.b`, then `w.a = x`; `if let n = w.top { w.top = n.next }`; the item of a `for x in`) frees nothing per round,
