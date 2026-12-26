@@ -1,0 +1,13 @@
+use fs
+
+fn t(name: str, from: str, to: str) {
+	if let _ = fs.copy(from, to) { print(name+": ok") } else e { print(name+": "+e) }
+	print("  "+from+" has "+str(len(read_file(from)))+" bytes")
+}
+
+fn main() {
+	for i in 0..3 { fs.write($"w{i}.txt", "important data")? }
+	t("same path", "w0.txt", "w0.txt")
+	t("dot path", "w1.txt", "./w1.txt")
+	t("link", "w2.txt", "l.txt")
+}

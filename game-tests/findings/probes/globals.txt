@@ -1,0 +1,102 @@
+### page | 2 frame 2
+var frame = 0
+var log: [str] = []
+fn tick() {
+	frame += 1
+	push(log, $"frame {frame}")
+}
+---
+tick()
+tick()
+print(frame)
+print(log[1])
+### untyped empty | FDG
+var log = []
+---
+print(1)
+### read before set | FDG0020
+let a = b+1
+let b = 2
+---
+print(a)
+### read before set in fn | FDG0020
+fn f() -> int = b
+let a = f()
+let b = 2
+---
+print(a)
+### order top down | one two main
+fn s(x: str) -> int {
+	print(x)
+	return 1
+}
+let a = s("one")
+let b = s("two")
+---
+print("main")
+### let not reassigned | FDG0007
+let a = 1
+---
+a = 2
+### let items change | 5
+let a = [1]
+---
+a[0] = 5
+print(a[0])
+### spawn reads var | FDG0012
+var g = 1
+fn f() -> int = g
+---
+let t = spawn f()
+print(wait(t))
+### spawn reads const let | 6
+let g = [1, 2, 3]
+fn f() -> long = sum(g)
+---
+let t = spawn f()
+print(wait(t))
+### spawn let given to fn | FDG0012
+let g = [1, 2, 3]
+fn h(a: [int]) -> int = a[0]
+fn f() -> int = h(g)
+---
+let t = spawn f()
+print(wait(t))
+### par let changed elsewhere | FDG0012
+let g = [1, 2, 3]
+---
+g[0] = 2
+let o = array(3, 0)
+parallel for i in 0..3 { o[i] = g[i] }
+### array of str const let | b
+let g = ["a", "b"]
+fn f() -> str = g[1]
+---
+let t = spawn f()
+print(wait(t))
+### struct let on thread | FDG0012
+struct P { x: int }
+let g = P { x: 1 }
+fn f() -> int = g.x
+---
+let t = spawn f()
+print(wait(t))
+### map let on thread | 1
+let g = {"a": 1}
+fn f() -> int = g["a"]
+---
+let t = spawn f()
+print(wait(t))
+### local hides | 7 1
+var g = 1
+fn f() -> int = g
+---
+let g = 7
+print(g)
+print(f())
+### captured global in inline fn | 9
+var g = 1
+---
+let f: fn() -> int = () => g
+g = 9
+print(f())

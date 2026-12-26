@@ -1,0 +1,185 @@
+use collections
+use random
+
+fn show(a: [int]) -> str = join(map(a, x => str(x)), ",")
+
+fn opt(x: int?) -> int = x??-999
+
+fn sorted_of(a: [int]) -> [int] {
+	let b = copy(a)
+	sort(b)
+	return b
+}
+
+test "deque" {
+	for seed in 0..60 {
+		random.seed(seed)
+		let d = collections.deque[int]()
+		let m: [int] = []
+		for i in 0..300 {
+			let k = random.int(0, 7)
+			if k<=1 {
+				push_back(d, i)
+				push(m, i)
+			} else if k<=3 {
+				push_front(d, i)
+				insert(m, 0, i)
+			} else if k==4 {
+				assert opt(pop_back(d))==(len(m)>0 ? pop(m) : -999)
+			} else if k==5 {
+				assert opt(pop_front(d))==(len(m)>0 ? remove(m, 0) : -999)
+			} else if k==6&&len(m)>0 {
+				let j = random.int(0, len(m)-1)
+				assert get(d, j)==m[j]
+			}
+			assert len(d)==len(m)&&opt(front(d))==(len(m)>0 ? m[0] : -999)&&opt(back(d))==(len(m)>0 ? m[len(m)-1] : -999)
+		}
+		var s: [int] = []
+		for x in d { push(s, x) }
+		assert show(s)==show(m)
+	}
+}
+
+test "heap" {
+	for seed in 0..60 {
+		random.seed(seed)
+		var h = collections.heap[int]()
+		var g = collections.max_heap[int]()
+		var m: [int] = []
+		for i in 0..200 {
+			if random.int(0, 2)>0 {
+				let x = random.int(-20, 20)
+				push(h, x)
+				push(g, x)
+				push(m, x)
+			} else {
+				sort(m)
+				assert opt(peek(h))==(len(m)>0 ? m[0] : -999)
+				assert opt(pop(h))==(len(m)>0 ? m[0] : -999)
+				assert opt(pop(g))==(len(m)>0 ? m[len(m)-1] : -999)
+				h = collections.heap_of(m)
+				g = collections.max_heap_of(m)
+			}
+			assert len(h)==len(m)
+		}
+		assert show(collections.heap_sorted(h))==show(sorted_of(m))
+	}
+}
+
+test "sorted map" {
+	for seed in 0..80 {
+		random.seed(seed)
+		let s = collections.sorted_map[int, int]()
+		let m: {int: int} = {}
+		for i in 0..400 {
+			let k = random.int(0, 60)
+			let o = random.int(0, 9)
+			if o<5 {
+				set(s, k, i)
+				m[k] = i
+			} else if o<8 {
+				remove(s, k)
+				if has(m, k) { remove(m, k) }
+			}
+			let ks = sorted_of(keys(m))
+			assert len(s)==len(m)&&has(s, k)==has(m, k)&&opt(get(s, k))==(has(m, k) ? m[k] : -999)
+			assert opt(first(s))==(len(ks)>0 ? ks[0] : -999)&&opt(last(s))==(len(ks)>0 ? ks[len(ks)-1] : -999)
+			let le = filter(ks, x => x<=k)
+			let ge = filter(ks, x => x>=k)
+			assert opt(floor(s, k))==(len(le)>0 ? le[len(le)-1] : -999)
+			assert opt(ceil(s, k))==(len(ge)>0 ? ge[0] : -999)
+			if i%10==0 {
+				assert show(keys(s))==show(ks)
+				let r = show(range(s, k, k+10))
+				assert r==show(filter(ks, x => x>=k&&x<k+10))||r==show(filter(ks, x => x>=k&&x<=k+10))
+			}
+		}
+	}
+}
+
+test "sets counters" {
+	for seed in 0..60 {
+		random.seed(seed)
+		let a = collections.set[int]()
+		let b = collections.set[int]()
+		let ma: {int: bool} = {}
+		let mb: {int: bool} = {}
+		let c = collections.counter[int]()
+		let mc: {int: int} = {}
+		for i in 0..200 {
+			let k = random.int(0, 40)
+			if random.int(0, 1)==0 {
+				add(a, k)
+				ma[k] = true
+			} else {
+				add(b, k)
+				mb[k] = true
+			}
+			if random.int(0, 3)==0 {
+				remove(a, k)
+				if has(ma, k) { remove(ma, k) }
+			}
+			add(c, k)
+			mc[k] = (has(mc, k) ? mc[k] : 0)+1
+		}
+		assert show(sorted_of(items(a)))==show(sorted_of(keys(ma)))
+		assert show(sorted_of(items(collections.set_union(a, b))))==show(filter(range(0, 41), x => has(ma, x)||has(mb, x)))
+		assert show(sorted_of(items(collections.set_intersect(a, b))))==show(filter(range(0, 41), x => has(ma, x)&&has(mb, x)))
+		assert show(sorted_of(items(collections.set_diff(a, b))))==show(filter(range(0, 41), x => has(ma, x)&&!has(mb, x)))
+		assert is_subset(collections.set_intersect(a, b), a)
+		assert total(c)==200
+		for k in keys(mc) { assert get(c, k)==mc[k] }
+		let mo = most_common(c, 5)
+		let counts = sorted_of(map(keys(mc), k => mc[k]))
+		for i in 0..5 { assert get(c, mo[i])==counts[len(counts)-1-i] }
+	}
+}
+
+test "lru" {
+	for seed in 0..60 {
+		random.seed(seed)
+		let l = collections.lru[int, int](5)
+		let m: [[int]] = []
+		for i in 0..300 {
+			let k = random.int(0, 9)
+			let o = random.int(0, 3)
+			var at = -1
+			for j in 0..len(m) { if m[j][0]==k { at = j } }
+			if o<2 {
+				put(l, k, i)
+				if at>=0 { remove(m, at) }
+				insert(m, 0, [k, i])
+				if len(m)>5 { pop(m) }
+			} else if o==2 {
+				assert opt(get(l, k))==(at>=0 ? m[at][1] : -999)
+				if at>=0 { insert(m, 0, remove(m, at)) }
+			} else {
+				assert opt(peek(l, k))==(at>=0 ? m[at][1] : -999)
+			}
+			assert has(l, k)==any(m, x => x[0]==k)
+			assert show(keys(l))==show(map(m, x => x[0]))
+		}
+	}
+}
+
+test "arrays" {
+	for seed in 0..200 {
+		random.seed(seed)
+		let n = random.int(0, 12)
+		let a = sorted_of(map(range(0, n), x => random.int(0, 9)))
+		let x = random.int(-1, 10)
+		let i = collections.binary_search(a, x)
+		assert i==-1 ? !contains(a, x) : a[i]==x
+		assert collections.lower_bound(a, x)==count(a, y => y<x)
+		assert collections.upper_bound(a, x)==count(a, y => y<=x)
+		let k = random.int(1, 5)
+		var all: [int] = []
+		for c in collections.chunks(a, k) {
+			assert len(c)<=k&&len(c)>0
+			for y in c { push(all, y) }
+		}
+		assert show(all)==show(a)
+		assert len(collections.windows(a, k))==max(0, n-k+1)
+	}
+	assert len(collections.zip([1, 2, 3], ["a", "b"]))==2
+}

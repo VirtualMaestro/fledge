@@ -1,0 +1,291 @@
+### time durations | 1h2m3.5s 250ms 0ms
+use time
+---
+print(time.duration(3723500))
+print(time.duration(250))
+print(time.duration(0))
+### time durations 2 | ?
+use time
+---
+for t in [1000, 60000, 3600000, 86400000, 90061001, 1001, -250, -3723500, 59999] { print(time.duration(t)) }
+### time date | 2024 2 29 3 60 0 23 59 59 999
+use time
+---
+let d = time.utc(time.make(2024, 2, 29, 23, 59, 59)+999)
+print(d.year, d.month, d.day, d.weekday, d.yearday, d.offset, d.hour, d.minute, d.second, d.ms)
+### time make overflow | ?
+use time
+---
+print(time.format(time.make(2024, 13, 1, 0, 0, 0), "%Y-%m-%d"))
+### time make bad day | ?
+use time
+---
+print(time.format(time.make(2023, 2, 30, 0, 0, 0), "%Y-%m-%d"))
+### time negative | 1969-12-31T23:59:59.999000
+use time
+---
+print(time.format(-1, "%Y-%m-%dT%H:%M:%S.%f"))
+### time parse zones | 0 0 -7200000 -7200000 e e
+use time
+---
+print(time.parse("1970-01-01 00:00 +0000", "%Y-%m-%d %H:%M %z")?)
+print(time.parse("1970-01-01 00:00 Z", "%Y-%m-%d %H:%M %z")?)
+print(time.parse("1970-01-01 00:00 +0200", "%Y-%m-%d %H:%M %z")?)
+print(time.parse("1970-01-01 00:00 +02:00", "%Y-%m-%d %H:%M %z")?)
+if let t = time.parse("1970-01-01x", "%Y-%m-%d") { print("ok") } else e { print("e") }
+if let t = time.parse("1970-01", "%Y-%m-%d") { print("ok") } else e { print("e") }
+### time parse names | 1735689600000 e
+use time
+---
+print(time.parse("Wed 01 Jan 2025", "%a %d %b %Y")?)
+if let t = time.parse("Mon 01 Jan 2025", "%a %d %b %Y") { print("ok") } else e { print("e") }
+### time parse yearday | ?
+use time
+---
+if let t = time.parse("2024 060", "%Y %j") { print(time.format(t, "%m-%d")) } else e { print(str(e)) }
+### time parse f digits | 1 500 e
+use time
+---
+print(time.parse("1970 001000", "%Y %f")?)
+print(time.parse("1970 5", "%Y %f")?)
+if let t = time.parse("1970 1234567890", "%Y %f") { print("ok") } else e { print("e") }
+### time parse sec 60 and 24h | e e
+use time
+---
+if let t = time.parse("23:59:60", "%H:%M:%S") { print("ok") } else e { print("e") }
+if let t = time.parse("24:00:00", "%H:%M:%S") { print("ok") } else e { print("e") }
+### time unknown format | ?
+use time
+---
+print(time.format(0, "%Q %y %"))
+### time year out | ?
+use time
+---
+print(time.format(300000000000000, "%Y"))
+### time monotonic | true
+use time
+---
+let a = time.monotonic()
+time.sleep(20)
+let d = (time.monotonic()-a)/1000000
+print(d>=20&&d<200)
+### random seed same | true true
+use random
+---
+random.seed(5)
+let a = map(range(0, 20), x => random.int(1, 6))
+random.seed(5)
+let b = map(range(0, 20), x => random.int(1, 6))
+print(join(map(a, x => str(x)), "")==join(map(b, x => str(x)), ""))
+print(all(a, x => x>=1&&x<=6))
+### random full range | ok
+use random
+---
+for i in 0..1000 { let _ = random.int(-2147483648, 2147483647) }
+print("ok")
+### random int a>b | FDG1008
+use random
+---
+print(random.int(2, 1))
+### random pick empty | FDG1001
+use random
+---
+let a: [int] = []
+print(random.pick(a))
+### random pcg reference | 2707161783 2068313097 3122475824 2211639955 3215226955
+use random
+---
+let g = random.pcg(42, 54)
+for i in 0..5 { print(random.draw(g)) }
+### random advance | true true
+use random
+---
+let g = random.pcg(1, 2)
+let h = random.pcg(1, 2)
+for i in 0..1000 { let _ = random.draw(g) }
+random.advance(h, 1000)
+print(random.draw(g)==random.draw(h))
+random.advance(h, -1001)
+print(random.draw(h)==random.draw(random.pcg(1, 2)))
+### random sample | true true
+use random
+---
+let g = random.pcg(1, 2)
+var ok = true
+for k in 0..11 {
+	let s = random.sample(g, 10, k)
+	if len(unique(s))!=k||any(s, x => x<0||x>9) { ok = false }
+}
+print(ok)
+print(len(random.sample(g, 1000000, 5))==5)
+### random sample k>n | FDG1008
+use random
+---
+print(len(random.sample(random.pcg(1, 2), 3, 4)))
+### random weighted zero | FDG1008
+use random
+---
+print(random.weighted(random.pcg(1, 2), [0, 0]))
+### random weighted skip zero | true
+use random
+---
+let g = random.pcg(1, 2)
+let w: [long] = [0, 3, 0, 1]
+var c = array(4, 0)
+for i in 0..4000 { c[random.weighted(g, w)] += 1 }
+let al = random.alias(w)
+for i in 0..4000 { c[random.pick_alias(g, al)] += 1 }
+print(c[0]==0&&c[2]==0&&c[1]>5700&&c[1]<6300)
+### random weighted negative | FDG1008
+use random
+---
+print(random.weighted(random.pcg(1, 2), [5, -1]))
+### random below 0 | FDG1008
+use random
+---
+print(random.below(random.pcg(1, 2), 0))
+### random poisson over | FDG1008
+use random
+---
+print(random.poisson(random.pcg(1, 2), 65.0))
+### random moments | true true true
+use random
+---
+let g = random.pcg(9, 9)
+var a = 0.0
+var b = 0.0
+var c = 0.0
+for i in 0..100000 {
+	a += random.normal(g)
+	b += random.exponential(g, 2.0)
+	c += f64(random.poisson(g, 4.0))
+}
+print(abs(a/100000.0)<0.02)
+print(abs(b/100000.0-0.5)<0.01)
+print(abs(c/100000.0-4.0)<0.05)
+### cli parse | true v2 f a,b 3
+use cli
+---
+let o = cli.options("x", "about")
+cli.flag(o, "verbose", "v", "h")
+cli.flag(o, "quiet", "q", "h")
+cli.value(o, "count", "n", "10", "h")
+cli.arg(o, "file", "h")
+cli.rest(o, "more", "h")
+let p = cli.parse_args(o, ["-vq", "--count=v2", "f", "a", "b"])?
+print(p.flags["verbose"]&&p.flags["quiet"])
+print(p.values["count"], p.values["file"], join(p.rest, ","))
+print(cli.parse_args(o, ["-n3", "f"])?.values["count"])
+### cli dash dash and lone dash | -v,-
+use cli
+---
+let o = cli.options("x", "about")
+cli.flag(o, "verbose", "v", "h")
+cli.rest(o, "more", "h")
+print(join(cli.parse_args(o, ["--", "-v", "-"])?.rest, ","))
+### cli errors | e e e e
+use cli
+---
+let o = cli.options("x", "about")
+cli.flag(o, "verbose", "v", "h")
+cli.value(o, "count", "n", "10", "h")
+cli.arg(o, "file", "h")
+for w in [["--cont", "f"], [], ["f", "g"], ["f", "-n"]] { if let p = cli.parse_args(o, w) { print("ok") } else e { print("e") } }
+### cli suggestion | true
+use cli
+---
+let o = cli.options("x", "about")
+cli.value(o, "count", "n", "10", "h")
+if let p = cli.parse_args(o, ["--cont", "3"]) { print("ok") } else e { print(contains(e, "did you mean --count?")) }
+### cli flag with value, value flag-like | ?
+use cli
+---
+let o = cli.options("x", "about")
+cli.flag(o, "verbose", "v", "h")
+cli.value(o, "count", "n", "10", "h")
+if let p = cli.parse_args(o, ["--verbose=1"]) { print("ok") } else e { print(e) }
+print(cli.parse_args(o, ["-n", "-5"])?.values["count"])
+### fs | a.txt,d true false 0b.txt,d2 abc bc 2
+use fs
+---
+fs.make_dir("t/d/d2")?
+fs.write("t/a.txt", "abc")?
+fs.write("t/d/b.txt", "")?
+print(join(fs.list("t")?, ","))
+print(fs.is_dir("t/d"), fs.is_dir("t/a.txt"))
+fs.append("t/d/b.txt", "0")?
+print(fs.read("t/d/b.txt", 0, 10)?+join(fs.list("t/d")?, ","))
+print(fs.read("t/a.txt", 0, 3)?)
+print(fs.read("t/a.txt", 1, 100)?)
+print(len(fs.walk("t")?))
+### fs paths | a b.txt .txt . x | a/b /b a/b
+use fs
+---
+print(fs.dir("a/b.txt"), fs.base("a/b.txt"), fs.ext("a/b.txt"), fs.dir("x"), fs.base("x"), fs.ext("x")+"|")
+print(fs.join("a", "b"), fs.join("a", "/b"), fs.join("a/", "b"))
+### fs path edges | ?
+use fs
+---
+for p in ["/", "/a", "a/", "a/.txt", ".bashrc", "a.tar.gz", "", "..", "a.b/c"] { print("<"+fs.dir(p)+"|"+fs.base(p)+"|"+fs.ext(p)+">") }
+### fs read edge | FDG
+use fs
+---
+fs.write("r.txt", "abc")?
+print("<"+fs.read("r.txt", 3, 5)?+"><"+fs.read("r.txt", 100, 5)?+">")
+if let x = fs.read("r.txt", -1, 5) { print("ok") } else e { print("FDG") }
+### fs errors | fs: cannot list logs: No such file or directory
+use fs
+---
+if let l = fs.list("logs") { print("ok") } else e { print(e) }
+### fs copy, rename, remove | abc 1 false
+use fs
+---
+fs.make_dir("s/x")?
+fs.write("s/x/f", "abc")?
+fs.copy("s", "s2")?
+print(read_file("s2/x/f"))
+fs.rename("s2", "s3")?
+print(len(fs.walk("s3")?))
+fs.remove("s3")?
+print(fs.exists("s3"))
+### fs copy into itself | ?
+use fs
+---
+fs.make_dir("q/x")?
+fs.write("q/x/f", "abc")?
+if let _ = fs.copy("q", "q/x/y") { print("ok", len(fs.walk("q")?)) } else e { print(e) }
+### fs copy onto itself | ?
+use fs
+---
+fs.write("w.txt", "abc")?
+if let _ = fs.copy("w.txt", "w.txt") { print("ok", read_file("w.txt")) } else e { print(e, read_file("w.txt")) }
+### fs lines crlf | a|b||c|
+use fs
+---
+fs.write("l.txt", "a\r\nb\n\nc")?
+var o = ""
+for l in fs.lines("l.txt")? { o += l+"|" }
+print(o)
+### zip | true 2 h1 { color: red } 2 true e
+use zip
+use fs
+---
+let t = join(array(1000, "hello "), "")
+print(zip.decompress(zip.compress(t)?)?==t)
+zip.write("s.zip", [zip.File { name: "index.html", data: "x" }, zip.File { name: "css/main.css", data: "h1 { color: red }" }])?
+print(len(zip.list("s.zip")?))
+print(zip.read("s.zip", "css/main.css")?)
+print(zip.extract("s.zip", "out")?)
+print(fs.exists("out/css/main.css"))
+if let _ = zip.decompress_max(zip.compress(t)?, 5999) { print("ok") } else e { print("e") }
+### zip slip | e false
+use zip
+use fs
+---
+zip.write("s.zip", [zip.File { name: "../evil", data: "x" }])?
+if let _ = zip.extract("s.zip", "out2") { print("ok") } else e { print("e") }
+print(fs.exists("evil"))
+### zip max exact | ok
+use zip
+---
+if let _ = zip.decompress_max(zip.compress("abcde")?, 5) { print("ok") } else e { print("e") }

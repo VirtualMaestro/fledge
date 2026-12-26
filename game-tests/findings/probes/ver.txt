@@ -1,0 +1,84 @@
+### s1 | FDG0001
+let s = "a"
+print($"{"-"+s}")
+### s2 | -a
+let s = "a"
+print($"{("-"+s)}")
+### f1 | FDG0002
+struct B { f: (fn(int) -> int)? }
+---
+print(1)
+### f2 param | FDG0002
+fn run(f: (fn(int) -> int)?) { }
+---
+print(1)
+### c1 pop in clause | 1
+fn first(xs: [int]) -> int requires pop(xs)>0 { return len(xs) }
+---
+print(first([1, 2]))
+### c2 ensures push | ?
+fn first(xs: [int]) -> int ensures len(xs)>0&&pop(xs)>0 { return 1 }
+---
+let a = [1, 2]
+let _ = first(a)
+print(len(a))
+### c3 assign in clause through fn | ?
+struct C { n: int }
+fn bump(c: C) -> bool {
+	c.n += 1
+	return true
+}
+fn f(c: C) requires bump(c) { print(c.n) }
+---
+f(C { n: 0 })
+### i128 | FDG0006
+print(i128("5"))
+### i128 f | FDG0006
+print(i128(5.0))
+### cond1 | FDG0005
+print(target.os=="ios" ? nope() : 1)
+### cond2 | FDG0005
+if target.os=="ios"&&nope() { print(1) }
+### t to A | FDG0006
+interface A { fn tag(s: Self) -> str }
+struct P { x: int }
+impl A for P { fn tag(p: P) -> str = "p" }
+fn g[T: A](x: T) -> str {
+	let a: A = x
+	return tag(a)
+}
+---
+print(g(P { x: 1 }))
+### len hidden | FDG0016
+interface Sized { fn len(s: Self) -> int }
+struct P { x: int }
+impl Sized for P { fn len(p: P) -> int = p.x }
+---
+print(len([1, 2]))
+### own fn len does it hide | ?
+struct P { x: int }
+fn len(p: P) -> int = p.x
+---
+print(len([1, 2]))
+### f32 | inf {"a":null}
+use json
+struct U { a: f32 }
+---
+let u = json.read(U, "{\"a\": 1e300}")?
+print(u.a)
+print(json.write(u))
+### toml | 755 1 2
+use config
+use json
+---
+let t = config.parse_toml("mode = 0755\n[a]\nx = 1\n[a]\ny = 2")?
+print(json.number_of(t["mode"])==755.0 ? 755 : 0, json.write(t["a"]["x"]), json.write(t["a"]["y"]))
+### toml dup key | ?
+use config
+use json
+---
+if let t = config.parse_toml("a = 1\na = 2") { print(json.write(t)) } else e { print(e) }
+### print none | FDG0003
+print()
+### nested str | ["a"b"]
+print(["a\"b"])

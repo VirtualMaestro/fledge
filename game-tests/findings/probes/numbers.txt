@@ -1,0 +1,335 @@
+### int overflow + | FDG1017
+let a = 2147483647+len(args())
+print(a+1)
+### int overflow neg | FDG1017
+let a = -2147483647-1+len(args())
+print(-a)
+### int abs min | FDG1017
+let a = -2147483647-1+len(args())
+print(abs(a))
+### int ++ | FDG1017
+var a = 2147483647+len(args())
+a++
+### int -= | FDG1017
+var a = -2147483647+len(args())
+a -= 5
+print(a)
+### long wraps | true -9223372036854775808 -9223372036854775808
+let m: long = 9223372036854775807+long(len(args()))
+print(m+1<0)
+let n = m+1
+print(abs(n))
+print(-n)
+### sum int long | 4294967294
+print(sum([2147483647, 2147483647]))
+### div mod signs | -3 -1 1 -3 -1
+let z = len(args())
+print((-7+z)/2)
+print((-7+z)%2)
+print((7+z)%-2)
+print((7+z)/-2)
+print((-7+z)%-2)
+### div zero | FDG1002
+print(1/len(args()))
+### mod zero | FDG1002
+print(1%len(args()))
+### min / -1 | FDG1003
+let a = -2147483647-1+len(args())
+print(a/(len(args())-1))
+### min % -1 | FDG1003
+let a = -2147483647-1+len(args())
+print(a%(len(args())-1))
+### long min % -1 | FDG1003
+let a: long = -9223372036854775807-1+long(len(args()))
+print(a%long(len(args())-1))
+### i128 min / -1 | FDG1003
+let a: i128 = i128(1)<<127
+print(a/i128(len(args())-1))
+### shifts | 2 -2147483648 -4 2 2147483648 0
+let z = len(args())
+print((1+z)<<33)
+print((1+z)<<(z-1))
+print((-8+z)>>1)
+print((long(1)+long(z))<<65)
+let u: u64 = u64(1)<<63
+print(u>>32)
+print((1<<31)<<(1+z))
+### int shift min | -2147483648
+print((1+len(args()))<<31)
+### u8 store | FDG1017
+let b: [u8] = [1]
+b[0] = 256+len(args())
+### u8 += | FDG1017
+let b: [u8] = [250]
+b[0] += 10
+### i8 field | FDG1017
+struct S { a: i8 }
+---
+let s = S { a: 127 }
+s.a += 1
+### u8 push | FDG1017
+let b: [u8] = []
+push(b, len(args())-1)
+### u32 item | 4294967295
+let b: [u32] = [4294967295]
+print(b[0])
+### int(long) | FDG1017
+let l: long = 3000000000+long(len(args()))
+print(int(l))
+### long u64 bits | -1 18446744073709551615
+let z = long(len(args()))
+print(long(u64(z-1)))
+print(u64(z-1))
+### bool to num | 1 0 1 1.0 1
+let t = len(args())==0
+print(int(t))
+print(long(!t))
+print(u64(t))
+print(f64(t))
+print(int(f32(t)))
+### bool(x) none | FDG
+print(bool(1))
+### const overflow | FDG
+const A = 2147483647
+const B = A+1
+---
+print(B)
+### const div zero | FDG
+const B = 1/0
+---
+print(B)
+### unchecked page | -957829494 12
+fn hash1(s: str) -> int {
+	var h = 17
+	for c in s { unchecked { h = h*31+c } }
+	return h
+}
+fn area(w: long, h: long) -> long { return checked(w*h) }
+---
+print(hash1("fledge"))
+print(area(3, 4))
+### checked long | FDG1017
+let m: long = 9223372036854775807-long(len(args()))
+print(checked(m+1))
+### checked u64 - | FDG1017
+let a = u64(len(args()))
+print(checked(a-u64(1)))
+### unchecked int(long) | 1
+let l: long = 4294967297+long(len(args()))
+print(unchecked(int(l)))
+### checked u64(long) | FDG1017
+let l = long(len(args())-1)
+print(checked(u64(l)))
+### unchecked u8 store | 0 1
+let b: [u8] = [1]
+let z = len(args())
+unchecked { b[0] = 256+z }
+print(b[0])
+unchecked { b[0] += 257 }
+print(b[0])
+### unchecked expr store checks | FDG1017
+let b: [u8] = [1]
+b[0] = unchecked(256+len(args()))
+### unchecked div zero | FDG1002
+print(unchecked(1/len(args())))
+### unchecked min/-1 | FDG1003
+let a = -2147483647-1+len(args())
+print(unchecked(a/(len(args())-1)))
+### unchecked not in callee | FDG1017
+fn f(a: int) -> int = a+1
+---
+print(unchecked(f(2147483647)))
+### inner wins | FDG1017
+let a = 2147483647+len(args())
+print(unchecked(checked(a+1)+1))
+### closure inside | -2147483648
+var f: fn(int) -> int = x => x
+unchecked { f = x => x+1 }
+print(f(2147483647))
+### dollar inside | -2147483648
+let a = 2147483647+len(args())
+print(unchecked($"{a+1}"))
+### wide ints | 10000000000 1410065408 10000000000
+let a = 100000+len(args())
+let n: long = a*a
+print(n)
+let m: long = unchecked(a*a)
+print(m)
+print(long(a*a))
+### checked int in long | FDG1017
+let a = 100000+len(args())
+let n: long = checked(a*a)
+### unchecked block long | 10000000000
+let a = 100000+len(args())
+unchecked {
+	let n: long = a*a
+	print(n)
+}
+### long shift wide | 4294967296
+let a = 1+len(args())
+let n: long = a<<32
+print(n)
+### sum in checked | -9223372036854775808
+let m: long = 9223372036854775807
+print(checked(sum([m, 1])))
+### par sum checked | FDG0011
+var t: long = 0
+checked { parallel for i in 0..9 { t += long(i) } }
+### names free | 3
+let checked = 1
+let unchecked = 2
+print(checked+unchecked)
+### f32 f64 mix | FDG0006
+let a: f32 = 1.0
+let b = 2.0
+print(a+b)
+### f32 literal | 16777216.0 16777216.0
+const C: f32 = 16777216.0+1.0+1.0
+---
+let a: f32 = 16777216.0+1.0+1.0
+print(a)
+print(C)
+### 1.5f | FDG0003
+let a = 1.5f
+### 1e39 f32 | FDG
+let a: f32 = 1e39
+### 1e400 | FDG0006
+let a = 1e400
+### 1e-400 | 0.0 0.0
+print(1e-400)
+print(f64("1e-400"))
+### str f32 | 0.1 0.10000000149011612 16777216.0
+print(str(f32(0.1)))
+print(str(f64(f32(0.1))))
+print(f32(16777217))
+### float nan | false true false false true nan inf -inf
+let z = f64(len(args()))
+let n = z/z
+print(n==n)
+print(n!=n)
+print(n<1.0)
+print(n>=1.0)
+print(-0.0==0.0)
+print(n)
+print(1.0/z)
+print(-1.0/z)
+### contains nan | false true
+let z = f64(len(args()))
+print(contains([z/z], z/z))
+print(find([z/z], z/z)==none)
+### min max nan | nan 1.0 1.0 nan 0.0 -0.0
+let z = f64(len(args()))
+let n = z/z
+print(min(n, 1.0))
+print(min(1.0, n))
+print(min([1.0, n]))
+print(min([n, 1.0]))
+print(min(0.0, -0.0))
+print(max(-0.0, 0.0))
+### sum neg zero | 0.0 -0.0 0.0 0.0 -0.0 -0.0
+print(sum([-0.0]))
+let z = 0.0
+print(-z)
+print(0.0-z)
+print(abs(-0.0))
+print(sqrt(-0.0))
+print(floor(-0.0))
+### sort nan last | -1.0 -0.0 0.0 2.0 nan
+let z = f64(len(args()))
+let a = [2.0, z/z, -0.0, 0.0, -1.0]
+sort(a)
+for x in a { print(x) }
+### int of nan and big | 0 2147483647 -2147483648 9223372036854775807 0 18446744073709551615
+let z = f64(len(args()))
+print(int(z/z))
+print(int(1e20+z))
+print(int(-1e20+z))
+print(long(1e30+z))
+print(u64(-5.0+z))
+print(u64(1e30+z))
+### subnormal | 5e-324 true
+print(5e-324)
+print(5e-324>0.0)
+### f64 bad text | FDG1015
+print(f64("1x"))
+### f32 out of range text | FDG1015
+print(f32("1e39"))
+### f64 texts | 1.0 0.5 -2000.0
+print(f64("1"))
+print(f64(".5"))
+print(f64("-2e3"))
+### f64 nan text | ?
+print(f64("nan"))
+### f64 inf text | ?
+print(f64("inf"))
+### f64 hex text | ?
+print(f64("0x10"))
+### f64 blank text | ?
+print(f64(" 5 "))
+### f64 plus text | ?
+print(f64("+5"))
+### f64 dot end | ?
+print(f64("5."))
+### f64 empty | FDG1015
+print(f64(""))
+### f64 dot only | FDG1015
+print(f64("."))
+### int text bad | FDG1015
+print(int("5x"))
+### int text range | FDG1015
+print(int("2147483648"))
+### int text forms | ?
+print(int("+5"))
+### int text min | -2147483648
+print(int("-2147483648"))
+### long text min | -9223372036854775808
+print(long("-9223372036854775808"))
+### u64 text neg | ?
+print(u64("-1"))
+### i128 text | -170141183460469231731687303715884105728
+print(i128("-170141183460469231731687303715884105728"))
+### u128 max | 340282366920938463463374607431768211455
+print(u128("340282366920938463463374607431768211455"))
+### number text forms | 1e+21 1000000.0 0.0001 1e-7 123456789012345680.0
+print(1e21)
+print(1e6)
+print(0.0001)
+print(1e-7)
+print(123456789012345678.0)
+### uvec wraps, ivec stops | FDG1017
+let a = ivec2(2147483647, 0)
+let b = a+ivec2(1, 0)
+print(b.x)
+### round half | -3.0
+let v = round(vec2(-2.5, 1.0))
+print(v.x)
+### int literal too large | FDG
+let a = 2147483648
+print(a)
+### int64 min literal | -9223372036854775808
+let a: long = -9223372036854775808
+print(a)
+### u64 compare | true
+print(u64(1)<<63>u64(5))
+### mixed signs | ?
+let a: long = -1
+print(a<u64(5))
+### i128 mul | 85070591730234615847396907784232501249
+let a = i128(9223372036854775807)
+print(a*a)
+### u128 div | 113427455640312821154458202477256070485
+let a = u128("340282366920938463463374607431768211455")
+print(a/u128(3))
+### i128 to f64 | 1e+30
+print(f64(i128("1000000000000000000000000000000")))
+### f64 to i128 | 1000000000000000019884624838656
+print(i128(1e30))
+### f64 to i128 nan and big | 0 170141183460469231731687303715884105727 0
+let z = f64(len(args()))
+print(i128(z/z))
+print(i128(1e300+z))
+print(u128(-1.0+z))
+### hex bin literals | 255 5 1000000
+print(0xff)
+print(0b101)
+print(1_000_000)

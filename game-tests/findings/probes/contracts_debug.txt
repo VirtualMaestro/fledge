@@ -1,0 +1,126 @@
+### ensures | FDG1028
+fn f(n: int) -> int ensures result>n = n
+---
+print(f(int("4")))
+### old len | 2
+fn add(xs: [int], x: int) ensures len(xs)==old(len(xs))+1 { push(xs, x) }
+---
+let a = [1]
+add(a, 2)
+print(len(a))
+### old number param | 3
+fn f(x: int) -> int ensures result==old(x)+1 = x+1
+---
+print(f(2))
+### invariant literal | FDG1028
+struct R { lo: int, hi: int, invariant lo<=hi }
+fn mk(a: int, b: int) -> R = R { lo: a, hi: b }
+---
+print(mk(int("3"), int("2")).lo)
+### invariant literal nl | FDG1028
+struct R {
+	lo: int
+	hi: int
+	invariant lo<=hi
+}
+fn mk(a: int, b: int) -> R = R { lo: a, hi: b }
+---
+print(mk(int("3"), int("2")).lo)
+### invariant store | FDG1028
+struct R {
+	lo: int
+	hi: int
+	invariant lo<=hi
+}
+---
+let r = R { lo: 1, hi: 2 }
+r.lo = int("5")
+r.hi = 9
+### invariant via alias | FDG1028
+struct R {
+	lo: int
+	hi: int
+	invariant lo<=hi
+}
+---
+let r = R { lo: 1, hi: 2 }
+let rs = [r]
+rs[0].lo += int("5")
+### outer invariant via field | FDG1028
+struct R { lo: int }
+struct O {
+	r: R
+	invariant r.lo<5
+}
+---
+let o = O { r: R { lo: 1 } }
+o.r.lo = int("9")
+### push checks | FDG1028
+struct O {
+	items: [int]
+	invariant len(items)<2
+}
+---
+let o = O { items: [1] }
+push(o.items, int("9"))
+### let alias push | FDG1028
+struct O {
+	items: [int]
+	invariant len(items)<2
+}
+---
+let o = O { items: [1] }
+let q = o.items
+push(q, int("9"))
+### callee store | FDG1028
+struct R { lo: int }
+struct O {
+	r: R
+	invariant r.lo<5
+}
+fn ch(r: R) { r.lo = int("9") }
+---
+let o = O { r: R { lo: 1 } }
+ch(o.r)
+### value struct invariant | FDG1028
+value struct R {
+	lo: int
+	invariant lo<5
+}
+---
+var r = R { lo: 1 }
+r.lo = int("9")
+print(r.lo)
+### pop checks | FDG1028
+struct O {
+	items: [int]
+	invariant len(items)>0
+}
+---
+let o = O { items: [1] }
+let x = pop(o.items)
+print(x)
+### index once before right | n r
+struct R {
+	lo: int
+	invariant lo<50
+}
+fn n() -> int {
+	print("n")
+	return 0
+}
+fn r() -> int {
+	print("r")
+	return 1
+}
+---
+let rs = [R { lo: 1 }]
+rs[n()].lo += r()
+### generic struct invariant | FDG
+struct R[T] {
+	lo: T
+	n: int
+	invariant n<5
+}
+---
+print(1)

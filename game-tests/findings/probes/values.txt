@@ -1,0 +1,426 @@
+### shared struct array map | 5 2 1
+struct P { x: int }
+---
+let a = P { x: 1 }
+let b = a
+b.x = 5
+print(a.x)
+let c = [1]
+let d = c
+push(d, 2)
+print(len(c))
+let m: {str: int} = {}
+let n = m
+n["a"] = 1
+print(len(m))
+### enum with values shared | 9
+enum E { A([int]), B }
+---
+let e = A([1])
+let f = e
+match f {
+	A(xs) => { xs[0] = 9 }
+	B => {}
+}
+match e {
+	A(xs) => print(xs[0])
+	B => {}
+}
+### store changes name only | 1 abc ab
+var xs = [1]
+let ys = xs
+xs = [2, 3]
+print(len(ys))
+var s = "ab"
+let t = s
+s += "c"
+print(s)
+print(t)
+### shallow copies | 7 7 7 7 1
+let a = [[1], [2]]
+let b = copy(a)
+let c = a[0..1]
+let d = map(a, x => x)
+let e = filter(a, x => true)
+a[0][0] = 7
+print(b[0][0])
+print(c[0][0])
+print(d[0][0])
+print(e[0][0])
+push(c, [1])
+let k = keys({"a": 1})
+print(len(k))
+### array rows anew | 0 100 5
+struct T { n: int }
+struct U { hp: int, t: T }
+---
+let g = array(2, array(3, 0))
+g[0][0] = 5
+print(g[1][0])
+let red = T { n: 1 }
+let us = array(10, U { hp: 100, t: red })
+us[0].hp = 1
+print(us[1].hp)
+us[0].t.n = 5
+print(us[9].t.n)
+### array call once at zero | call 0
+fn f() -> int {
+	print("call")
+	return 1
+}
+---
+print(len(array(0, f())))
+### array size first | size item 2
+fn n() -> int {
+	print("size")
+	return 2
+}
+fn f() -> int {
+	print("item")
+	return 1
+}
+---
+print(len(array(n(), f())))
+### array fn array | FDG0032
+fn row() -> [int] = [1]
+---
+let a = array(2, row())
+### array ref | FDG0032
+let row = [1]
+let a = array(2, row)
+### array copy of ref | 1
+let row = [1]
+let a = array(2, copy(row))
+a[0][0] = 4
+print(a[1][0])
+### array copy nested shares inner | 5 1
+let a = array(2, copy([[1]]))
+a[0][0][0] = 5
+print(a[1][0][0])
+push(a[0], [2])
+print(len(a[1]))
+### array map fresh | 1
+let a = array(2, map([1], x => [x]))
+a[0][0][0] = 5
+print(a[1][0][0])
+### array filter/map share | 5 5
+let a = array(2, filter([[1]], x => true))
+a[0][0][0] = 5
+print(a[1][0][0])
+let b = array(2, map([[1]], x => x))
+b[0][0][0] = 5
+print(b[1][0][0])
+### array negative | ?
+let a = array(len(args())-1, 0)
+print(len(a))
+### sort_by stable | b a d c
+struct P { k: int, n: str }
+---
+let a = [P { k: 2, n: "d" }, P { k: 1, n: "b" }, P { k: 1, n: "a" }, P { k: 2, n: "c" }]
+sort_by(a, p => p.k)
+for p in a { print(p.n) }
+### param given new data | FDG0007
+fn f(a: [int]) { a = [1] }
+---
+f([2])
+### two params same | 2 3
+fn f(a: [int], b: [int]) {
+	push(a, 1)
+	print(len(b))
+	push(b, 1)
+	print(len(a))
+}
+---
+let x = [0]
+f(x, x)
+### item twice in loop | 3
+struct P { a: int }
+---
+let p = P { a: 1 }
+let ps = [p, p]
+for q in ps { q.a += 1 }
+print(p.a)
+### push own item | 4
+let q = [[1]]
+push(q, q[0])
+q[1][0] = 4
+print(q[0][0])
+### map value is a name | 2
+struct S { xs: [int] }
+---
+let s = S { xs: [] }
+let m = {"k": s}
+s.xs = [1, 2]
+print(len(m["k"].xs))
+### store into itself | 1 2
+var xs = [1]
+xs = xs
+let a = [2]
+a[0] = a[0]
+print(xs[0])
+print(a[0])
+### cycle | 1 7
+struct N { v: int, kids: [N], up: N? }
+---
+let n = N { v: 1, kids: [], up: none }
+push(n.kids, n)
+n.up = n
+print(n.kids[0].kids[0].v)
+n.v = 7
+if let u = n.up { print(u.v) }
+### order args and struct fields | b a 1 2 k1 v1 k2 v2
+struct P { a: int, b: int }
+fn t(s: str) -> int {
+	print(s)
+	return len(s)
+}
+---
+let p = P { b: t("b"), a: t("a") }
+let x = [t("1"), t("2")]
+let m = {t("k1"): t("v1"), t("k2")+1: t("v2")}
+### operand turn | 3 4
+fn bump(a: [int]) -> int {
+	a[0] += 1
+	return a[0]
+}
+---
+let a = [1]
+print(a[0]+bump(a))
+let b = [1]
+print(bump(b)+b[0])
+### var operand turn | 3 4
+struct S { x: int }
+fn bump(s: S) -> int {
+	s.x += 1
+	return s.x
+}
+---
+let s = S { x: 1 }
+print(s.x+bump(s))
+let r = S { x: 1 }
+print(bump(r)+r.x)
+### place fixed before e | 1 9 5
+struct S { xs: [int] }
+fn e(s: S) -> int {
+	s.xs = [5]
+	return 9
+}
+---
+let s = S { xs: [1] }
+let old = s.xs
+print(old[0])
+s.xs[0] = e(s)
+print(old[0])
+print(s.xs[0])
+### index checked when | ?
+fn e() -> int {
+	print("e")
+	return 1
+}
+---
+let a = [1]
+a[len(args())+3] = e()
+### grow in e | 3 9
+fn e(a: [int]) -> int {
+	for i in 0..100 { push(a, i) }
+	while len(a)>3 { pop(a) }
+	return 9
+}
+---
+let a = [1, 2]
+a[0] = e(a)
+print(len(a))
+print(a[0])
+### += reads before | 11
+fn e(a: [int]) -> int {
+	a[0] = 100
+	return 10
+}
+---
+let a = [1]
+a[0] += e(a)
+print(a[0])
+### field += reads before | 11
+struct S { x: int }
+fn e(s: S) -> int {
+	s.x = 100
+	return 10
+}
+---
+let s = S { x: 1 }
+s.x += e(s)
+print(s.x)
+### map += reads before | 11
+fn e(m: {str: int}) -> int {
+	m["a"] = 100
+	return 10
+}
+---
+let m = {"a": 1}
+m["a"] += e(m)
+print(m["a"])
+### global += | 11
+var g = 1
+fn e() -> int {
+	g = 100
+	return 10
+}
+---
+g += e()
+print(g)
+### map key after e | 1 5
+fn e(m: {str: int}) -> int {
+	remove(m, "a")
+	return 5
+}
+---
+let m = {"a": 1}
+m["a"] = e(m)
+print(len(m))
+print(m["a"])
+### loop pushes | 1 2 9
+let a = [1, 2]
+for x in a {
+	print(x)
+	if x==2 { push(a, 9) }
+}
+### loop pops | 1 2
+let a = [1, 2, 3]
+for x in a {
+	print(x)
+	if x==1 { pop(a) }
+}
+### loop new array for the var | 1 2
+var a = [1, 2]
+for x in a {
+	a = [7, 8, 9]
+	print(x)
+}
+### range computed once | 0 1 2
+var n = 3
+for i in 0..n {
+	print(i)
+	n = 10
+}
+### range reversed | done
+for i in 5..1 { print(i) }
+print("done")
+### keys own | 2
+let m = {"a": 1, "b": 2}
+for k in keys(m) {
+	remove(m, k)
+	m[k+"x"] = 1
+}
+print(len(m))
+### map order | b c a
+let m = {"a": 1, "b": 2, "c": 3}
+m["b"] = 9
+remove(m, "a")
+m["a"] = 4
+for k in keys(m) { print(k) }
+### value struct copies | 1 1 2 1
+value struct V { x: int }
+struct H { v: V }
+---
+let a = V { x: 1 }
+var b = a
+b.x = 5
+print(a.x)
+let xs = [a]
+var c = xs[0]
+c.x = 9
+print(xs[0].x)
+xs[0].x += 1
+print(xs[0].x)
+let h = H { v: a }
+let h2 = h
+h2.v.x = 1
+print(h.v.x)
+print(c.x-c.x+b.x-b.x)
+### value struct let field | FDG0007
+value struct V { x: int }
+---
+let a = V { x: 1 }
+a.x = 2
+### value struct loop var | FDG0007
+value struct V { x: int }
+---
+for v in [V { x: 1 }] { v.x = 2 }
+### value struct param | FDG0007
+value struct V { x: int }
+fn f(v: V) { v.x = 2 }
+---
+f(V { x: 1 })
+### value struct str | FDG0022
+value struct V { x: str }
+---
+print(1)
+### value struct eq | FDG
+value struct V { x: int }
+---
+print(V { x: 1 }==V { x: 1 })
+### value struct map place | 4
+value struct V { hp: int }
+---
+let m = {"a": V { hp: 5 }}
+m["a"].hp -= 1
+print(m["a"].hp)
+### value struct old copy | 1
+value struct V { x: int }
+---
+let ts = [V { x: 1 }]
+let t0 = ts[0]
+ts[0].x = 8
+print(t0.x)
+### value generic | 3
+value struct Pair[A, B] { a: A, b: B }
+---
+let p = Pair { a: 1, b: 2.0 }
+print(p.a+int(p.b))
+### value generic str | FDG0022
+value struct Pair[A, B] { a: A, b: B }
+---
+let p = Pair { a: 1, b: "s" }
+### value struct match name | FDG0007
+value struct V { x: int }
+enum E { A(V) }
+---
+match A(V { x: 1 }) { A(v) => { v.x = 2 } }
+### value struct self assign order | 2 1
+value struct V { a: int, b: int }
+---
+var v = V { a: 1, b: 2 }
+v = V { a: v.b, b: v.a }
+print(v.a)
+print(v.b)
+### swap items | 2 1
+let a = [1, 2]
+let t = a[0]
+a[0] = a[1]
+a[1] = t
+print(a[0])
+print(a[1])
+### plain struct shared though scalar | 5
+struct P { x: int }
+---
+let p = P { x: 1 }
+let ps = [p, p]
+ps[0].x = 5
+print(ps[1].x)
+### remove return and order | 2 1 3
+let a = [1, 2, 3]
+print(remove(a, 1))
+for x in a { print(x) }
+### insert own item | 2 1 2
+let a = [1, 2]
+insert(a, 0, a[1])
+for x in a { print(x) }
+### slice copy independent | 1
+let a = [1, 2]
+let b = a[0..2]
+b[0] = 9
+print(a[0])
+### push slice of itself | 4
+let a = [1, 2]
+for x in a[..] { push(a, x) }
+print(len(a))

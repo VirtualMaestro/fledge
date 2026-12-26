@@ -1,0 +1,38 @@
+### ok | 3 1
+fn isqrt(n: int) -> int requires n>=0 ensures result*result<=n&&(result+1)*(result+1)>n {
+	var r = 0
+	while (r+1)*(r+1)<=n { r += 1 }
+	return r
+}
+---
+print(isqrt(10))
+print(isqrt(1+len(args())))
+### requires at run | FDG1028
+fn isqrt(n: int) -> int requires n>=0 = n
+---
+print(isqrt(int("-4")))
+### requires at compile | FDG0024
+fn isqrt(n: int) -> int requires n>=0 = n
+---
+print(isqrt(-4))
+### recursion checks | FDG
+fn f(n: int) -> int requires n>0 = n==5 ? f(n-5) : f(n-1)
+---
+print(f(int("9")))
+### clause changes | FDG
+fn f(a: [int]) -> int requires pop(a)>0 = 1
+---
+print(f([1, 2]))
+### requires no bool | FDG
+fn f(a: int) -> int requires a = 1
+---
+print(f(1))
+### ensures optional none unchecked | none 3
+fn f(a: int) -> int? ensures result>2 { return a>2 ? a : none }
+---
+if let x = f(1+len(args())) { print(x) } else { print("none") }
+if let x = f(3+len(args())) { print(x) } else { print("none") }
+### result without result | FDG
+fn f(a: int) ensures result>2 { print(a) }
+---
+f(1)

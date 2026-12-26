@@ -1,0 +1,138 @@
+### struct, dynamic | a b
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> str }
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+impl M for P { fn nm(p: P) -> str { return "b" } }
+---
+let n: N = P { x: 1 }
+let m: M = P { x: 1 }
+print(nm(n))
+print(nm(m))
+### generic | a b
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> str }
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+impl M for P { fn nm(p: P) -> str { return "b" } }
+fn f[T: N](x: T) -> str = nm(x)
+fn g[T: M](x: T) -> str = nm(x)
+---
+print(f(P { x: 1 }))
+print(g(P { x: 1 }))
+### impl order swapped | a b
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> str }
+struct P { x: int }
+impl M for P { fn nm(p: P) -> str { return "b" } }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+---
+let n: N = P { x: 1 }
+let m: M = P { x: 1 }
+print(nm(n))
+print(nm(m))
+### different signature | a 2
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> int }
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+impl M for P { fn nm(p: P) -> int { return 2 } }
+---
+let n: N = P { x: 1 }
+let m: M = P { x: 1 }
+print(nm(n))
+print(nm(m))
+### default against impl | a def
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> str { return "def" } }
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+impl M for P { }
+---
+let n: N = P { x: 1 }
+let m: M = P { x: 1 }
+print(nm(n))
+print(nm(m))
+### two types cross | na mb
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> str }
+struct P { x: int }
+struct Q { x: int }
+impl N for P { fn nm(p: P) -> str { return "na" } }
+impl M for Q { fn nm(p: Q) -> str { return "mb" } }
+---
+let n: N = P { x: 1 }
+let m: M = Q { x: 1 }
+print(nm(n))
+print(nm(m))
+### direct call on the type | ?
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> str }
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+impl M for P { fn nm(p: P) -> str { return "b" } }
+---
+print(nm(P { x: 1 }))
+### own function same name | ?
+interface N { fn nm(s: Self) -> str }
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+fn nm(p: P) -> str = "own"
+---
+let n: N = P { x: 1 }
+print(nm(n))
+print(nm(P { x: 1 }))
+### both constraints | ?
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> str }
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+impl M for P { fn nm(p: P) -> str { return "b" } }
+fn f[T: N + M](x: T) -> str = nm(x)
+---
+print(f(P { x: 1 }))
+### T: N, U: M same type | a b
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> str }
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+impl M for P { fn nm(p: P) -> str { return "b" } }
+fn f[T: N, U: M](x: T, y: U) {
+	print(nm(x))
+	print(nm(y))
+}
+---
+f(P { x: 1 }, P { x: 1 })
+### generic calls generic, default calls other | b b bdef
+interface N { fn nm(s: Self) -> str }
+interface M {
+	fn nm(s: Self) -> str
+	fn two(s: Self) -> str { return nm(s)+"def" }
+}
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+impl M for P { fn nm(p: P) -> str { return "b" } }
+fn g[T: M](x: T) -> str = nm(x)
+fn h[T: M](xs: [T]) -> str = g(xs[0])
+---
+print(h([P { x: 1 }]))
+let m: M = P { x: 1 }
+print(g(P { x: 2 }))
+print(two(m))
+### interface with a function named like a built-in | ?
+interface N { fn len(s: Self) -> int }
+struct P { x: int }
+impl N for P { fn len(p: P) -> int { return 7 } }
+---
+let n: N = P { x: 1 }
+print(len(n))
+print(len("abc"))
+### function values | b
+interface N { fn nm(s: Self) -> str }
+interface M { fn nm(s: Self) -> str }
+struct P { x: int }
+impl N for P { fn nm(p: P) -> str { return "a" } }
+impl M for P { fn nm(p: P) -> str { return "b" } }
+fn g[T: M](xs: [T]) -> [str] = map(xs, x => nm(x))
+---
+print(g([P { x: 1 }])[0])

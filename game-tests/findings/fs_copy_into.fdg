@@ -1,0 +1,8 @@
+use fs
+
+fn main() {
+	fs.make_dir("q")?
+	fs.write("q/f.txt", "abc")?
+	if let _ = fs.copy("q", "q/backup") { print("ok") } else e { print(slice(e, 0, 200)) }
+	print(len(fs.walk("q")?))
+}

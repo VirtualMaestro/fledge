@@ -1,0 +1,43 @@
+### os arch feature | linux x86_64 false
+print(target.os)
+print(target.arch)
+print(feature("x"))
+### top if | a
+if target.os=="macos" { fn f() { nope() } } else { fn f() { print("a") } }
+---
+f()
+### fn if drops | ok
+const M = target.os=="ios"
+---
+if M { nope(1) } else { print("ok") }
+### top cond other name | FDG0021
+const A = 1
+if A==1 { fn f() { } }
+---
+print(1)
+### target typo | FDG0021
+print(target.oss)
+### feature no quotes | FDG0021
+let x = "a"
+print(feature(x))
+### hidden by local | 3
+let target = [1, 2, 3]
+print(len(target))
+### hidden feature fn | 4
+fn feature(s: str) -> int = len(s)
+---
+print(feature("abcd"))
+### ternary dropped | ?
+print(target.os=="ios" ? nope() : 1)
+### && dropped | ?
+if target.os=="ios" && nope() { print(1) } else { print(2) }
+### else if chain | c
+if target.os=="ios" { nope() } else if target.os=="macos" { nope2() } else { print("c") }
+### top holds let | ?
+if target.os=="linux" { let a = 1 }
+---
+print(a)
+### top bool consts | ?
+if true { fn f() { print("t") } }
+---
+f()

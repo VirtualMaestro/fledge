@@ -1,0 +1,122 @@
+### page example | 10 6 7 20 30
+fn apply(f: fn(int) -> int, x: int) -> int = f(x)
+fn double(x: int) -> int = x*2
+fn adder(n: int) -> fn(int) -> int { return x => x+n }
+---
+print(apply(double, 5))
+print(apply(x => x+1, 5))
+let add3 = adder(3)
+print(add3(4))
+let k = 10
+let scale: fn(int) -> int = x => x*k
+let ops: {str: fn(int) -> int} = {"double": double, "scale": scale}
+let f = ops["scale"]
+print(f(2))
+print(sum(map([1, 2], scale)))
+### no type | FDG
+let f = x => x+1
+### named takes type | 8
+fn double(x: int) -> int = x*2
+---
+let f = double
+print(f(4))
+### builtin no value | FDG
+let f: fn(int) -> int = abs
+### variant no value | FDG
+enum E { A(int) }
+---
+let f: fn(int) -> E = A
+### field call | 5
+struct Op { f: fn(int, int) -> int }
+---
+let op = Op { f: (a, b) => a+b }
+print(op.f(2, 3))
+### direct call of item | FDG
+fn double(x: int) -> int = x*2
+---
+let ops = [double]
+print(ops[0](2))
+### capture copy | 11
+var k = 10
+let f: fn(int) -> int = t => t+k
+k = 20
+print(f(1))
+### capture change refused | FDG0007
+fn g() -> int = 1
+---
+var k = 1
+let f: fn() = () => k = 2
+### capture array shared | 2 3
+let seen: [int] = []
+let f: fn(int) = x => push(seen, x)
+f(4)
+f(5)
+print(len(seen))
+push(seen, 1)
+print(len(seen))
+### no result must be a call | FDG
+let f: fn(int) = x => x+1
+### no eq | FDG
+fn a() -> int = 1
+---
+let f = a
+let g = a
+print(f==g)
+### no map key | FDG
+let m: {fn() -> int: int} = {}
+### no print | FDG
+fn a() -> int = 1
+---
+let f = a
+print(f)
+### no str | FDG
+fn a() -> int = 1
+---
+let f = a
+print(str(f))
+### type u8 param refused | FDG
+let f: fn(u8) -> int = x => 1
+### fn nothing | hi
+let f: fn(str) = s => print(s)
+f("hi")
+### recursion via struct | 120
+struct R { f: fn(R, int) -> int }
+fn fac(r: R, n: int) -> int {
+	if n<2 { return 1 }
+	return n*r.f(r, n-1)
+}
+---
+let r = R { f: fac }
+print(r.f(r, 5))
+### closures in loop capture each | 0 1 2
+let fs: [fn() -> int] = []
+for i in 0..3 { push(fs, () => i) }
+for f in fs { print(f()) }
+### closure of closure | 9
+fn mk(a: int) -> fn(int) -> fn(int) -> int { return b => c => a+b*c }
+---
+let f = mk(1)
+let g = f(2)
+print(g(4))
+### value struct capture copy | 1
+value struct V { x: int }
+---
+var v = V { x: 1 }
+let f: fn() -> int = () => v.x
+v.x = 5
+print(f())
+### optional fn field | 3 none
+struct H { f: (fn(int) -> int)? }
+---
+for h in [H { f: x => x+1 }, H { f: none }] { if let f = h.f { print(f(2)) } else { print("none") } }
+### 6 args | 21
+let f: fn(int, int, int, int, int, int, long, f64) -> f64 = (a, b, c, d, e, g, h, i) => f64(a+b+c+d+e+g)+f64(h)+i
+print(int(f(1, 2, 3, 4, 5, 6, 0, 0.0)))
+### mutate through captured struct | 7
+struct P { x: int }
+fn set(p: P, v: int) { p.x = v }
+---
+let p = P { x: 1 }
+let f: fn(int) = v => set(p, v)
+f(7)
+print(p.x)

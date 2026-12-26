@@ -1,0 +1,175 @@
+### use after | FDG1035
+struct P { x: int }
+---
+let a = P { x: 1 }
+let b = a
+delete a
+print(b.x)
+### plain case | FDG0036
+struct P { x: int }
+---
+let a = P { x: 1 }
+delete a
+print(a.x)
+### set after | FDG1035
+struct P { x: int }
+---
+let a = P { x: 1 }
+let b = a
+delete a
+b.x = 2
+### twice | FDG1035
+struct P { x: int }
+---
+let a = P { x: 1 }
+let b = a
+delete a
+delete b
+### optional none and some | ok
+struct P { x: int }
+---
+let a: P? = none
+delete a
+let b: P? = P { x: 1 }
+delete b
+print("ok")
+### inner stay | 5
+struct Q { y: int }
+struct P { q: Q }
+---
+let q = Q { y: 5 }
+let p = P { q: q }
+delete p
+print(q.y)
+### text stays | hi1
+struct P { s: str }
+---
+let p = P { s: "hi"+str(len(args())+1) }
+let t = p.s
+delete p
+print(t)
+### array old ref | 0 done
+let a = [1, 2]
+let b = a
+delete a
+print(len(b))
+for x in b { print(x) }
+print("done")
+### array index | FDG1001
+let a = [1, 2]
+let b = a
+delete a
+print(b[0])
+### array push | FDG1035
+let a = [1, 2]
+let b = a
+delete a
+push(b, 1)
+### array twice | FDG1035
+let a = [1, 2]
+let b = a
+delete a
+delete b
+### map missing key | FDG
+let a = {"a": 1}
+let b = a
+delete a
+print(len(b))
+print(b["a"])
+### map add | FDG1035
+let a = {"a": 1}
+let b = a
+delete a
+b["c"] = 1
+### copy ref is no use | ok
+struct P { x: int }
+---
+let a = P { x: 1 }
+let b = a
+delete a
+let c = [b]
+print("ok")
+### delete str | FDG0035
+let s = "a"
+delete s
+### delete enum | FDG0035
+enum E { A(int) }
+---
+let e = A(1)
+delete e
+### delete value struct | FDG0035
+value struct V { x: int }
+---
+let v = V { x: 1 }
+delete v
+### loop delete | 0
+struct P { x: int }
+---
+var ps = [P { x: 1 }, P { x: 2 }]
+for p in ps { delete p }
+ps = []
+print(len(ps))
+### delete outside in parallel | FDG0011
+struct P { x: int }
+---
+let ps = [P { x: 1 }, P { x: 2 }]
+let q = P { x: 1 }
+parallel for i in 0..2 { delete q }
+### delete own in parallel | ok
+struct P { x: int }
+---
+let o = array(9, 0)
+parallel for i in 0..9 {
+	let q = P { x: i }
+	o[i] = q.x
+	delete q
+}
+print("ok")
+### name delete | 3
+fn delete(x: int) -> int = x+1
+---
+print(delete(2))
+### delete field struct | FDG1035
+struct Q { y: int }
+struct P { q: Q }
+---
+let p = P { q: Q { y: 1 } }
+delete p.q
+print(p.q.y)
+### method after delete via array | FDG1035
+struct P { x: int }
+---
+let ps = [P { x: 1 }]
+delete ps[0]
+print(ps[0].x)
+### deleted in == op | FDG1035
+struct P { x: int }
+fn ==(a: P, b: P) -> bool = a.x==b.x
+---
+let a = P { x: 1 }
+let b = a
+delete a
+print(b==b)
+### insert item then delete | FDG1035
+let a = [[1], [2]]
+let b = a[0]
+delete a[0]
+insert(b, 0, 3)
+### delete slice while looping | ?
+let a = [1, 2, 3]
+let b = a
+for x in b {
+	print(x)
+	if x==1 { delete a }
+}
+### sort after delete | ?
+let a = [3, 2]
+let b = a
+delete a
+sort(b)
+print(len(b))
+### pop after delete | FDG1
+let a = [3, 2]
+let b = a
+delete a
+print(pop(b))

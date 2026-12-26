@@ -1,0 +1,58 @@
+### clause pushes | FDG
+fn f(a: [int]) -> int requires len(a)>0&&pop(a)>0 = len(a)
+---
+print(f([1, 2]))
+### clause calls changer | ?
+fn ch(a: [int]) -> bool {
+	push(a, 1)
+	return true
+}
+fn f(a: [int]) -> int requires ch(a) = len(a)
+---
+print(f([1, 2]))
+### clause prints | ?
+fn ch(a: int) -> bool {
+	print("x")
+	return true
+}
+fn f(a: int) -> int requires ch(a) = a
+---
+print(f(1))
+### failed clause runs twice | ?
+fn ch(a: int) -> bool {
+	print("x")
+	return a>5
+}
+fn f(a: int) -> int requires ch(a) = a
+---
+print(f(int("1")))
+### requires of a method through function value | FDG1028
+fn f(a: int) -> int requires a>5 = a
+---
+let g = f
+print(g(int("1")))
+### old of expr | 2
+fn f(a: [int]) -> int ensures result==old(a[0])+1 {
+	a[0] += 1
+	return a[0]
+}
+---
+print(f([1]))
+### requires in generic | FDG1028
+fn f[T](a: [T]) -> T requires len(a)>0 = a[0]
+---
+let e: [int] = []
+if len(args())==0 { print(f(e)) }
+### order of requires | FDG1028
+fn f(a: int) -> int requires a>0 requires a>10 = a
+---
+print(f(int("5")))
+### json invariant | json
+use json
+struct R {
+	lo: int
+	hi: int
+	invariant lo<=hi
+}
+---
+if let r = json.read(R, "{\"lo\": 3, \"hi\": 1}") { print(r.lo) } else e { print(slice(str(e), 0, 4)) }

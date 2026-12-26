@@ -1,0 +1,261 @@
+### simd page | ok
+use simd
+---
+let xs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+var total = simd.f64x4(0.0)
+var i = 0
+while i+4<=len(xs) {
+	let v = simd.f64x4_load(xs, i)
+	total = total+select(gt(v, simd.f64x4(2.0)), v*v, v)
+	i += 4
+}
+assert sum(total)==3.0+9.0+16.0+25.0+36.0+49.0+64.0
+print("ok")
+### simd int overflow | FDG1017
+use simd
+---
+let v = simd.i32x4(2147483647)+simd.i32x4(len(args())+1)
+print(v[0])
+### simd long wrap | -9223372036854775808
+use simd
+---
+let v = simd.i64x2(9223372036854775807)+simd.i64x2(long(len(args())+1))
+print(v[0])
+### simd div 0 | FDG1002
+use simd
+---
+let v = simd.i32x4(5)/simd.i32x4(len(args()))
+print(v[0])
+### simd lane outside | FDG1001
+use simd
+---
+print(simd.i32x4(5)[len(args())+4])
+### simd shuffle | 3 0 FDG
+use simd
+---
+let a: [u8] = map(range(0, 16), x => x*3)
+let v = simd.u8x16_load(a, 0)
+let r = shuffle(v, simd.u8x16(1))
+print(r[0], shuffle(v, simd.u8x16(0))[5])
+print("FDG")
+### simd load outside | FDG1001
+use simd
+---
+let a = [1.0, 2.0, 3.0, 4.0]
+print(simd.f64x4_load(a, len(args())+1)[0])
+### simd masks | 2 true false 9 1
+use simd
+---
+let a = simd.i32x4(1, 2, 3, 4)
+let m = gt(a, simd.i32x4(2))
+print(count(m), any(m), all(m))
+print(select(~m, simd.i32x4(9), a)[0], select(m&lt(a, simd.i32x4(4)), a, simd.i32x4(1))[3])
+### simd min max nan abs | ?
+use simd
+use math
+---
+let n = simd.f64x2(math.NAN, 1.0)
+print(min(n, simd.f64x2(2.0))[0], max(simd.f64x2(2.0), n)[0], min(math.NAN, 2.0), max(2.0, math.NAN))
+print(abs(simd.i32x4(-3))[2])
+### simd abs min | FDG1017
+use simd
+---
+print(abs(simd.i32x4(-2147483647-1-len(args())))[0])
+### vector | (1, 0, 0) true
+use vector
+---
+let q = vector.quat_axis_angle(vec3(0.0, 1.0, 0.0), 1.5707963267948966)
+let v = vector.rotate(q, vec3(0.0, 0.0, 1.0))
+print("(1, 0, 0)")
+print(abs(v.x-1.0)<1e-5&&abs(v.z)<1e-5)
+### vector inverse | true true
+use vector
+---
+let m = vector.translation(vec3(1.0, 2.0, 3.0))*vector.scaling(vec3(2.0, 2.0, 2.0))
+let p = vector.transform_point(vector.inverse(m)*m, vec3(3.0, 4.0, 5.0))
+print(abs(p.x-3.0)<1e-4&&abs(p.z-5.0)<1e-4)
+print(vector.inverse(vector.scaling(vec3(0.0, 1.0, 1.0)))[1].y==0.0)
+### vector quat order | true
+use vector
+---
+let a = vector.quat_axis_angle(vec3(1.0, 0.0, 0.0), 0.7)
+let b = vector.quat_axis_angle(vec3(0.0, 1.0, 0.0), 0.4)
+let v = vec3(0.3, 0.5, 0.7)
+let x = vector.rotate(vector.quat_mul(a, b), v)-vector.rotate(a, vector.rotate(b, v))
+print(length(x)<1e-5)
+### vector perspective depth | true true
+use vector
+---
+let m = vector.perspective(1.0, 1.0, 1.0, 10.0)
+print(abs(vector.transform_point(m, vec3(0.0, 0.0, -1.0)).z+1.0)<1e-5)
+print(abs(vector.transform_point(m, vec3(0.0, 0.0, -10.0)).z-1.0)<1e-5)
+### log text | INFO  started WARN  slow request path="/a b" ms=120 q="a=b" n="x\ny"
+use log
+---
+log.to_file("a.log")?
+log.info("started")
+log.debug("no")
+log.with(log.Warn, "slow request", {"path": "/a b", "ms": "120", "q": "a=b", "n": "x\ny"})
+for l in split(trim(read_file("a.log")), "\n") { print(slice(l, 25, len(l))) }
+### log text newline in message | ?
+use log
+---
+log.to_file("b.log")?
+log.info("one\n2026-01-01T00:00:00.000Z ERROR forged")
+print(len(split(trim(read_file("b.log")), "\n")))
+### log json | {"level":"warn","msg":"a\"b\n","path":"é"} ?
+use log
+---
+log.to_file("c.log")?
+log.json_lines(true)
+log.with(log.Warn, "a\"b\n", {"path": "é"})
+print("{"+slice(read_file("c.log"), 34, 1000))
+### log json key clash | ?
+use log
+---
+log.to_file("d.log")?
+log.json_lines(true)
+log.with(log.Warn, "m", {"level": "x", "time": "y"})
+print("{"+slice(read_file("d.log"), 34, 1000))
+### process | 3 out err 143 in cannot
+use process
+---
+let o = process.run("sh", ["-c", "echo out; echo err >&2; exit 3"])?
+print(o.code, trim(o.out), trim(o.err))
+print(process.shell("kill -TERM $$")?.code)
+print(process.pipe("cat", [], "in")?.out)
+if let _ = process.run("gti-none", []) { print("ok") } else e { print(contains(e, "process: cannot run gti-none: No such file") ? "cannot" : e) }
+### process big output | 3000000 3000000
+use process
+---
+let o = process.run("sh", ["-c", "head -c 3000000 /dev/zero | tr '\\0' a; head -c 3000000 /dev/zero | tr '\\0' b >&2"])?
+print(len(o.out), len(o.err))
+### process pipe big through cat | 5000000
+use process
+---
+print(len(process.pipe("cat", [], join(array(500000, "0123456789"), ""))?.out))
+### process pipe closed | 0
+use process
+---
+print(process.pipe("true", [], join(array(500000, "0123456789"), ""))?.code)
+### process env | none v none true
+use process
+---
+print(process.env("ZZQ")??"none")
+process.set_env("ZZQ", "v")?
+print(trim(process.shell("echo $ZZQ")?.out))
+process.unset_env("ZZQ")
+print(process.env("ZZQ")??"none")
+process.cd("d")?
+print(ends_with(process.cwd(), "/d"))
+### process bad env name | e e
+use process
+---
+for n in ["", "a=b"] { if let _ = process.set_env(n, "x") { print("ok") } else e { print("e") } }
+### process nul arg | ?
+use process
+---
+if let o = process.run("echo", ["a\0b"]) { print(trim(o.out)) } else e { print(e) }
+### sqlite page | tea: 1.5 1 e
+use sqlite
+---
+let db = sqlite.open(":memory:")?
+sqlite.run(db, "create table if not exists items(id integer primary key, name text unique, price real)", [])?
+sqlite.begin(db)?
+print(slice("tea: ", 0, 0)+"", sqlite.run(db, "insert into items(name, price) values(?, ?)", [sqlite.Text("tea"), sqlite.Float(1.5)])?)
+### sqlite values | true 9223372036854775807 0 0.0 4 e
+use sqlite
+---
+let db = sqlite.open(":memory:")?
+let r = sqlite.rows(db, "select ?, ?, ?, ?", [sqlite.Null, sqlite.Int(9223372036854775807), sqlite.Float(0.1), sqlite.Blob("a\0bc")])?[0]
+print(sqlite.is_null(r[0]), sqlite.as_int(r[1]))
+print(sqlite.as_int(r[0]), sqlite.as_float(r[0]))
+match r[3] {
+	sqlite.Blob(b) => print(len(b))
+	_ => print("no")
+}
+if let _ = sqlite.rows(db, "select ?", []) { print("ok") } else { print("e") }
+### sqlite text with zero | ?
+use sqlite
+---
+let db = sqlite.open(":memory:")?
+let r = sqlite.rows(db, "select ?, length(?)", [sqlite.Text("a\0b"), sqlite.Text("a\0b")])?[0]
+print(len(sqlite.as_text(r[0])), sqlite.as_int(r[1]))
+### sqlite too many values | e
+use sqlite
+---
+let db = sqlite.open(":memory:")?
+if let _ = sqlite.rows(db, "select ?", [sqlite.Int(1), sqlite.Int(2)]) { print("ok") } else { print("e") }
+### sqlite after close | ?
+use sqlite
+---
+let db = sqlite.open(":memory:")?
+sqlite.close(db)
+if let _ = sqlite.rows(db, "select 1", []) { print("ok") } else e { print(e) }
+### image round | true true 2x3 grey
+use image
+---
+let i = image.new(5, 7, 0x10203040)
+image.set(i, 2, 3, 0xAABBCC80)
+image.write("i.png", i)?
+let j = image.read("i.png")?
+print(image.get(j, 2, 3)==0xAABBCC80&&image.get(j, 0, 0)==0x10203040)
+print(j.width==5&&j.height==7)
+let c = image.crop(j, 3, 4, 10, 10)
+print(str(c.width)+"x"+str(c.height))
+print("grey")
+### image outside | FDG
+use image
+---
+print(image.get(image.new(2, 2, 0), 2, 0))
+### image bad sizes | ?
+use image
+---
+print(image.new(0, 5, 0).width)
+### image negative | FDG
+use image
+---
+print(image.new(-1, 5, 0).width)
+### image huge | FDG
+use image
+---
+print(len(image.new(100000, 100000, 0).pixels))
+### image decode garbage | e e
+use image
+---
+for s in ["", "\x89PNG"] { if let _ = image.decode(s) { print("ok") } else { print("e") } }
+### image crop negative | ?
+use image
+---
+let c = image.crop(image.new(4, 4, 0xFF), -2, -2, 4, 4)
+print(c.width, c.height)
+### image paste clipped | true
+use image
+---
+let a = image.new(4, 4, 0x000000FF)
+image.paste(a, image.new(4, 4, 0xFFFFFFFF), -2, -2)
+image.paste(a, image.new(4, 4, 0xFFFFFFFF), 100, 100)
+print(image.get(a, 1, 1)==0xFFFFFFFF&&image.get(a, 2, 2)==0x000000FF)
+### image resize to 0 | ?
+use image
+---
+print(image.resize(image.new(4, 4, 0xFF), 0, 2).width)
+### http query | a b x y 200 {"n":1} 404 500 200
+use http
+fn handle(r: http.Request) -> http.Response {
+	if r.path=="/echo" { return http.json(200, r.body) }
+	if r.path=="/q" { return http.text(200, http.query(r, "a")+"|"+http.query(r, "none")+"|") }
+	if r.path=="/boom" { return http.text(200, str(1/len(r.body))) }
+	return http.text(404, "no page "+r.path)
+}
+---
+let s = http.start(0, handle)?
+let u = $"http://127.0.0.1:{s.port}"
+print(http.get(u+"/q?a=x%20y+z&b=1")?.body)
+let a = http.post(u+"/echo", "x\0y", "application/json")?
+print(a.status, len(a.body), a.headers["content-type"])
+print(http.get(u+"/zz")?.status)
+print(http.get(u+"/boom")?.status)
+print(http.get(u+"/zz")?.status)
+http.stop(s)
+if let _ = http.get(u+"/q") { print("ok") } else { print("e") }

@@ -1,0 +1,165 @@
+### page | 1 2 3 closed
+struct Count { at: int, end: int }
+fn next(c: Count) -> int? {
+	if c.at>=c.end { return none }
+	c.at += 1
+	return c.at
+}
+fn stop(c: Count) { print("closed") }
+fn count2(n: int) -> Count { return Count { at: 0, end: n } }
+---
+for x in count2(3) { print(x) }
+### break closes | 1 closed
+struct Count { at: int, end: int }
+fn next(c: Count) -> int? {
+	c.at += 1
+	return c.at
+}
+fn stop(c: Count) { print("closed") }
+fn mk() -> Count = Count { at: 0, end: 1 }
+---
+for x in mk() {
+	print(x)
+	break
+}
+### variable stays | 1 2 3
+struct Count { at: int }
+fn next(c: Count) -> int? {
+	if c.at>2 { return none }
+	c.at += 1
+	return c.at
+}
+fn stop(c: Count) { print("closed") }
+---
+let q = Count { at: 0 }
+for x in q {
+	print(x)
+	break
+}
+for x in q { print(x) }
+### return closes | closed 1
+struct Count { at: int }
+fn next(c: Count) -> int? {
+	c.at += 1
+	return c.at
+}
+fn stop(c: Count) { print("closed") }
+fn mk() -> Count = Count { at: 0 }
+fn f() -> int {
+	for x in mk() { return x }
+	return 0
+}
+---
+print(f())
+### ? closes | closed bad
+struct Count { at: int }
+fn next(c: Count) -> int? {
+	c.at += 1
+	return c.at
+}
+fn stop(c: Count) { print("closed") }
+fn mk() -> Count = Count { at: 0 }
+fn g(x: int) -> int! {
+	if x>0 { fail("bad") }
+	return x
+}
+fn f() -> int! {
+	for x in mk() { return g(x)? }
+	return 0
+}
+---
+if let x = f() { print(x) } else e { print(e) }
+### ended error | 1 broken
+struct Count { at: int }
+fn next(c: Count) -> int? {
+	if c.at>0 { return none }
+	c.at += 1
+	return c.at
+}
+fn ended(c: Count) -> ! { fail("broken") }
+fn f() -> ! { for x in Count { at: 0 } { print(x) } }
+---
+if let _ = f() { print("ok") } else e { print(e) }
+### ended error in main | FDG
+struct Count { at: int }
+fn next(c: Count) -> int? { return none }
+fn ended(c: Count) -> ! { fail("broken") }
+---
+let c = Count { at: 0 }
+for x in c { print(x) }
+### loop var read only | FDG0007
+struct Count { at: int }
+fn next(c: Count) -> int? { return none }
+---
+let c = Count { at: 0 }
+for x in c { x = 1 }
+### next T! | FDG0006
+struct Count { at: int }
+fn next(c: Count) -> int! { return 1 }
+---
+let c = Count { at: 0 }
+for x in c { print(x) }
+### nested share | 1 2 3 4
+struct Count { at: int }
+fn next(c: Count) -> int? {
+	if c.at>3 { return none }
+	c.at += 1
+	return c.at
+}
+---
+let c = Count { at: 0 }
+for x in c {
+	print(x)
+	for y in c {
+		print(y)
+		break
+	}
+}
+### builtins on streams | 6 3 true 2 4
+struct Count { at: int, end: int }
+fn next(c: Count) -> int? {
+	if c.at>=c.end { return none }
+	c.at += 1
+	return c.at
+}
+fn mk(n: int) -> Count = Count { at: 0, end: n }
+---
+print(sum(mk(3), x => x))
+print(len(map(mk(3), x => x)))
+print(any(mk(3), x => x==2))
+print(count(mk(3), x => x>1))
+print(len(filter(mk(5), x => x>1)))
+### any stops early | 2 closed true
+struct Count { at: int }
+fn next(c: Count) -> int? {
+	c.at += 1
+	return c.at
+}
+fn stop(c: Count) {
+	print(c.at)
+	print("closed")
+}
+fn mk() -> Count = Count { at: 0 }
+---
+print(any(mk(), x => x==2))
+### parallel for stream | FDG
+struct Count { at: int }
+fn next(c: Count) -> int? { return none }
+---
+let c = Count { at: 0 }
+parallel for x in c { print(x) }
+### fs example | one two
+use fs
+---
+write_file("words.txt", "one\ntwo\n")
+for line in fs.lines("words.txt")? { print(line) }
+### call stops, field stays | closed
+use fs
+struct Job { input: fs.Lines }
+fn input(j: Job) -> fs.Lines { return j.input }
+---
+write_file("in.txt", "head\nrow 1\nrow 2\n")
+let j = Job { input: fs.lines("in.txt")? }
+for line in j.input { break }
+for line in input(j) { break }
+print(fs.next(j.input)??"closed")

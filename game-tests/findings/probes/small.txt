@@ -1,0 +1,62 @@
+### u8 field | err
+use json
+struct U { a: u8 }
+---
+if let x = json.read(U, @"{""a"": 256}") { print("ok") } else e { print("err") }
+### u8 field neg | err
+use json
+struct U { a: u8 }
+---
+if let x = json.read(U, @"{""a"": -1}") { print("ok") } else e { print("err") }
+### i16 array | err
+use json
+---
+if let x = json.read([i16], "[40000]") { print("ok") } else e { print("err") }
+### u32 map | err
+use json
+---
+if let x = json.read({str: u32}, @"{""a"": 4294967296}") { print("ok") } else e { print("err") }
+### u16 enum | err
+use json
+enum E { A(u16) }
+---
+if let x = json.read(E, @"{""A"": [70000]}") { print("ok") } else e { print("err") }
+### i8 opt | err
+use json
+struct U { a: [i8] }
+---
+if let x = json.read(U, @"{""a"": [200]}") { print("ok") } else e { print("err") }
+### f32 too large | ?
+use json
+struct U { a: f32 }
+---
+if let x = json.read(U, @"{""a"": 1e300}") { print(x.a) } else e { print("err") }
+### f64 too large | ?
+use json
+---
+if let x = json.read(f64, "1e999") { print(x) } else e { print(str(e)) }
+### config u16 | err
+use config
+struct U { port: u16 }
+---
+write_file("c.toml", "port = 70000\n")
+if let x = config.read(U, "c.toml") { print("ok") } else e { print("err") }
+### config env u16 | err
+use config
+struct U { port: u16 }
+---
+write_file("c.env", "PORT=70000\n")
+if let x = config.read(U, "c.env") { print("ok") } else e { print("err") }
+### config int | err
+use config
+struct U { port: int }
+---
+write_file("c.toml", "port = 7000000000\n")
+if let x = config.read(U, "c.toml") { print("ok") } else e { print("err") }
+### value struct field | err
+use json
+value struct U { a: u8 }
+---
+if let x = json.read([U], @"[{""a"": 256}]") { print("ok") } else e { print("err") }
+### simple at-string | {"a": 1}
+print(@"{""a"": 1}")

@@ -1,0 +1,162 @@
+### name not allowed | FDG0018
+use fs
+allow read:./d
+---
+fs.write("x", "a")?
+### read inside | hi
+allow read:./d, write:.
+---
+write_file("d/a", "hi")
+print(read_file("d/a"))
+### read outside | FDG1027
+allow read:./d
+---
+print(read_file("d/../../etc/passwd"))
+### file_exists outside | FDG1027
+allow read:./d
+---
+print(file_exists("/etc/passwd"))
+### similar prefix | FDG1027
+allow read:./d
+---
+print(file_exists("dx/a"))
+### env ok | true
+use process
+allow env:HOME
+---
+print(len(process.env("HOME"))>0)
+### env other | FDG1027
+use process
+allow env:HOME
+---
+print(len(process.env("PATH")))
+### env prefix | FDG1027
+use process
+allow env:HO_*
+---
+print(len(process.env("HOME")))
+### process | FDG0018
+use process
+allow env
+---
+print(process.run(["ls"])?.code)
+### net host | FDG1027
+use http
+allow net:example.com
+---
+if let r = http.get("http://127.0.0.1:1/") { print("ok") } else e { print("e") }
+### net host trick user | FDG1027
+use http
+allow net:example.com
+---
+if let r = http.get("http://example.com@127.0.0.1:1/") { print("ok") } else e { print("e") }
+### net host trick backslash | FDG1027
+use http
+allow net:example.com
+---
+if let r = http.get("http://127.0.0.1:1\\@example.com/") { print("ok") } else e { print("e") }
+### net host trick fragment | FDG1027
+use http
+allow net:example.com
+---
+if let r = http.get("http://127.0.0.1:1#@example.com/") { print("ok") } else e { print("e") }
+### net sub suffix | FDG1027
+use http
+allow net:*.example.com
+---
+if let r = http.get("http://badexample.com:1/") { print("ok") } else e { print("e") }
+### net sub itself | ?
+use http
+allow net:*.example.com
+---
+if let r = http.get("http://example.com:1/") { print("ok") } else e { print("e") }
+### net port | FDG1027
+use http
+allow net:127.0.0.1:80
+---
+if let r = http.get("http://127.0.0.1:1/") { print("ok") } else e { print("e") }
+### net port ok | e
+use http
+allow net:127.0.0.1:1
+---
+if let r = http.get("http://127.0.0.1:1/") { print("ok") } else e { print("e") }
+### net file scheme | FDG1027
+use http
+allow net
+---
+if let r = http.get("file:///etc/passwd") { print("ok") } else e { print("e") }
+### net decimal ip of allowed | ?
+use http
+allow net:127.0.0.1
+---
+if let r = http.get("http://2130706433:1/") { print("ok") } else e { print("e") }
+### net localhost case | e
+use http
+allow net:LocalHost
+---
+if let r = http.get("http://LOCALHOST:1/") { print("ok") } else e { print("e") }
+### ffi | FDG0018
+allow read
+extern fn getpid() -> int
+---
+print(getpid()>0)
+### sqlite memory | ok
+use sqlite
+allow env
+---
+let _ = sqlite.open(":memory:")?
+print("ok")
+### sqlite attach outside | ?
+use sqlite
+allow fs:./d
+---
+let db = sqlite.open(":memory:")?
+if let _ = sqlite.exec(db, "ATTACH DATABASE '/tmp/zz_attach.db' AS x") { print("ok") } else e { print("refused") }
+### sqlite file outside | FDG1027
+use sqlite
+allow fs:./d
+---
+let _ = sqlite.open("x.db")?
+### zip read outside | FDG1027
+use zip
+allow read:./d
+---
+print(len(zip.list("x.zip")?))
+### config read outside | FDG1027
+use config
+allow read:./d
+struct U { a: int }
+---
+print(config.read(U, "x.toml")?.a)
+### csv open outside | FDG1027
+use csv
+allow read:./d
+---
+let _ = csv.open("x.csv")?
+### image outside | FDG
+use image
+allow read:./d
+---
+let _ = image.load("x.png")?
+### snap needs write | ?
+allow read:./d
+---
+snap("a", "b")
+### empty relative | FDG1027
+allow read:./d
+---
+print(file_exists("."))
+### allow none, no line | ok
+print("ok")
+### print clock random | ok
+use time
+use random
+allow env
+---
+let _ = time.now()+long(random.int(1, 2))
+print("ok")
+### quoted name | hi
+allow fs:"my data"
+---
+write_file("my data/a", "hi")
+print(read_file("my data/a"))

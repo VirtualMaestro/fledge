@@ -1,0 +1,187 @@
+### regex page | /a 200 /b 500 GET /a <200> GET /b <500> a,b,c
+use regex
+---
+let log = "GET /a 200\nGET /b 500"
+for m in regex.find_all("(?m)^GET (\\S+) (?P<code>\\d+)", log) { print(m.groups[1]+" "+regex.group(m, "code")) }
+print(regex.replace("(\\d+)", log, "<$1>"))
+print(join(regex.split(" +", "a  b c"), ","))
+### regex replace names | [1-a] $ x$9
+use regex
+---
+print(regex.replace("(?P<l>[a-z])(?P<d>\\d)", "a1", "[${d}-$1]"))
+print(regex.replace("a", "a", "$$"))
+print(regex.replace("a", "a", "x$$9"))
+### regex group unknown | ?
+use regex
+---
+print(regex.group(regex.find("a", "a")??exit(1), "zz"))
+### regex $9 not there | ?
+use regex
+---
+print(regex.replace("a", "a", "x$9y"))
+### regex $1x | ?
+use regex
+---
+print(regex.replace("(a)", "a", "$1x"))
+### regex invalid lit | FDG
+use regex
+---
+print(regex.is_match("(a", "a"))
+### regex invalid at run | FDG
+use regex
+---
+print(regex.is_match("(a"+str(len(args()))[1..], "a"))
+### regex classes | true true true false true false true
+use regex
+---
+print(regex.is_match("^[[:alpha:]]+$", "abZ"))
+print(regex.is_match("^[é]$", "é"))
+print(regex.is_match("(?i)^ABC$", "abc"))
+print(regex.is_match("^\\w$", "é"))
+print(regex.is_match("(?s)a.b", "a\nb"))
+print(regex.is_match("a.b", "a\nb"))
+print(regex.is_match("^\\x{263A}$", "☺"))
+### regex no backrefs | false false
+use regex
+---
+print(regex.error("(a)\\1")=="")
+print(regex.error("(?=a)")=="")
+### regex escape | true 5
+use regex
+---
+let s = "a.b*c[]{}()^$|?+\\ -"
+print(regex.is_match("^"+regex.escape(s)+"$", s))
+print(regex.count("a", "aaaaa"))
+### regex linear | false
+use regex
+---
+let s = join(array(5000, "a"), "")+"b"
+print(regex.is_match("^(a|a)*$", s)||regex.is_match("^(a*)*$", s))
+### regex split edges | ,a, | |a|b|
+use regex
+---
+print(join(regex.split("x", "xax"), ","))
+print("|"+join(regex.split("", "ab"), "|")+"|")
+### html page | <h1>Tom &amp; Jerry</h1><ul><li>tea</li><li>&lt;jam&gt;</li></ul>
+use html
+---
+let item = "<li>{{name}}{{#new}} <b>new</b>{{/new}}</li>"
+var rows: [str] = []
+for name in ["tea", "<jam>"] { push(rows, html.render(item, {"name": name, "new": ""})?) }
+print(html.render("<h1>{{title}}</h1><ul>{{{items}}}</ul>", {"title": "Tom & Jerry", "items": join(rows, "")})?)
+### html escape | &amp;&lt;&gt;&quot;&#39;
+use html
+---
+print(html.escape("&<>\"'"))
+### html sections nested, inverse, spaces | A-x B
+use html
+---
+print(html.render("{{#a}}A{{#b}}-{{ b }}{{/b}}{{/a}}{{^a}}no{{/a}}{{^c}} B{{/c}}", {"a": "1", "b": "x", "c": ""})?)
+### html errors | e e e e e
+use html
+---
+for t in ["{{zz}}", "{{#a}}", "{{/a}}", "{{a", "{{#a}}{{#b}}{{/a}}{{/b}}"] { if let s = html.render(t, {"a": "1", "b": "2"}) { print("ok "+s) } else e { print("e") } }
+### html data with braces is not a template | {{b}}
+use html
+---
+print(html.render("{{a}}", {"a": "{{b}}", "b": "no"})?)
+### url page | example.com 8080 /a%20b/c fledge lang https://example.com/c a%20b%26c /search?q=x%20y&n=10
+use url
+---
+let u = url.parse("https://Example.com:8080/a%20b/c?q=fledge+lang&page=2#top")?
+print(u.host+" "+str(u.port)+" "+u.path)
+print(url.parse_query(u.query)?["q"])
+print(url.resolve("https://example.com/a/b", "../c")?)
+print(url.encode("a b&c"))
+print("/search?"+url.encode_query({"q": "x y", "n": "10"}))
+### url parts | http u p%40 [::1] 0 / a=1 f
+use url
+---
+let u = url.parse("HTTP://u:p%40@[::1]/?a=1#f")?
+print(u.scheme, u.user, u.password, u.host, u.port, u.path, u.query, u.fragment)
+### url refuse | e e e e e e e
+use url
+---
+for t in ["example.com/x", "http://a:70000/", "http://a:x/", "http://a b/", "http://a/%zz", "", "http://a/\n"] { if let s = url.parse(t) { print("ok "+t) } else e { print("e") } }
+### url build round | true true true true true
+use url
+---
+for t in ["https://u:p@h.x:1/p/q?a=b#f", "http://h/", "mailto:a@b.c", "file:///etc/x", "http://h?x"] { print(url.build(url.parse(t)?)==t) }
+### url empty query and fragment | ?
+use url
+---
+print(url.build(url.parse("http://h/?#")?))
+### encoding table | 3412 1234 -2 4294967295 0000803f true
+use encoding
+---
+print(encoding.hex(encoding.u16_le(0x1234)))
+print(encoding.hex(encoding.u16_be(0x1234)))
+print(encoding.from_i16_le(encoding.i16_le(-2), 0))
+print(encoding.from_u32_be(encoding.u32_be(4294967295), 0))
+print(encoding.hex(encoding.f32_le(1.0)))
+print(encoding.from_f64_be(encoding.f64_be(0.1), 0)==0.1)
+### encoding past end | FDG1001
+use encoding
+---
+print(encoding.from_u32_le("abc", len(args())))
+### encoding negative at | FDG1001
+use encoding
+---
+print(encoding.from_u32_le("abcdef", len(args())-1))
+### encoding range | FDG1008
+use encoding
+---
+print(encoding.u16_le(70000))
+### encoding range neg | FDG1008
+use encoding
+---
+print(encoding.u16_le(-1))
+### encoding put | 0,1,2,3 66051 FDG
+use encoding
+---
+let b: [u8] = array(4, 0)
+encoding.put_be(b, 0, u64(66051), 4)
+print(join(map(b, x => str(x)), ","))
+print(encoding.get_be(b, 0, 4))
+if encoding.get_le(b, 0, 3)==131328 { print("FDG") }
+### encoding put past end | FDG1001
+use encoding
+---
+let b: [u8] = array(4, 0)
+encoding.put_be(b, 1, u64(66051), 4)
+### encoding size 9 | FDG
+use encoding
+---
+let b: [u8] = array(40, 0)
+encoding.put_be(b, 1, u64(66051), 9)
+print("ok")
+### encoding get size 0 | FDG
+use encoding
+---
+let b: [u8] = array(40, 0)
+print(encoding.get_be(b, 1, 0))
+### encoding put too big for size | ?
+use encoding
+---
+let b: [u8] = array(2, 0)
+encoding.put_le(b, 0, u64(66051), 2)
+print(b[0], b[1])
+### encoding bits | 4607182418800017408 1.5 1069547520
+use encoding
+---
+print(encoding.f64_bits(1.0))
+print(encoding.f64_from_bits(encoding.f64_bits(1.5)))
+print(encoding.f32_bits(1.5))
+### encoding base64 errors | e e e e
+use encoding
+---
+for t in ["a", "a b=", "====", "YQ==YQ=="] { if let s = encoding.from_base64(t) { print("ok "+encoding.hex(s)) } else e { print("e") } }
+### encoding url chars in std | e ok
+use encoding
+---
+if let s = encoding.from_base64("-_-_") { print("ok") } else e { print("e") }
+if let s = encoding.from_base64_url("-_-_") { print("ok") } else e { print("e") }
+### encoding non zero trailing bits | ?
+use encoding
+---
+if let s = encoding.from_base64("YR==") { print("ok") } else e { print("e") }

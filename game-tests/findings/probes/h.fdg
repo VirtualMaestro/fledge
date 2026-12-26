@@ -1,0 +1,58 @@
+use json
+use csv
+use url
+use html
+use encoding
+use time
+use config
+use unicode
+use regex
+use crypto
+use inflate
+
+fn hx(s: str) -> str = encoding.hex(s)
+
+fn un(s: str) -> str = encoding.from_hex(s)??"?"
+
+fn one(op: str, a: str, b: str, c: str) -> str! {
+	match op {
+		"json" => { return json.write(json.parse(a)?) }
+		"pretty" => { return json.pretty(json.parse(a)?) }
+		"csv" => { return json.write(csv.parse(a)?) }
+		"csvw" => { return csv.write(json.read([[str]], a)?) }
+		"q" => { return json.write(url.parse_query(a)?) }
+		"enc" => { return url.encode(a) }
+		"dec" => { return url.decode(a)? }
+		"res" => { return url.resolve(a, b)? }
+		"b64" => { return encoding.base64(a) }
+		"b64u" => { return encoding.base64_url(a) }
+		"ub64" => { return encoding.from_base64(a)? }
+		"utf" => { return str(encoding.is_utf8(a)) }
+		"fmt" => { return time.format(long(a), b) }
+		"tparse" => { return str(time.parse(a, b)?) }
+		"toml" => { return json.write(config.parse_toml(a)?) }
+		"nfc" => { return unicode.nfc(a) }
+		"up" => { return unicode.upper(a) }
+		"low" => { return unicode.lower(a) }
+		"rx" => {
+			if regex.error(a)!="" { return "?"+regex.error(a) }
+			var o = ""
+			for m in regex.find_all(a, b) { o += $"{m.start},{m.end}:"+join(m.groups, chr(1))+chr(2) }
+			return o
+		}
+		"rxr" => { return regex.replace(a, b, c) }
+		"rxs" => { return join(regex.split(a, b), chr(1)) }
+		"sha" => { return crypto.sha256(a)+crypto.sha512(a)+crypto.blake2b(a)+crypto.hmac_sha256(b, a)+crypto.hmac_sha512(b, a) }
+		"inf" => { return inflate.all(a, inflate.Auto, 0)? }
+		"flt" => { return str(f64(a)) }
+		_ => { fail("op "+op) }
+	}
+}
+
+fn main() {
+	for l in split(read_file(args()[0]), "\n") {
+		if l=="" { continue }
+		let p = split(l, " ")
+		if let r = one(p[0], un(p[1]), un(p[2]), un(p[3])) { print("+"+hx(r)) } else e { print("-"+hx(e)) }
+	}
+}

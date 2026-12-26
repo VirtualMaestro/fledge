@@ -1,0 +1,29 @@
+use fixed
+fn main() {
+	for l in split(read_file(args()[0]), "\n") {
+		if l=="" { continue }
+		let p = split(l, " ")
+		let a = fixed.Q32 { raw: long(p[0]) }
+		let b = fixed.Q32 { raw: long(p[1]) }
+		let c = fixed.Q32 { raw: long(p[2]) }
+		var o = [(a+b).raw, (a-b).raw, (a*b).raw, b.raw!=0 ? (a/b).raw : 0, (-a).raw]
+		push(o, fixed.q32_abs(a).raw)
+		push(o, fixed.q32_floor(a).raw)
+		push(o, fixed.q32_round(a).raw)
+		push(o, fixed.q32_sqrt(a).raw)
+		push(o, fixed.q32_lerp(a, b, c).raw)
+		push(o, long(fixed.q32_whole(a)))
+		push(o, fixed.q32_sin_turns(a).raw)
+		push(o, fixed.q32_cos_turns(a).raw)
+		push(o, fixed.q32_atan2_turns(a, b).raw)
+		push(o, fixed.q32_asin_turns(c).raw)
+		push(o, fixed.q32_acos_turns(c).raw)
+		push(o, fixed.q32_tan_turns(a).raw)
+		push(o, b.raw!=0 ? fixed.ratio32(a.raw, b.raw).raw : 0)
+		if let z = fixed.parse32(fixed.q32_text(a)) { push(o, z.raw) }
+		let s = fixed.Q16 { raw: int(a.raw>>32) }
+		let t = fixed.Q16 { raw: int(b.raw>>32) }
+		for r in [s+t, s-t, s*t, t.raw!=0 ? s/t : s, -s] { push(o, long(r.raw)) }
+		print(join(map(o, x => str(x)), " ")+" "+fixed.q32_text(a)+" "+str(fixed.q32_float(a)))
+	}
+}

@@ -1,0 +1,273 @@
+### unused | 2101
+fn main() {
+	let a = 1
+	print(2)
+}
+### unused call | 2101
+fn f() -> int {
+	print("f")
+	return 1
+}
+fn main() {
+	let a = f()
+	print(2)
+}
+### unused div | 2101
+fn main() {
+	let z = len(args())
+	let a = 5/z
+	print(2)
+}
+### unused pop | 2101
+fn main() {
+	let z = [1, 2]
+	let a = pop(z)
+	print(len(z))
+}
+### unused written only | 2101
+fn main() {
+	var a = 1
+	a = 2
+	print(2)
+}
+### unused loop var |
+fn main() {
+	for i in 0..3 { print(2) }
+}
+### unused param |
+fn f(a: int) -> int = 1
+fn main() { print(f(1)) }
+### discard |
+fn f() -> int = 1
+fn main() { let _ = f() }
+### unused module | 2102
+use math
+fn main() { print(1) }
+### unused module with C |
+use sqlite
+fn main() { print(1) }
+### var never changes | 2103
+fn main() {
+	var a = len(args())
+	print(a)
+}
+### var array |
+fn main() {
+	var a = [1]
+	push(a, 2)
+	print(len(a))
+}
+### var changed in closure loop |
+fn main() {
+	var a = 1
+	while a<3 { a += 1 }
+	print(a)
+}
+### result not used | 2104
+fn f(a: int) -> int = a+1
+fn main() { f(1) }
+### result with effects |
+fn f(a: int) -> int {
+	print(a)
+	return a
+}
+fn main() { f(1) }
+### same sides | 2105
+fn main() {
+	let a = len(args())
+	print(a==a)
+}
+### same sides sub | 2105
+fn main() {
+	let a = len(args())
+	print(a-a)
+}
+### same float |
+fn main() {
+	let a = f64(len(args()))
+	print(a==a, a!=a)
+}
+### same calls with effect |
+use random
+fn main() { print(random.int(1, 6)==random.int(1, 6)) }
+### same sides and | 2105
+fn main() {
+	let a = len(args())
+	if a>1&&a>1 { print(1) }
+	print(2)
+}
+### same sides str twice pop |
+fn main() {
+	let a = [1, 1]
+	print(pop(a)==pop(a))
+}
+### always | 2106
+fn main() {
+	let a = len(args())
+	if a>=0 { print(1) }
+}
+### always u8 | 2106
+fn f(a: u8) -> int = a>255 ? 1 : 2
+fn main() { print(f(1)) }
+### tested twice | 2107
+fn main() {
+	let a = len(args())
+	if a==1 { print(1) } else if a==1 { print(2) }
+	print(3)
+}
+### tested twice with change |
+fn main() {
+	let a = [1, 2]
+	if pop(a)==1 { print(1) } else if pop(a)==1 { print(2) }
+}
+### loop without end | 2108
+fn main() {
+	let a = len(args())
+	while a<5 { print(1) }
+}
+### loop with change |
+fn main() {
+	var a = len(args())
+	while a<5 { a += 1 }
+	print(a)
+}
+### loop while true |
+fn main() {
+	while true { print(1) }
+}
+### loop changed by function |
+struct P { x: int }
+fn inc(p: P) { p.x += 1 }
+fn main() {
+	let p = P { x: 1 }
+	while p.x<5 { inc(p) }
+	print(p.x)
+}
+### loop alias |
+struct P { x: int }
+fn main() {
+	let p = P { x: 1 }
+	let q = p
+	while p.x<5 { q.x += 1 }
+	print(p.x)
+}
+### loop alias in array |
+struct P { x: int }
+fn main() {
+	let p = P { x: 1 }
+	let ps = [p]
+	while p.x<5 { for q in ps { q.x += 1 } }
+	print(p.x)
+}
+### loop with time |
+use time
+fn main() {
+	let s = time.now()
+	while time.now()-s<5 { }
+	print(1)
+}
+### loop with file |
+use fs
+fn main() {
+	fs.write("lq.txt", "x")?
+	while fs.exists("lq.txt") { fs.remove("lq.txt")? }
+	print(1)
+}
+### loop global |
+var g = 0
+fn step() { g += 1 }
+fn main() {
+	while g<5 { step() }
+	print(g)
+}
+### never called | 2109
+fn f() { print(1) }
+fn main() { print(2) }
+### called from never called | 2109 2109
+fn g() { print(1) }
+fn f() { g() }
+fn main() { print(2) }
+### called by itself | 2109
+fn f(n: int) { if n>0 { f(n-1) } }
+fn main() { print(2) }
+### used as value |
+fn f(n: int) -> int = n+1
+fn main() { print(len(map([1], f))) }
+### used in test only |
+fn f() -> int = 1
+fn main() { print(2) }
+test "f" { assert f()==1 }
+### checked without effect | 2111
+fn main() {
+	checked { print("a") }
+}
+### unchecked with effect |
+fn main() {
+	let a = len(args())
+	unchecked { print(a*2147483647*3) }
+}
+### skip |
+fn main() {
+	let a = len(args())
+	print(a==a) // skip FDG2105
+}
+### skip above |
+fn main() {
+	let a = len(args())
+	// skip FDG2105
+	print(a==a)
+}
+### shadow read in another block |
+fn main() {
+	if len(args())>5 {
+		let a = 1
+		print(a)
+	} else {
+		let a = 2
+		print(3)
+	}
+}
+### unused var side fix changes data | 2101
+fn f(a: [int]) -> int {
+	push(a, 1)
+	return 1
+}
+fn main() {
+	let xs: [int] = []
+	let r = f(xs)
+	print(len(xs))
+}
+### generic cond |
+fn f[T: ord](a: T) -> bool = a==a
+fn main() { print(f(1)) }
+### loop shared by parallel |
+shared struct C { n: int }
+fn main() {
+	let c = shared(0)
+	print(1)
+}
+### while with channel |
+fn work(c: chan[int]) { send(c, 1) }
+fn main() {
+	let c: chan[int] = chan(1)
+	let t = spawn work(c)
+	while len(c)==0 { }
+	print(1)
+}
+### unary neg same |
+fn main() {
+	let a = len(args())
+	print(a+a, a*a)
+}
+### divide same | 2105
+fn main() {
+	let a = len(args())+1
+	print(a/a)
+}
+### min cond after narrowing | 2106
+fn f(n: int) -> int {
+	if n>5 { return 1 }
+	if n>10 { return 2 }
+	return 3
+}
+fn main() { print(f(int("4"))) }

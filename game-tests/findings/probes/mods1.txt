@@ -1,0 +1,205 @@
+### json user | 31 {"name":"a","age":31,"tags":["x"]}
+use json
+struct User { name: str, age: int, tags: [str] }
+---
+let u = json.read(User, "{\"name\": \"a\", \"age\": 30, \"extra\": [1,{}], \"tags\": [\"x\"]}")?
+u.age += 1
+print(u.age)
+print(json.write(u))
+### json missing | json: missing field `age` of User at line 3, column 1
+use json
+struct User { name: str, age: int }
+---
+if let u = json.read(User, "{\"name\": \"a\"\n\n}") { print(u.age) } else e { print(str(e)) }
+### json opt missing | ?
+use json
+struct User { name: str, age: int? }
+---
+if let u = json.read(User, "{\"name\": \"a\"}") { print("ok") } else e { print(str(e)) }
+### json opt null | none
+use json
+struct User { age: int? }
+---
+let u = json.read(User, "{\"age\": null}")?
+if let a = u.age { print(a) } else { print("none") }
+### json ints | bad bad bad ok
+use json
+fn t(s: str) { if let x = json.read(int, s) { print("ok") } else e { print("bad") } }
+---
+t("1.5")
+t("2147483648")
+t("\"1\"")
+t("1e2")
+### json whole float as int | ?
+use json
+fn t(s: str) { if let x = json.read(int, s) { print("ok") } else e { print(str(e)) } }
+---
+t("1.0")
+### json i64 limits | 9223372036854775807 -9223372036854775808 18446744073709551615
+use json
+---
+print(json.read(long, "9223372036854775807")?)
+print(json.read(long, "-9223372036854775808")?)
+print(json.read(u64, "18446744073709551615")?)
+### json long over | bad
+use json
+---
+if let x = json.read(long, "9223372036854775808") { print(x) } else e { print("bad") }
+### json map int keys | {"12":1,"-3":2} 2
+use json
+---
+let m: {int: int} = {12: 1, -3: 2}
+print(json.write(m))
+print(json.read({int: int}, "{\"5\": 2}")?[5])
+### json map int bad key | bad
+use json
+---
+if let m = json.read({int: int}, "{\"5x\": 2}") { print(1) } else e { print("bad") }
+### json enums | "Red" {"Circle":[2.5]} null [1,null]
+use json
+enum C { Red, Blue }
+enum S { Circle(f64), Sq(int, int) }
+---
+print(json.write(C.Red))
+print(json.write(S.Circle(2.5)))
+let n: int? = none
+print(json.write(n))
+let l: [int?] = [1, none]
+print(json.write(l))
+### json enum read | 7 bad
+use json
+enum S { Circle(f64), Sq(int, int), E }
+fn g(s: str) -> int! {
+	match json.read(S, s)? {
+		Circle(r) => { return 1 }
+		Sq(a, b) => { return a+b }
+		E => { return 0 }
+	}
+}
+---
+print(g("{\"Sq\": [3, 4]}")?)
+if let x = g("\"Nope\"") { print(x) } else e { print("bad") }
+### json floats | 1 2.5 null null -0 1e+300
+use json
+use math
+---
+print(json.write(1.0))
+print(json.write(2.5))
+print(json.write(math.NAN))
+print(json.write(-math.INF))
+print(json.write(-0.0))
+print(json.write(1e300))
+### json string escapes | "a\"\\\n\u0001é" 5
+use json
+---
+print(json.write("a\"\\\n\x01é"))
+print(len(json.read(str, "\"\\u00e9\\ud83d\"")??"x\\x\\x"))
+### json surrogates | 😀
+use json
+---
+print(json.read(str, "\"\\ud83d\\ude00\"")?)
+### json lone surrogate | ?
+use json
+---
+if let s = json.read(str, "\"\\ud83d\"") { print(len(s)) } else e { print(str(e)) }
+### json bad inputs | bad bad bad bad bad bad bad bad bad
+use json
+fn t(s: str) { if let x = json.parse(s) { print("ok") } else e { print("bad") } }
+---
+t("")
+t("[1,]")
+t("{a: 1}")
+t("01")
+t("1 2")
+t("'a'")
+t("nul")
+t("[1 2]")
+t("\"a\nb\"")
+### json more bad | bad bad bad bad bad
+use json
+fn t(s: str) { if let x = json.parse(s) { print("ok") } else e { print("bad") } }
+---
+t("+1")
+t(".5")
+t("1.")
+t("-")
+t("NaN")
+### json dup key | ?
+use json
+struct U { a: int }
+---
+print(json.read(U, "{\"a\": 1, \"a\": 2}")?.a)
+print(json.write(json.parse("{\"a\": 1, \"a\": 2}")?))
+### json depth | ok bad
+use json
+fn t(n: int) { if let x = json.parse(repeat("[", n)+repeat("]", n)) { print("ok") } else e { print("bad") } }
+---
+t(500)
+t(501)
+### json write depth | ?
+use json
+struct N { n: N? }
+---
+var x = N { n: none }
+for i in 0..600 { x = N { n: x } }
+let s = json.write(x)
+if let y = json.read(N, s) { print("ok") } else e { print(str(e)) }
+### json _ field | FDG
+use json
+struct U { _a: int }
+---
+print(json.write(U { _a: 1 }))
+### json value access | 2 Null 0
+use json
+---
+let v = json.parse("{\"a\": [1, 2]}")?
+match json.at(v["a"], 1) {
+	json.Num(n) => print(int(n))
+	_ => print("no")
+}
+match v["zz"]["y"] {
+	json.Null => print("Null")
+	_ => print("no")
+}
+print(len(json.items(v["zz"])))
+### json at negative | ?
+use json
+---
+let v = json.parse("[1, 2]")?
+print(json.write(json.at(v, -1)))
+### json pretty | { "a": [ 1, 2 ], "b": {}, "c": [] }
+use json
+---
+print(json.pretty(json.parse("{\"a\":[1,2],\"b\":{},\"c\":[]}")?))
+### json big whole num via Value | ?
+use json
+---
+print(json.write(json.parse("[12345678901234567890, 1e2, 0.1, 100000000000000000000000]")?))
+### json small types | bad ok
+use json
+struct U { a: u8 }
+fn t(s: str) { if let x = json.read(U, s) { print("ok") } else e { print("bad") } }
+---
+t("{\"a\": 256}")
+t("{\"a\": 255}")
+### json opt top | FDG
+use json
+---
+let x = json.read(int?, "null")?
+### json key order | {"z":1,"a":2}
+use json
+---
+print(json.write(json.parse("{\"z\":1,\"a\":2}")?))
+### json bom | ?
+use json
+---
+if let x = json.parse("\u{feff}1") { print("ok") } else e { print(str(e)) }
+### json invalid utf8 | ?
+use json
+---
+if let x = json.read(str, "\"\xff\"") { print(len(x)) } else e { print(str(e)) }
+### json i128 | ?
+use json
+struct U { a: i128 }
+---
+print(json.write(U { a: i128(5) }))
