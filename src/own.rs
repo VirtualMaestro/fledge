@@ -912,14 +912,14 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> H
     for site in w.sites.iter().filter(|s| k.stores.contains_key(&s.stmt) || s.push.is_some_and(|e| k.pushes.contains_key(&e))) {
         // what a call made for this store, and a variable born for it, has no other place
         if !k.made.contains_key(&(site.value as *const Expr)) {
-            aliases(site.value, &w.born, &mut shared);
+            aliases(site.value, &k.born, &mut shared);
         } else if let Some((_, row)) = shallow_copy(site.value) {
             // A row can now be reached from two grids. Neither an outer
             // replacement nor a direct row assignment can release it.
             shared.insert(format!("{row:?}"));
         }
         if let Some(key) = site.key {
-            aliases(key, &w.born, &mut shared);
+            aliases(key, &k.born, &mut shared);
         }
     }
     // a loop that calls a function storing into older data (`Keep::calls`) frees nothing: what the function

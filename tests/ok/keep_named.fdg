@@ -197,3 +197,49 @@ test "a part of older data in an array literal" {
 		assert len("t"+str(i))>1&&r.kept[0][0]==r.kept[1][0]&&r.kept[0][1]==r.kept[1][1]
 	}
 }
+
+struct Lists {
+	a: [Named]
+	lists: [[Named]]
+	boxes: [Boxed]
+}
+
+struct Named {
+	n: int
+	name: str
+}
+
+struct Boxed {
+	item: Named
+	k: int
+}
+
+fn named(n: int) -> Named = Named { n: n, name: "node "+str(n) }
+
+fn fits(x: Named, n: int) -> bool = x.n==n&&x.name=="node "+str(n)
+
+test "what pop takes out goes into an array of the round, and that into older data" {
+	let w = Lists { a: [], lists: [], boxes: [] }
+	for i in 0..2000 {
+		push(w.a, named(i))
+		let x = pop(w.a)
+		let b: [Named] = []
+		push(b, x)
+		push(w.lists, b)
+		assert len("junk "+str(i))>5
+	}
+	for i in 0..2000 { assert fits(w.lists[i][0], i) }
+}
+
+test "what remove takes out goes into a struct of the round, and that into older data" {
+	let w = Lists { a: [named(0)], lists: [], boxes: [] }
+	for i in 0..2000 {
+		push(w.a, Named { n: i+1, name: "node "+str(i+1) })
+		let x = remove(w.a, 0)
+		let b = Boxed { item: named(7), k: i }
+		b.item = x
+		push(w.boxes, b)
+		assert len("junk "+str(i))>5
+	}
+	for i in 0..2000 { assert fits(w.boxes[i].item, i)&&w.boxes[i].k==i }
+}
