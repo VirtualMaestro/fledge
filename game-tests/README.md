@@ -123,6 +123,9 @@ with one text of 40 bytes made in the same round.
 | Tool | What it compares |
 |---|---|
 | `callee_fuzz.py` | functions that store what they make: the interpreter against release C under ASan |
+| `callee_fuzz_mild.py` | the same with few shared values, so that more is really freed |
+| `loop_fuzz.py` | loops that take values out with `pop` and `remove`, name them and store them; found the bug in the first version of #6 |
+| `callee_fuzz.sh` | runs one seed of the three above |
 | `shader_fuzz.py`, `vkrun.c` | compute shaders: the CPU against SPIR-V on lavapipe, and that HLSL, GLSL and MSL are written |
 | `lint_fix.py` | a program before and after `fledge lint --fix` |
 | `packages_model.py` | versions that `fledge` picks against a model written for the test |
@@ -144,3 +147,13 @@ A first run, with the fix of finding 1 in place: 34 mutants of `aliases` and `Wa
 - 14 make the compiler more careful than it has to be. From reading the code they only cost memory, which tests/memory.sh would
   have to see; that was not run for them.
 - 3 are about `twice` (variables with two `let`s in `parallel`) in the code of the fix. Not explained yet.
+
+A second run took the 67 mutants of the other functions of the memory plan in `src/own.rs` (`dyn_ok`, `kdrops`, `dcalls`,
+`fresh_fn`, `born_top`, `only_used`) that the tests of the repository missed. Random programs found 3 of them, reading the code
+with a program for each doubt 13 more.
+
+- 16 are real gaps: 13 give wrong output, a crash or a read of wrong memory, and 3 make the compiler fail on a right program.
+  The tests on the branch `tests-callee-uses` catch them all; for two of them only ASan sees it.
+- 5 change nothing, 28 only cost memory.
+- 18 make the compiler free more than before, and no program was found where that is wrong. That is not a proof.
+- The same reading found a bug in the first version of #6: see `outbox/comment-let-store.md`.
