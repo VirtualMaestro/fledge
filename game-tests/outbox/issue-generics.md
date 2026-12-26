@@ -1,11 +1,11 @@
-# spec: three statements of generics.md that the compiler does not keep
+# generics: three things in spec/generics.md that don't work as described
 
-Commit `3a66fcb`, Linux x64, the same with `run`, `--interpret` and `build --release`. For each one either the text or the compiler
-could change, so these are questions.
+Hi Alex,
+I checked `spec/errors.md` and `spec/generics.md` against the compiler. Almost everything matches, but these three don't. In each case either the text or the compiler could change, so I'd like to know what you intended.
 
-## 1. `T!E` with a type parameter E
+**1. `T!E` with a type parameter E**
 
-The text: "Type parameters work everywhere a type does: `[T]`, `{K: V}`, `T?`, `T!E`, `fn(T) -> U`, `Pair[T, int]`."
+The page says that type parameters work everywhere a type does and lists `T!E`.
 
 ```
 enum PE { A, B }
@@ -17,17 +17,15 @@ fn p() -> int!PE { fail(A) }
 fn main() { print(or(p(), 5)) }
 ```
 
-Expected: 5. Got: FDG0006 "the error after `!` is an enum, found E; `T!` alone holds a str". With `T!PE` in place of `T!E` it works.
+I expected 5, but got FDG0006: "the error after `!` is an enum, found E; `T!` alone holds a str". With `T!PE` it works.
 
-When E comes from another argument, the message leads nowhere: `fn r[T, E](x: T, e: E) -> T!E { fail(e) }` gives "`fail` returns
-an error, so this function must return a result: write `-> unknown!` in its header".
+Also, `fn r[T, E](x: T, e: E) -> T!E { fail(e) }`, called with an enum value, suggests writing `-> unknown!` in the header, which doesn't help.
 
-**Question:** should E be allowed as a parameter? If not, the text could say "`T!E` with an enum E of your own, not a parameter",
-and the second message should not name `unknown`.
+Should E be allowed as a parameter here?
 
-## 2. A type that comes from the result
+**2. Types that come from the result**
 
-The text: "Type arguments come from the arguments of a call, then from the type the result should have."
+The page says: "Type arguments come from the arguments of a call, then from the type the result should have."
 
 ```
 fn first[T](a: [T]) -> T? { return len(a)==0 ? none : a[0] }
@@ -38,26 +36,13 @@ fn main() {
 }
 ```
 
-Expected: 8. Got: FDG0006 "an empty array needs a type: var items: [int] = []". What decides is the empty argument:
+I expected 8, but got FDG0006: "an empty array needs a type". It works when there are no arguments (`fn no[T]() -> T?`), so the empty array seems to be the problem. The order matters too: with `fn put[T](x: T, a: [T]) -> int`, `put(3, [])` is fine, but with the parameters swapped `put([], 3)` fails. The same goes for `{}` and `none` as the first argument.
 
-| Call | Result |
-|---|---|
-| `let r: int? = no()` with `fn no[T]() -> T?` | works |
-| `let r: int? = first([])` | FDG0006 |
-| `let r: [int] = dup([])` with `fn dup[T](a: [T]) -> [T]` | FDG0006 |
-| `put(3, [])` with `fn put[T](x: T, a: [T]) -> int` | works |
-| `put([], 3)` with `fn put[T](a: [T], x: T) -> int` | FDG0006 |
-| `n({}, "a", 1)` with `fn n[K: key, V](m: {K: V}, k: K, v: V) -> int` | FDG0006 |
-| `o(none, 3)` with `fn o[T](a: T?, d: T) -> T` | FDG0006 |
+Should they wait for the other arguments and the result, like inline functions do? If not, the message could suggest `first[int]([])`.
 
-**Question:** should `[]`, `{}` and `none` wait for the other arguments and the result, as inline functions do ("checked last")?
-If not, the text could say that they need a type that an earlier argument gives, or a written one. The message could name that way
-too: `first[int]([])` instead of `var items: [int] = []`. When nothing tells the type at all, `let x = first([])`, the page
-promises FDG0016 and the compiler gives FDG0006.
+**3. `abs` of u64 and u128**
 
-## 3. `abs` of u64 and u128 under `num`
-
-The table: `num` allows `abs`, for int, long, u64, i128, u128, f32 and f64.
+The table says that `num` allows `abs` and includes u64 and u128.
 
 ```
 fn size[T: num](a: T) -> T = abs(a)
@@ -65,12 +50,8 @@ fn size[T: num](a: T) -> T = abs(a)
 fn main() { print(size(u64(3))) }
 ```
 
-Expected: 3. Got: FDG0006 "`abs` takes int, long, i128, f64 or f32, found u64 (in size[u64], where T is u64)". Plain `abs(u64(3))`
-gives the same error. SPEC.md says that `abs(x)` takes "a number".
+This gives FDG0006: "`abs` takes int, long, i128, f64 or f32, found u64". Plain `abs(u64(3))` does the same. Should it just return the number, or should the table exclude them?
 
-**Question:** should `abs` of an unsigned number give the number back, or should both tables name the types?
+Tested on 3a66fcb, Linux x64, same result in all modes.
 
-## What was checked and is as written
-
-57 of 60 statements of spec/errors.md and spec/generics.md that were turned into small programs hold in all three modes, among them
-all of spec/errors.md. The other three belong to points 1 and 2; point 3 came up beside them.
+Cheers
