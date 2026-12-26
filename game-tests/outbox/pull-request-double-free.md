@@ -28,15 +28,15 @@ The fix has two parts, both in `src/own.rs`. A store or a `pop` still frees when
 
 Tests, all in `tests/ok`:
 - `replaced_once.fdg`: 13 tests, 11 fail on main.
-- `replaced_places.fdg`, `replaced_pops.fdg` and `replaced_texts.fdg`: the same for builtins, closures, interfaces, generics, maps, `lock` and texts. 96 tests, 68 fail on main.
+- `replaced_places.fdg`, `replaced_pops.fdg` and `replaced_same_texts.fdg`: the same for builtins, closures, interfaces, generics, maps, `lock` and texts. 96 tests, 68 fail on main.
 
 What it costs:
-- I compared the C of the programs in `tests` and `examples` that have a `main`. Only `tests/ok/keep_map_choice.fdg` changed: one loop there no longer frees what it replaces.
+- I compared the C of all programs in `tests` and `examples` that build on their own with `build --release`. Only `tests/ok/keep_map_choice.fdg` changed: one loop there no longer frees what it replaces.
 - 67 small game-like loops (find an entity, filter, sort, collect and change) have the same peak memory as before. The one shape I know that loses its frees is a loop over `filter(..)`, a slice or a collected list that also makes a value from parts of an existing one (`Ent { .., path: w.player.path }`).
 - Compile time is about the same: a chain of 3000 functions takes 829 ms, 855 ms on main.
 
 I found it with random programs whose loops take values out, name them and store them again.
 
-RUNLINE
+On Linux x64 I ran `PART=ok tests/run.sh` plus the memory, replaced, rounds, movefuzz, semantics, spec, fmt, lsp, repo, hot, emit_c, combos, threads and interp_lite scripts, all green. It also merges cleanly with #6, #15, #16, #18 and #22, and 250 random programs with 60 functions each are right with all of them together. I haven't run the rest of the suite, or anything on macOS and Windows.
 
 Cheers

@@ -157,3 +157,6 @@ with a program for each doubt 13 more.
 - 5 change nothing, 28 only cost memory.
 - 18 make the compiler free more than before, and no program was found where that is wrong. That is not a proof.
 - The same reading found a bug in the first version of #6: see `outbox/comment-let-store.md`.
+
+Long runs of `loop_fuzz.py` then found a bug in main itself: a value with a second place in the round is freed twice
+(`fix-double-free`, `outbox/pull-request-double-free.md`).
