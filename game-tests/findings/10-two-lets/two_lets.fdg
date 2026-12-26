@@ -1,0 +1,26 @@
+struct Item {
+	n: int
+	name: str
+}
+
+struct Box {
+	item: Item
+	k: int
+}
+
+struct Shop {
+	log: [Box]
+}
+
+fn add(s: Shop, k: int) {
+	let t = Item { n: k, name: "item "+str(k) }
+	let b = Box { item: Item { n: 0, name: "" }, k: k }
+	b.item = t
+	push(s.log, b)
+}
+
+fn main() {
+	let s = Shop { log: [] }
+	for i in 0..4 { add(s, i) }
+	for b in s.log { print($"{b.k} {b.item.n} {b.item.name}") }
+}
