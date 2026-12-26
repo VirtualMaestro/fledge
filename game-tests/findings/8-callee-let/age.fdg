@@ -1,0 +1,33 @@
+struct Item {
+	n: int
+	name: str
+}
+
+struct Box {
+	item: Item
+	k: int
+}
+
+struct P {
+	log: [Box]
+	cur: Item
+}
+
+fn note(p: P, k: int) {
+	let b = Box { item: p.cur, k: k }
+	push(p.log, b)
+}
+
+fn main() {
+	let log: [Box] = []
+	var s = 0
+	for i in 0..2000 {
+		let p = P { log: log, cur: Item { n: i, name: "item "+str(i) } }
+		let t = "junk "+str(i)
+		note(p, len(t))
+	}
+	for b in log {
+		s += b.item.n+len(b.item.name)
+	}
+	print(s)
+}

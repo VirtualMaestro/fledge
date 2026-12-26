@@ -14,6 +14,9 @@ Drafts of issues, not sent. Each has its smallest programs next to it.
 | [3](findings/3-option-boxes.md) | `u.target = t` in a function, and object pools, keep 16 bytes a store | not written down |
 | [4](findings/4-spec-gaps.md) | six questions about built-ins that the spec does not answer | gaps of the spec |
 | [5](findings/5-generics.md) | `T!E`, types from the result, and `abs` of u64 in generics are not as written | the spec and the compiler differ |
+| 7: [programs](findings/7-calls), [text](outbox/issue-calls.md) | a function that moves or stores an existing value makes the calling loop free nothing | "Limits" names other cases |
+| 8: [programs](findings/8-callee-let), [text](outbox/pull-request-callee-let.md) | **use after free**: `let b = Box { item: p.cur }`, `p.last = b` in a function | no |
+| 9: [programs](findings/9-mixed-store), [text](outbox/pull-request-mixed-store.md) | `Chase(w.units[i], path(m))` and `c ? a : b` of older values stop a loop from freeing | not written down |
 
 ## On a phone
 
@@ -37,8 +40,20 @@ All six give the same output in every mode and are clean under ASan and UBSan. A
 | pools_grid | a pool of bullets, lists in cells of a grid | 40.8 / 156.8 / 616.8 | 402 |
 | timers_quests | a generic ring queue, timers, events, quests | 30.3 / 111.0 / 431.2 | 280 |
 
-For `pools_grid` the cause is finding 3: without the texts of a frame it still keeps 599 of the 617 MB. For the other five the
-growth was not split by cause. They use the changes that grow in the table below, inside functions.
+For `pools_grid` the cause is finding 3: without the texts of a frame it still keeps 599 of the 617 MB. The first cause in all
+six is finding 7: the main loop calls a function that stores a value which already exists, so it frees nothing, also not the
+garbage of the frame. `python3 findings/live.py FLEDGE FILE.fdg 40000` shows which lines made what is still held:
+
+| Program | What stays |
+|---|---|
+| ai_states | paths and the queues of their search, states, texts of `name` |
+| crafting | 387 of 553 bytes are the names that `report` makes and joins; the rest is `waiting` and the orders |
+| effects_revive | the arrays and effects that `step_effects` builds anew |
+| inventory_undo | 289 of 331 bytes are the texts of `describe` |
+| timers_quests | quests, their notes, events, `T?` items of the ring |
+
+Way around: `report` and `describe` in functions that give only the length. Then crafting keeps 186 and inventory_undo 43
+bytes a frame.
 
 ## Which changes keep memory
 

@@ -1,0 +1,18 @@
+// The same as add.fdg, but the function makes the item itself. Usage: add_flat ROUNDS
+struct Unit { id: int, name: str }
+struct World { last: [Unit] }
+
+fn add(w: World, i: int) {
+	push(w.last, Unit { id: i, name: "unit" })
+	if len(w.last)>8 { remove(w.last, 0) }
+}
+
+fn main() {
+	let w = World { last: [] }
+	var n: long = 0
+	for i in 0..int(args()[0]) {
+		add(w, i)
+		n += len("round "+str(i)+" of a game that goes on for a long time")
+	}
+	print(n+w.last[0].id)
+}

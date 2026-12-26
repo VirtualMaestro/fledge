@@ -1,0 +1,37 @@
+// note() aliases an Item in the caller's arena, put() frees the Item it replaces
+struct Item {
+	n: int
+	name: str
+}
+
+struct Box {
+	item: Item
+	k: int
+}
+
+struct P {
+	last: Box
+	cur: Item
+}
+
+fn note(p: P, k: int) {
+	let b = Box { item: p.cur, k: k }
+	p.last = b
+}
+
+fn put(p: P, i: int) {
+	p.cur = Item { n: i, name: "item "+str(i) }
+}
+
+fn main() {
+	let p = P { last: Box { item: Item { n: 0, name: "" }, k: 0 }, cur: Item { n: 0, name: "zero" } }
+	var s: long = 0
+	for i in 0..200000 {
+		if i%3==0 {
+			note(p, i)
+		}
+		put(p, i)
+		s += p.last.item.n+len(p.last.item.name)
+	}
+	print(s)
+}

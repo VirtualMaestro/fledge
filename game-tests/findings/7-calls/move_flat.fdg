@@ -1,0 +1,14 @@
+// The same as move.fdg with the two lines in the loop itself. Usage: move_flat ROUNDS
+struct Unit { id: int, name: str }
+struct World { alive: [Unit], dead: [Unit] }
+
+fn main() {
+	let w = World { alive: map(range(0, 4), i => Unit { id: i, name: "unit" }), dead: [] }
+	var n: long = 0
+	for i in 0..int(args()[0]) {
+		push(w.dead, remove(w.alive, 0))
+		push(w.alive, remove(w.dead, 0))
+		n += len("round "+str(i)+" of a game that goes on for a long time")
+	}
+	print(n+w.alive[0].id)
+}

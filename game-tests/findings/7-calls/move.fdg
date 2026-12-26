@@ -1,0 +1,18 @@
+// A function moves an item between two lists; the loop also makes a text. Usage: move ROUNDS
+struct Unit { id: int, name: str }
+struct World { alive: [Unit], dead: [Unit] }
+
+fn bury(w: World) { push(w.dead, remove(w.alive, 0)) }
+
+fn revive(w: World) { push(w.alive, remove(w.dead, 0)) }
+
+fn main() {
+	let w = World { alive: map(range(0, 4), i => Unit { id: i, name: "unit" }), dead: [] }
+	var n: long = 0
+	for i in 0..int(args()[0]) {
+		bury(w)
+		revive(w)
+		n += len("round "+str(i)+" of a game that goes on for a long time")
+	}
+	print(n+w.alive[0].id)
+}
