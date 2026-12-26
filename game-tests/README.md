@@ -63,3 +63,18 @@ with one text of 40 bytes made in the same round.
 - `ring`, `undo_enum`, `move_*` in a function: the function stores a value that already exists, so the loop frees nothing.
   spec/memory.md says this in general ("a call to a function that keeps what it gets in other ways").
 - `filter_items` is in spec/memory.md: items that are structs belong to the other array too.
+
+## Mutation testing
+
+`mutate.py` changes one place of the compiler at a time and runs the 28 tests of keep loops, and `keep_named` of
+`fix-let-store`, under ASan. cargo-mutants lists 30 005 mutants for `src/`, 886 of them in `src/own.rs`. One takes 20 to 40 s on
+4 cores, so whole files are for the night and single functions for the day.
+
+A first run, with the fix of finding 1 in place: 34 mutants of `aliases` and `Walk::old`, 14 caught, 20 missed.
+
+- Two of the missed were real gaps: without the arms for struct, array and enum literals in `aliases` a program reads freed
+  data. `tests/ok/keep_named.fdg` on `fix-let-store` now fails for both.
+- The arm for map literals is never needed: a loop that stores a map literal with items in it is no keep loop.
+- 14 make the compiler more careful than it has to be. From reading the code they only cost memory, which tests/memory.sh would
+  have to see; that was not run for them.
+- 3 are about `twice` (variables with two `let`s in `parallel`) in the code of the fix. Not explained yet.
