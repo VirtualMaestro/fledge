@@ -42,6 +42,9 @@ struct All {
 	slots: [Slot]
 	mk: fn(Node) -> Box
 	tree: Tree
+	trees: [Tree]
+	tm: {int: Tree}
+	sel: int
 	cell: Cell[Node]
 	has: [Has]
 }
@@ -57,6 +60,7 @@ fn wrap(x: Node, i: int) -> Box = Box { item: x, list: [x], slot: Empty, opt: x,
 fn same(x: Node) -> Node = x
 
 struct Tree {
+	k: int
 	val: Node
 	kids: [Tree]
 	next: Tree?
@@ -91,7 +95,7 @@ impl Has for Tree {
 		return s.val
 	}
 	fn keep(s: Tree, x: Node) {
-		s.kids = [Tree { val: x, kids: [], next: none }]
+		s.kids = [Tree { k: 1, val: x, kids: [], next: none }]
 	}
 }
 
@@ -106,9 +110,9 @@ fn next(s: Src) -> int? {
 
 fn src(n: int) -> Src = Src { at: 0, end: n }
 
-fn tree(x: Node) -> Tree = Tree { val: x, kids: [], next: none }
+fn tree(x: Node) -> Tree = Tree { k: 1, val: x, kids: [], next: none }
 
-fn chain(x: Node, t: Tree) -> Tree = Tree { val: x, kids: [t], next: none }
+fn chain(x: Node, t: Tree) -> Tree = Tree { k: 1, val: x, kids: [t], next: none }
 
 fn put[T](c: Cell[T], x: T) {
 	c.old = [c.v]
@@ -121,13 +125,33 @@ fn swap[T](c: Cell[T], x: T) -> T {
 	return was
 }
 
+fn mix(t: Tree, k: int) -> int = (tt(t, 3)+k)%1000003
+
+fn mix2(t: Tree, x: Node, u: Tree) -> Tree = Tree { k: 1, val: x, kids: [], next: k_or(t, u) }
+
+fn k_or(t: Tree, u: Tree) -> Tree? {
+	return t.val.n%2==0 ? tree(u.val) : none
+}
+
+fn turn(w: All, k: int) -> int {
+	w.tree = tree(w.cur)
+	w.sel = k%2
+	return k
+}
+
+fn turned(w: All, x: Node) -> Tree {
+	w.trees[w.sel] = tree(x)
+	w.sel = 1-w.sel
+	return tree(x)
+}
+
 fn note(x: Node) -> Node {
 	last = x
 	return x
 }
 
 fn tt(t: Tree, d: int) -> int {
-	var s = tn(t.val)+d
+	var s = tn(t.val)+d+t.k
 	if d>6 { return s }
 	for k in t.kids { s = (s*3+tt(k, d+1))%1000003 }
 	if let x = t.next { s = (s*5+tt(x, d+1))%1000003 }
@@ -169,7 +193,9 @@ fn tb(b: Box) -> int {
 }
 
 fn tall(w: All) -> int {
-	var s = tn(w.cur)+ta(w.a)*3+tb(w.box)+tt(w.tree, 0)+tn(w.cell.v)+ta(w.cell.old)+tn(last)+ta(seen)
+	var s = tn(w.cur)+ta(w.a)*3+tb(w.box)+tt(w.tree, 0)+w.sel+tn(w.cell.v)+ta(w.cell.old)+tn(last)+ta(seen)
+	for x in w.trees { s = (s*3+tt(x, 0))%1000003 }
+	for k in keys(w.tm) { s = (s*3+tt(w.tm[k], k))%1000003 }
 	for x in w.lists { s = (s*3+ta(x))%1000003 }
 	for x in w.boxes { s = (s*3+tb(x))%1000003 }
 	for x in w.leaves { s = (s*3+tl(x))%1000003 }
@@ -182,14 +208,14 @@ fn tall(w: All) -> int {
 '''
 T={'T':'Tree','N':'Node','F':'Leaf','A':'[Node]','B':'Box','S':'str','E':'Slot'}
 funs=[] # (name, param type or None, result type or None)
-W=['w.cur','w.a','w.lists','w.boxes','w.box','w.m','w.mb','w.leaves','w.names','w.slots','w.tree','w.cell','w.has','last','seen']
+W=['w.cur','w.a','w.lists','w.boxes','w.box','w.m','w.mb','w.leaves','w.names','w.slots','w.tree','w.tree','w.trees','w.tm','w.cell','w.has','last','seen']
 import re
 def root(x): return re.match(r'(w\.)?\w+',x)[0]
-X={'N':['w.tree.val','w.cell.v','w.cell.old[0]','last','seen[0]'],'F':['last.leaf','w.cell.v.leaf'],'A':['seen','w.cell.old'],'B':[],'S':['last.name','w.tree.val.name'],'E':[],'T':['w.tree','w.tree']}
+X={'N':['w.tree.val','w.cell.v','w.cell.old[0]','last','seen[0]'],'F':['last.leaf','w.cell.v.leaf'],'A':['seen','w.cell.old'],'B':[],'S':['last.name','w.tree.val.name'],'E':[],'T':['w.tree','w.tree','w.trees[0]','w.trees[w.sel]','w.tm[0]']}
 class Gen:
     def ok(g,l,t=None): return [x for x in l+(X[t] if t else []) if root(x) in g.w]
     def __init__(g,vars,depth=0):
-        g.v=[dict(x) for x in [vars]]; g.n=0; g.mild=r.random()<.7; g.ali=c([0,0,.06,.15]) if g.mild else .6; g.gone=set(); g.calls=r.random()<.45; g.out=[]; g.ind=1; g.deep=0; g.w=set(r.sample(W,c([2,3,3,4]))); g.types=c(['NNN','NNNB','NNNA','NNNABBFSET','NBSE','NNFS','NNT','NTTA']); g.kinds=set(r.sample(range(7),c([1,2,3,7])))
+        g.v=[dict(x) for x in [vars]]; g.n=0; g.mild=r.random()<.7; g.ali=c([0,0,.06,.15]) if g.mild else .6; g.gone=set(); g.calls=r.random()<.45; g.out=[]; g.ind=1; g.deep=0; g.w=set(r.sample(sorted(set(W)),c([2,3,3,4]))); g.types=c(['NNN','NNNB','NNNA','NNNABBFSET','NBSE','NNFS','NNT','NTTA','TTN','T']); g.kinds=set(r.sample(range(7),c([1,2,3,7])))
     def names(g,t): return [k for s in g.v for k,(x,_) in s.items() if x==t and not (g.mild and k in g.gone and r.random()<.93)]
     def use(g,t):
         v=g.names(t)
@@ -211,7 +237,7 @@ class Gen:
             f=c(fs); return f'{f[0]}(w, i{", "+g.e(f[1],d+1) if f[1] else ""})'
         if t=='S': return c(['"t"+str(i)','str(i)','"lit"',f'{g.e("S",d+1)}+"x"' if d<2 else '"y"',f'sametext({g.e("S",d+1)})' if d<2 else '"z"'])
         if d>2: return {'N':'node(i)','F':'leaf(i)','A':'[node(i), node(i+1)]','B':'box(i)','E':'Empty','T':'tree(node(i))'}[t]
-        if t=='T': return c([f'tree({g.e("N",d+1)})',f'chain({g.e("N",d+1)}, {g.e("T",d+1) if r.random()<.2 else "tree(node(i))"})',f'Tree {{ val: {g.e("N",d+1)}, kids: [], next: none }}'])
+        if t=='T': return c([f'tree({g.e("N",d+1)})',f'chain({g.e("N",d+1)}, {g.e("T",d+1) if r.random()<.2 else "tree(node(i))"})',f'Tree {{ k: 1, val: {g.e("N",d+1)}, kids: [], next: none }}',f'(i%2==0 ? {g.e("T",d+1)} : {g.e("T",d+1)})',f'mix2({g.e("T",d+1)}, {g.e("N",d+1)}, {g.e("T",d+1)})',f'turned(w, {g.e("N",d+1)})'])
         if t=='N' and r.random()<.2:
             return c([f'note({g.e("N",d+1)})',f'swap(w.cell, {g.e("N",d+1)})',f'w.has[{c([0,1])}].give({g.e("N",d+1)})' if 0 else f'give(w.has[{c([0,1])}], {g.e("N",d+1)})'])
         if t=='N': return c(['node(i)',f'node(i+{r.randint(1,9)})',f'Node {{ n: i, name: {g.e("S",d+1)}, leaf: {g.e("F",d+1)} }}']*2+[f'same({g.e("N",d+1)})',f'(i%{c([2,3])}==0 ? {g.e("N",d+1)} : {g.e("N",d+1)})',f'({g.e("B",d+1)}.opt??{g.e("N",d+1)})'])
@@ -262,8 +288,10 @@ class Gen:
         if k<.79 and g.calls:
             f=[f for f in funs if not f[2]]
             if f: f=c(f); g.p(f'{f[0]}(w, i{", "+g.e(f[1]) if f[1] else ""})'); return
-        if k<.80:
-            q=c([f'sort_by({g.arr()}, q => 0-q.n)',f'put(w.cell, {g.e("N")})',f'keep(w.has[{c([0,1])}], {g.e("N")})','if len(keys(w.m))>1 { remove(w.m, keys(w.m)[0]) }',f'w.m["q"+str(i%4)] = {g.e("N")}',f's += len(map(src(2), z => {g.e("N")}))',f's += count(src(3), z => tn({g.e("N")})>z)']); g.p(q); return
+        if k<.79+.08*('T' in g.types):
+            I=lambda:c(['i','turn(w, i)','(i%2==0 ? 1 : 2)','(i%3==0 ? turn(w, 3) : i)',f'mix({g.e("T")}, 2)'])
+            tv=c([x+'.k' for x in g.names('T')]+['w.tree.k','w.trees[w.sel].k','w.tm[0].k'])
+            q=c([f'{tv} = {I()}',f'{tv} += {I()}',f's += mix({g.e("T")}, {I()})',f'w.trees[w.sel] = {g.e("T")}',f'w.tm[i%3] = {g.e("T")}']) if r.random()<.5 else c([f'sort_by({g.arr()}, q => 0-q.n)',f'put(w.cell, {g.e("N")})',f'keep(w.has[{c([0,1])}], {g.e("N")})','if len(keys(w.m))>1 { remove(w.m, keys(w.m)[0]) }',f'w.m["q"+str(i%4)] = {g.e("N")}',f's += len(map(src(2), z => {g.e("N")}))',f's += count(src(3), z => tn({g.e("N")})>z)']); g.p(q); return
         if k<.82:
             a,t=c([('w.lists','A'),('w.boxes','B'),('w.leaves','F'),('w.names','S'),('w.slots','E')]); g.p(f'push({a}, {g.e(t)})'); g.p(f'if len({a})>6 {{ remove({a}, 0) }}'); return
         if lim: g.p(f's += {c(["tn","tl","tb","ts"])}'.replace('tn',f'tn({g.e("N")})').replace('tl',f'tl({g.e("F")})').replace('tb',f'tb({g.e("B")})').replace('ts',f'ts({g.e("E")})')); return
@@ -298,7 +326,7 @@ for k in range(N):
     for _ in range(r.choice([2,3,3,4,4,5,6,8])): g.stmt()
     if not g.out: g.p('s += 1')
     print(f'''fn run{k}() -> int {{
-	let w = All {{ cur: node(1), a: [node(2), node(3), node(4)], lists: [[node(5), node(6)]], boxes: [box(7), box(8)], box: box(9), m: {{"k1": node(10)}}, mb: {{1: box(11)}}, leaves: [leaf(12)], names: ["a", "b"], slots: [One(node(13))], mk: q => Box {{ item: q, list: [q, q], slot: One(q), opt: none, k: 3 }}, tree: tree(node(14)), cell: Cell {{ v: node(15), old: [node(16)] }}, has: [box(17), tree(node(18))] }}
+	let w = All {{ cur: node(1), a: [node(2), node(3), node(4)], lists: [[node(5), node(6)]], boxes: [box(7), box(8)], box: box(9), m: {{"k1": node(10)}}, mb: {{1: box(11)}}, leaves: [leaf(12)], names: ["a", "b"], slots: [One(node(13))], mk: q => Box {{ item: q, list: [q, q], slot: One(q), opt: none, k: 3 }}, tree: tree(node(14)), trees: [tree(node(21)), chain(node(22), tree(node(23)))], tm: {{0: tree(node(24))}}, sel: 1, cell: Cell {{ v: node(15), old: [node(16)] }}, has: [box(17), tree(node(18))] }}
 	last = node(19)
 	seen = [node(20)]
 	var s = 0
