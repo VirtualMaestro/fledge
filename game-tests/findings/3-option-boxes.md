@@ -3,6 +3,9 @@
 Commit `3a66fcb`, Linux x64. Programs: [option_target.fdg](option_target.fdg), [option_pool.fdg](option_pool.fdg), and
 [option_pool_flat.fdg](option_pool_flat.fdg), which does the same and is flat.
 
+**Note on the numbers:** they were measured from Python, which shows no program smaller than about 13 MB. Everything flat at 13 MB
+here takes 1.8 MB; measured again with `peak.c`, the flat rows stay flat. Larger numbers are right.
+
 ## What happens
 
 ```
@@ -23,10 +26,10 @@ Neither program makes an object, a text or an array after its start. Build them 
 
 | Rounds | `option_target` | `option_pool` | `option_pool_flat` |
 |---|---|---|---|
-| 100 000 | 13.4 MB | 13.7 MB | 13.5 MB |
-| 400 000 | 13.5 MB | 15.8 MB | 13.5 MB |
-| 1 600 000 | 26.9 MB | 51.8 MB | 13.5 MB |
-| 6 400 000 | 100.8 MB | 197.8 MB | 13.4 MB |
+| 100 000 | 4.8 MB | 5.8 MB | 1.8 MB |
+| 400 000 | 8.8 MB | 15.8 MB | 1.8 MB |
+| 1 600 000 | 26.8 MB | 51.8 MB | 1.8 MB |
+| 6 400 000 | 100.8 MB | 197.8 MB | 1.9 MB |
 
 Expected: flat. Got: 16 bytes for each store, so 16 a round for `option_target` and 32 for `option_pool`, which moves a node
 there and back. A game that moves 1000 objects a frame at 60 frames a second would keep about 3.5 GB an hour (computed).

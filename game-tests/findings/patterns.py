@@ -53,18 +53,19 @@ def source(body, form, text):
 
 
 def peak(app, n):
-    p = subprocess.Popen([app, str(n)], stdout=subprocess.DEVNULL)
-    _, status, use = os.wait4(p.pid, 0)
-    p.returncode = os.waitstatus_to_exitcode(status)
+    file = f"{app}.{n}.peak"
+    p = subprocess.run([os.path.join(os.path.dirname(app), "peak"), app, str(n)], stdout=subprocess.DEVNULL, env=dict(os.environ, PEAK=file))
     if p.returncode:
         sys.exit(f"{app} {n}: exit {p.returncode}")
-    return use.ru_maxrss * 1024
+    return int(open(file).read()) * 1024
 
 
 def main():
     fledge = os.path.abspath(sys.argv[1])
     cases = [(name, form, text) for name in C for form in ("loop", "fn") for text in (0, 1)]
     with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(os.cpu_count()) as pool:
+        subprocess.run(["cc", "-O1", os.path.join(os.path.dirname(os.path.abspath(__file__)), "../peak.c"), "-o", os.path.join(d, "peak")], check=True)
+
         def one(case):
             app = os.path.join(d, "%s_%s_%d" % case)
             with open(app + ".fdg", "w") as f:

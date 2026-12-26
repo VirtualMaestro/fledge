@@ -41,6 +41,6 @@ What do you think about these:
 
 If 1 sounds right to you, I can send a PR. https on Windows always goes through libcurl, so it probably has the same problem without any variable, but I haven't tested that.
 
-Tested on 3a66fcb, Linux x64.
+Tested on 6ad4602, Linux x64.
 
 Thanks

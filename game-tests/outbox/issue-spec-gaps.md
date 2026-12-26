@@ -16,6 +16,6 @@ One more is about loops. `spec/values.md` says what happens when the body of `fo
 
 Is the current behaviour what you want to promise in each case? If yes, I can send a PR with the text in `spec/strings.md` and `spec/values.md` (SPEC.md stays the same size) and a test in `tests/semantics`.
 
-Tested on 3a66fcb, Linux x64.
+Tested on 6ad4602, Linux x64.
 
 Thanks

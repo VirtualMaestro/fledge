@@ -17,15 +17,15 @@ Peak memory of a release build after 1,600,000 rounds:
 
 | | before | after |
 |---|---|---|
-| store through a `let` | 64.9 MB | 13.4 MB |
-| list of 10 nodes, one replaced each round | 357.8 MB | 13.3 MB |
+| store through a `let` | 64.8 MB | 1.8 MB |
+| list of 10 nodes, one replaced each round | 357.8 MB | 1.8 MB |
 
 Two related cases are not fixed here: a function that stores a value which already exists (`fn aim(w: World, i: int) { w.a = w.all[i] }`) still stops the loop around it from freeing anything, and the box of a `T?` still stays. I'll open a separate issue for the second one.
 
 Tests:
 - `tests/ok/keep_named.fdg` covers named values whose place gets another value before or after the store, parts of them, patterns and nested loops.
 - The last three tests in that file cover something that was there before: if I remove the arms for struct, array and enum literals from `aliases`, a program reads freed memory, but none of the existing `keep_*`, `links*`, `replaced*` and `memory` tests notices.
-- `tests/memory/named_store.fdg` peaks at 13 MB, and at 324 MB without the change.
+- `tests/memory/named_store.fdg` peaks at 1.9 MB, and at 324 MB without the change.
 
 On Linux x64 I ran `PART=ok tests/run.sh` plus the memory, replaced, rounds, movefuzz, semantics, spec, fmt, lsp, repo, hot, emit_c, combos, threads and interp_lite scripts, all green. I haven't run the rest of the suite, or anything on macOS and Windows.
 

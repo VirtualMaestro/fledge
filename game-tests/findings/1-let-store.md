@@ -3,6 +3,9 @@
 Commit `3a66fcb`, Linux x64. Programs: [let_store.fdg](let_store.fdg) (smallest),
 [let_store_queue.fdg](let_store_queue.fdg) (as found, a list of 10 nodes).
 
+**Note on the numbers:** they were measured from Python, which shows no program smaller than about 13 MB. Everything flat at 13 MB
+here takes 1.8 MB; measured again with `peak.c`, the flat rows stay flat. Larger numbers are right.
+
 ## What happens
 
 ```
@@ -22,7 +25,7 @@ fledge build --release let_store.fdg -o let_store
 
 | Rounds | `let_store`, peak | `let_store_queue`, peak |
 |---|---|---|
-| 100 000 | 13.7 MB | 25.8 MB |
+| 100 000 | 6.8 MB | 25.8 MB |
 | 400 000 | 18.9 MB | 91.8 MB |
 | 1 600 000 | 64.9 MB | 357.8 MB |
 

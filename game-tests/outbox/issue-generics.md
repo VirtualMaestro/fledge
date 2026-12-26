@@ -52,6 +52,6 @@ fn main() { print(size(u64(3))) }
 
 This gives FDG0006: "`abs` takes int, long, i128, f64 or f32, found u64". Plain `abs(u64(3))` does the same. Should it just return the number, or should the table exclude them?
 
-Tested on 3a66fcb, Linux x64, same result in all modes.
+Tested on 6ad4602, Linux x64, same result in all modes.
 
 Cheers

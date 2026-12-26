@@ -12,13 +12,16 @@ UNIT = 1024 * 1024 if sys.platform == "darwin" else 1024
 
 
 def run(*cmd):
-    """exit code, output, errors and peak in MB of one process"""
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        p = subprocess.Popen(cmd, stdout=out, stderr=err)
-        _, status, use = os.wait4(p.pid, 0)
-        p.returncode = os.waitstatus_to_exitcode(status)
-        out.seek(0), err.seek(0)
-        return p.returncode, out.read().decode(), err.read().decode(), use.ru_maxrss / UNIT
+    """exit code, output and errors of one process"""
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    return p.returncode, p.stdout, p.stderr
+
+
+def peak(app, n):
+    """the same with the peak in MB, through peak.c: measured from here nothing would show less than Python itself"""
+    file = f"{app}.{n}.peak"
+    p = subprocess.run([os.path.join(os.path.dirname(app), "peak"), app, n], capture_output=True, text=True, env=dict(os.environ, PEAK=file))
+    return p.returncode, p.stdout, p.stderr, int(open(file).read()) / UNIT
 
 
 def main():
@@ -26,6 +29,8 @@ def main():
     files = sys.argv[2:] or sorted(os.path.join(HERE, f) for f in os.listdir(HERE) if f.endswith(".fdg"))
     bad = False
     with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(os.cpu_count()) as pool:
+        subprocess.run(["cc", "-O1", os.path.join(HERE, "peak.c"), "-o", os.path.join(d, "peak")], check=True)
+
         def build(f):
             app = os.path.join(d, os.path.basename(f)[:-4])
             r = run(fledge, "build", "--release", "--emit-c", app + ".c", f, "-o", app)
@@ -42,7 +47,7 @@ def main():
                 continue
             modes = {"release": [app], "run": [fledge, "run", f], "interpret": [fledge, "run", "--interpret", f], "asan": [app + ".asan"]}
             small = {m: pool.submit(run, *c, SMALL) for m, c in modes.items()}
-            peaks = [pool.submit(run, app, n) for n in FRAMES]
+            peaks = [pool.submit(peak, app, n) for n in FRAMES]
             want = small["release"].result()
             for m, r in small.items():
                 r = r.result()
