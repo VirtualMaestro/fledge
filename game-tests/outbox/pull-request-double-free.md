@@ -5,8 +5,8 @@ Hi Alex,
 this one gives wrong output without any error, in `run` and in `build --release`. `run --interpret` is right:
 
 ```
-struct Node { n: int  name: str }
-struct Box { item: Node  k: int }
+struct Node { n: int, name: str }
+struct Box { item: Node, k: int }
 
 fn wrap(x: Node, k: int) -> Box = Box { item: x, k: k }
 

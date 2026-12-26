@@ -23,6 +23,8 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#31](https://github.com/chromealex/fledge/pull/31) [text](outbox/pull-request-stream-stop.md) | an error did not stop the stream of `sum`, `map` .. inside an expression: open files stayed |
 | [#32](https://github.com/chromealex/fledge/pull/32) [text](outbox/pull-request-shader-constants.md) | shaders: wrong values of constants, internal errors |
 | [#33](https://github.com/chromealex/fledge/pull/33) [text](outbox/pull-request-bind.md) | `fledge bind`: overloads, text results, types per processor |
+| [#34](https://github.com/chromealex/fledge/pull/34) [text](outbox/pull-request-double-free.md) | a value with a second place in the round was freed twice: wrong output without an error |
+| [#35](https://github.com/chromealex/fledge/pull/35) [text](outbox/pull-request-tests-callee.md) | tests only: 16 dangerous changes of the memory plan that no test saw |
 | **Standard modules** | |
 | [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
 | [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |
@@ -160,3 +162,8 @@ with a program for each doubt 13 more.
 
 Long runs of `loop_fuzz.py` then found a bug in main itself: a value with a second place in the round is freed twice
 (`fix-double-free`, `outbox/pull-request-double-free.md`).
+
+`tools/data_fuzz.py` writes programs with functions, closures, options, enums, maps and nested loops over linked data; every
+function works on a few places only, so that they meet more often. `tools/reduce.py` makes a program that fails smaller. The
+first long run found a bug in #16: `push(w.a, wrap(node(i)).opt??w.a[0])` kept a value of the round as an older one
+(`outbox/comment-mixed-store.md`).
