@@ -46,7 +46,8 @@ may keep calling the code they were made with.
 - A function whose parameter or result types change, and any change to `extern fn`, `link` or C files.
 - A function that starts or stops storing into or growing data made before it was called (`push` into a
   parameter, storing a new text into a field of one). Running loops free the memory of each round by
-  what they knew of the functions they call (spec/memory.md). With machine code, any change of what the compiler
+  what they knew of the functions they call (spec/memory.md). So also one that starts to move items inside their array
+  (`all[0] = all[1]`), or to give back older values. With machine code, any change of what the compiler
   knows of a function restarts too: whether it changes data, makes memory or may fail.
 
 ## Room

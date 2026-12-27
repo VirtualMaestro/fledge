@@ -206,6 +206,8 @@ pub struct Facts {
     pub quiet: HashSet<Ty>,
     /// where the program puts values that may have another place already (src/own.rs)
     pub seconds: std::sync::OnceLock<crate::own::Seconds>,
+    /// what each function may free in the arena of its caller (see `Facts::kdrops`)
+    kdrops: Vec<std::sync::OnceLock<(HashSet<String>, Vec<Ty>)>>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
 /// What its code does first; the closure is the first parameter.
@@ -793,10 +795,14 @@ impl Facts {
                 back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default() };
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default(), kdrops: (0..n).map(|_| Default::default()).collect() };
         f.pkeep = f.param_keepers(p, owns);
         f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
         f
+    }
+    /// The types that function `g` may free in the arena that its caller gives it, and the types of the places there
+    pub fn kdrops(&self, p: &Prog, g: usize) -> &(HashSet<String>, Vec<Ty>) {
+        self.kdrops[g].get_or_init(|| crate::own::kdrops_of(p, self, g))
     }
     /// The functions that keep only through stores into their parameters' data (see `pkeep`): the largest set
     /// where each one, with the calls of the others allowed, keeps nothing else, and stores only values that
