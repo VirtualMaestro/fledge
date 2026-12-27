@@ -61,3 +61,5 @@ test "a field that only grows" {
 	for i in 0..1000 { h.line += "ab" }
 	assert len(h.line)==2000&&h.line[1998..]=="ab"
 }
+
+fn main() {}
