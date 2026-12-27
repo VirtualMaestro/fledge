@@ -36,6 +36,21 @@ test "environment" {
 	if let _ = process.set_env("A=B", "x") {
 		assert false
 	}
+	// a zero byte would cut the text off
+	if let _ = process.set_env("FLEDGE_TEST_VAR", "a"+chr(0)+"b") {
+		assert false
+	} else e {
+		assert e=="process: an environment variable cannot hold a zero byte"
+	}
+	if let _ = process.set_env("FLEDGE_TEST_VAR"+chr(0)+"x", "a") {
+		assert false
+	}
+	assert (process.env("FLEDGE_TEST_VAR")??"none")=="none"
+	process.set_env("FLEDGE_TEST_VAR", "kept")?
+	assert (process.env("FLEDGE_TEST_VAR"+chr(0)+"x")??"none")=="none"
+	process.unset_env("FLEDGE_TEST_VAR"+chr(0)+"x")
+	assert (process.env("FLEDGE_TEST_VAR")??"none")=="kept"
+	process.unset_env("FLEDGE_TEST_VAR")
 }
 
 test "folder and pid" {

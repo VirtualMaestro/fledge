@@ -296,6 +296,18 @@ static int rx_number(rx_parser *ps, int *v) {
     return 1;
 }
 
+// {n}, {n,} or {n,m} at ps->p: 1 and past it; 0, and nothing is read, for a { that is not a count: a literal, as in RE2.
+static int rx_count(rx_parser *ps, int *min, int *max) {
+    const unsigned char *at = ps->p++;
+    if (rx_number(ps, min)) {
+        *max = *min;
+        if (ps->p < ps->end && *ps->p == ',') { ps->p++; if (!rx_number(ps, max)) *max = -1; }
+        if (ps->p < ps->end && *ps->p == '}') { ps->p++; return 1; }
+    }
+    ps->p = at;
+    return 0;
+}
+
 static rx_node *rx_parse_atom(rx_parser *ps, int depth) {
     unsigned c = *ps->p;
     if (c == '(') {
@@ -385,6 +397,8 @@ static rx_node *rx_parse_atom(rx_parser *ps, int depth) {
         return n;
     }
     if (c == '*' || c == '+' || c == '?') { ps->err = "nothing to repeat before *, + or ?"; return 0; }
+    int min, max;
+    if (c == '{' && rx_count(ps, &min, &max)) { ps->err = "nothing to repeat before a count"; return 0; }
     if (c == ')') { ps->err = "unmatched )"; return 0; }
     uint32_t cp;
     if (!rx_utf8_decode(ps, &cp)) return 0;
@@ -401,21 +415,11 @@ static rx_node *rx_parse_cat(rx_parser *ps, int depth) {
             if (ps->p >= ps->end) break;
             int min, max;
             unsigned q = *ps->p;
-            const unsigned char *at = ps->p;
             if (q == '*') { min = 0; max = -1; ps->p++; }
             else if (q == '+') { min = 1; max = -1; ps->p++; }
             else if (q == '?') { min = 0; max = 1; ps->p++; }
             else if (q == '{') {
-                ps->p++;
-                if (!rx_number(ps, &min)) { ps->p = at; break; } // a { that is not a count is a literal, as in RE2
-                max = min;
-                if (ps->p < ps->end && *ps->p == ',') {
-                    ps->p++;
-                    max = -1;
-                    if (ps->p < ps->end && *ps->p != '}' && !rx_number(ps, &max)) { ps->p = at; break; }
-                }
-                if (ps->p >= ps->end || *ps->p != '}') { ps->p = at; break; }
-                ps->p++;
+                if (!rx_count(ps, &min, &max)) break;
                 if (min > 1000 || max > 1000) { ps->err = "count in {n,m} is above 1000"; return 0; }
                 if (max >= 0 && max < min) { ps->err = "{n,m} with m below n"; return 0; }
             } else break;
