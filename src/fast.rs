@@ -361,7 +361,7 @@ impl Look<'_> {
             }
             EK::Call(_, _, a, Callee::Builtin(b)) => {
                 let mut i = self.builtin(*b, a);
-                i.keeps = i.keeps && !(*b == B::Push && self.trusted(e));
+                i.keeps = i.keeps && !(matches!(b, B::Push | B::Insert) && self.trusted(e));
                 Info { fails: i.fails || matches!(&e.ty, Ty::Arr(t) if t.small()), ..i }
             }
             // what a function value does is not known here, only whether any function that can be one keeps

@@ -293,7 +293,7 @@ pub struct Keep {
     pub loops: HashMap<*const Stmt, usize>,
     /// assignments into older data
     pub stores: HashMap<*const Stmt, Target>,
-    /// pushes into older arrays (the call expression)
+    /// pushes and inserts into older arrays (the call expression)
     pub pushes: HashMap<*const Expr, Target>,
     /// calls of functions of `Facts::pkeep` that may store into older data: the arena they get
     pub calls: HashMap<*const Expr, Target>,
@@ -745,7 +745,7 @@ pub fn seen(b: &[Stmt], trust: &[usize]) -> bool {
         for s in b {
             match &s.k {
                 SK::Assign(..) => at.push(s as *const Stmt as usize),
-                SK::Expr(e) if matches!(&e.k, EK::Call(_, _, _, Callee::Builtin(B::Push))) => at.push(e as *const Expr as usize),
+                SK::Expr(e) if pushed(e).is_some() => at.push(e as *const Expr as usize),
                 _ => {}
             }
             exprs(s).into_iter().for_each(|(e, _)| calls(e, at));
@@ -759,6 +759,14 @@ pub fn seen(b: &[Stmt], trust: &[usize]) -> bool {
     walk(b, &mut at);
     at.sort_unstable();
     trust.iter().all(|a| at.binary_search(a).is_ok())
+}
+/// `push(a, x)` and `insert(a, i, x)`: a and x
+fn pushed(e: &Expr) -> Option<(&Expr, &Expr)> {
+    match &e.k {
+        EK::Call(_, _, a, Callee::Builtin(B::Push)) => Some((&a[0], &a[1])),
+        EK::Call(_, _, a, Callee::Builtin(B::Insert)) => Some((&a[0], &a[2])),
+        _ => None,
+    }
 }
 /// The stores of a body: (what it stores into, the place is a variable, value, map key, boxed, in a loop)
 type Store<'a> = (&'a Expr, bool, &'a Expr, Option<&'a Expr>, bool, bool);
@@ -777,8 +785,8 @@ fn collect<'a>(b: &'a [Stmt], looped: bool, out: &mut Vec<Store<'a>>) {
                 }
             }
             SK::Expr(e) => {
-                if let EK::Call(_, _, a, Callee::Builtin(B::Push)) = &e.k {
-                    out.push((&a[0], false, &a[1], None, false, looped));
+                if let Some((a, v)) = pushed(e) {
+                    out.push((a, false, v, None, false, looped));
                 }
             }
             _ => {}
@@ -1622,9 +1630,8 @@ impl<'a> Walk<'a> {
                 }
             }
             SK::Expr(e) => {
-                if let EK::Call(_, _, a, Callee::Builtin(B::Push)) = &e.k {
-                    let v = &a[1];
-                    self.sites.push(Site { stmt: s, once: None, push: Some(e), call: None, args: vec![], around: around.clone(), root: var(&a[0]), whole: false, into: Some(&a[0]), value: v, key: None, boxed: false, text: false, place: None });
+                if let Some((a, v)) = pushed(e) {
+                    self.sites.push(Site { stmt: s, once: None, push: Some(e), call: None, args: vec![], around: around.clone(), root: var(a), whole: false, into: Some(a), value: v, key: None, boxed: false, text: false, place: None });
                 }
             }
             _ => {}
@@ -2146,12 +2153,12 @@ fn born_top<'a>(p: &Prog, values: &Vals, f: &'a Func, i: usize) -> Option<(usize
     }
     let at = f.body[i + 1..].iter().find(|s| match &s.k {
         SK::Assign(_, _, r) => stores(r, *v),
-        SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Push)), .. }) => stores(&a[1], *v),
+        SK::Expr(e) => pushed(e).is_some_and(|(_, x)| stores(x, *v)),
         _ => false,
     })?;
     let (place, value) = match &at.k {
         SK::Assign(l, None, r) => (l, r),
-        SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Push)), .. }) => (&a[0], &a[1]),
+        SK::Expr(e) => pushed(e)?,
         _ => return None,
     };
     let mut n = HashMap::new();
@@ -2207,7 +2214,7 @@ fn only_used(b: &[Stmt], v: usize, at: *const Stmt, values: &Vals) -> bool {
             EK::Var(_, x) => *x != v,
             EK::Field(..) | EK::Index(..) if mine(e) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, at, values),
             EK::Fun(..) => none(e, v),
-            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push | B::Join | B::Contains | B::Has | B::Sum | B::Sort | B::Reverse)) => {
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push | B::Insert | B::Join | B::Contains | B::Has | B::Sum | B::Sort | B::Reverse)) => {
                 a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values) } else { uses(x, v, at, values) })
             }
             _ => {
@@ -2224,7 +2231,11 @@ fn only_used(b: &[Stmt], v: usize, at: *const Stmt, values: &Vals) -> bool {
         let here = match &s.k {
             // the store itself, whose value holds v once: its place must not
             SK::Assign(l, ..) if std::ptr::eq(s, at) => none(l, v),
-            SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Push)), .. }) if std::ptr::eq(s, at) => none(&a[0], v),
+            SK::Expr(e) if std::ptr::eq(s, at) => match &e.k {
+                EK::Call(_, _, a, Callee::Builtin(B::Push)) => none(&a[0], v),
+                EK::Call(_, _, a, Callee::Builtin(B::Insert)) => none(&a[0], v) && none(&a[1], v),
+                _ => false,
+            },
             _ if std::ptr::eq(s, at) => false,
             SK::Assign(l, _, r) if root(l) == Some(v) => !matches!(l.k, EK::Var(..)) && inside(l, v, at, values) && uses(r, v, at, values),
             _ => exprs(s).into_iter().all(|(e, _)| uses(e, v, at, values)),
