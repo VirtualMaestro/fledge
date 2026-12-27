@@ -257,9 +257,11 @@ pub fn stream_values(p: &mut Prog) {
 }
 
 /// Added to the address of an expression in `Keep::asked`, where it is asked for as a value that moves (`Keep::made`) or
-/// as one that is taken out (`Keep::outs`): the same call may also be one of `Keep::calls`
+/// as one that is taken out (`Keep::outs`): the same call may also be one of `Keep::calls`. A statement may stand at the
+/// address of its first expression
 const MADE: usize = 1;
 const OUT: usize = 2;
+const STORE: usize = 3;
 
 /// Where a kept value goes.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -367,9 +369,9 @@ impl Walk<'_> {
     }
 }
 impl Keep {
-    fn ask<T>(&self, at: &T, to: Option<Target>) -> Option<Target> {
+    fn ask(&self, at: usize, to: Option<Target>) -> Option<Target> {
         if to.is_some() {
-            self.asked.borrow_mut().insert(at as *const T as usize);
+            self.asked.borrow_mut().insert(at);
         }
         to
     }
@@ -380,7 +382,7 @@ impl Keep {
         if asked.len() == self.stores.len() + self.pushes.len() + self.calls.len() + self.made.len() + self.outs.len() {
             return;
         }
-        let all = self.stores.keys().map(|s| *s as usize).chain(self.pushes.keys().chain(self.calls.keys()).map(|e| *e as usize));
+        let all = self.stores.keys().map(|s| *s as usize + STORE).chain(self.pushes.keys().chain(self.calls.keys()).map(|e| *e as usize));
         let all = all.chain(self.made.keys().map(|e| *e as usize + MADE)).chain(self.outs.keys().map(|e| *e as usize + OUT));
         let n = all.filter(|a| !asked.contains(a)).count();
         panic!("{n} stores of `{name}` were compiled without the arena that src/own.rs planned for them");
@@ -410,7 +412,7 @@ impl Keep {
     }
     pub fn of_store(&self, s: &Stmt) -> Option<Target> {
         let t = self.stores.get(&(s as *const Stmt)).copied();
-        self.ask(s, t)
+        self.ask(s as *const Stmt as usize + STORE, t)
     }
     /// The arena for the value of `let v = ..`. Every `let` of a variable of `born` has one: code for another one would give
     /// the variable data of the round, so this stops the compiler.
@@ -421,11 +423,11 @@ impl Keep {
     }
     pub fn of_push(&self, e: &Expr) -> Option<Target> {
         let t = self.pushes.get(&(e as *const Expr)).copied();
-        self.ask(e, t)
+        self.ask(e as *const Expr as usize, t)
     }
     pub fn of_call(&self, e: &Expr) -> Option<Target> {
         let t = self.calls.get(&(e as *const Expr)).copied();
-        self.ask(e, t)
+        self.ask(e as *const Expr as usize, t)
     }
     /// The shape of what a store replaces, when it frees that
     pub fn of_drop(&self, s: &Stmt) -> Option<&[i32]> {
@@ -1079,7 +1081,7 @@ fn passes(p: &Prog, facts: &Facts, me: usize, w: &Walk, from: &Origins, shared: 
     let all = facts.seconds.get_or_init(|| Seconds::new(p, facts.values()));
     for site in &w.sites {
         let (Some(c), EK::Call(_, _, a, Callee::User(g))) = (site.call, &site.value.k) else { continue };
-        let Some(&(to @ (Target::Outer | Target::OuterOr(_)))) = k.calls.get(&c) else { continue };
+        let Some(&to @ (Target::Outer | Target::OuterOr(_))) = k.calls.get(&c) else { continue };
         if all.reaches(*g, me) {
             continue;
         }
