@@ -727,8 +727,9 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     let from = Origins::new(p, facts, me);
     let shared = frees(p, &w, &from, &mut k, &keep, &own);
     if takes {
-        kdrops(p, &w, &from, &shared, &own, &mut k);
-        passes(p, facts, me, &w, &from, &shared, &mut k);
+        if kdrops(p, &w, &from, &shared, &own, &mut k) {
+            passes(p, facts, me, &w, &from, &shared, &mut k);
+        }
     }
     if callees {
         dcalls(p, facts, &w, &from, &shared, &mut k);
@@ -999,10 +1000,12 @@ fn holds(p: &Prog, t: &Ty, of: &HashSet<String>, seen: &mut HashSet<String>) -> 
 /// and not of boxed numbers. In them `frees` planned the stores; with the leave of the caller they also free what its loop
 /// made before (tn_side_enter_ks), so the place must be older than the function there too. A function that it calls stores
 /// only new values into older data (`dyn_ok`), so none that it stores gets a second place there.
-fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Ids, k: &mut Keep) {
+/// Returns false when the function must never get the leave: then no type stands for what its loops would free with it.
+fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Ids, k: &mut Keep) -> bool {
     let outer = |s: &Site| k.stores.get(&s.stmt) == Some(&Target::Outer);
-    if w.sites.iter().any(|s| outer(s) && (s.key.is_some() && s.place.is_some_and(|(_, op)| op.is_some()) || s.boxed || s.text)) {
-        return;
+    // `m[k] += 1` changes a number of an entry that is there: it stores neither a key nor a value
+    if w.sites.iter().any(|s| outer(s) && (s.key.is_some() && s.place.is_some_and(|(l, op)| op.is_some() && !scalar(p.place(l))) || s.boxed || s.text)) {
+        return false;
     }
     let born = k.born.clone();
     let before = |v: usize| !w.decl.contains_key(&v) || born.contains(&v); // a parameter, or a value made in the older memory
@@ -1023,7 +1026,7 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
             out.insert(format!("{:?}", Ty::Str));
         }
         if !from.only_place(x, &out, &before) {
-            return;
+            return false;
         }
         types.extend(out);
         into.push(x.ty.clone());
@@ -1071,6 +1074,7 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
         k.kinto.push(a[0].ty.clone());
         k.outs.insert(site.value, (Target::Outer, v));
     }
+    true
 }
 /// The calls that a function which takes the arena of its caller makes to others that do: it lets them free what they
 /// replace there, when its caller lets it, on the terms of `dcalls`. Not where the calls go round in a circle: what such a

@@ -267,4 +267,47 @@ test "items that move inside their own array" {
 	assert f.sum==135304
 }
 
+struct Board {
+	units: [Unit]
+	name: str
+	count: {str: int}
+	tag: {str: str}
+}
+
+fn board() -> Board = Board { units: map(range(0, 2), i => unit(i)), name: "", count: {"k": 0}, tag: {"k": "a"} }
+
+fn rename(b: Board, i: int) { b.name = "n"+str(i) }
+
+fn counted(b: Board, i: int) {
+	b.count["k"] += 1
+	for u in b.units { u.path = [u.id, i, 3] }
+	rename(b, i)
+}
+
+fn tagged(b: Board, i: int) {
+	if i%100==0 { b.tag["k"] = "" }
+	b.tag["k"] += "x"
+	for u in b.units { u.path = [u.id, i, 3] }
+	rename(b, i)
+}
+
+test "a variable of the caller keeps what a function replaces, next to a change of a map entry" {
+	let b = board()
+	let c = board()
+	var kept = b.units[0].path
+	var other = c.units[0].path
+	var want = s(kept)
+	for i in 0..1000 {
+		if i%7==0 {
+			kept = b.units[i%2].path
+			other = c.units[i%2].path
+			want = s(kept)
+		}
+		counted(b, i)
+		tagged(c, i)
+		assert s(kept)==want&&s(other)==want
+	}
+	assert b.count["k"]==1000&&len(c.tag["k"])==100
+}
+
 fn main() {}

@@ -116,7 +116,8 @@ Memory is given back by regions, never one value at a time:
   `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function:
   nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
   before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before.
-  Stores with an operator outside the loops of the function free nothing this way.
+  A function that changes a text with an operator outside its loops (`all.log += line`, `all.names[k] += "x"` in a map)
+  frees nothing this way.
   The function may have loops, and may call others that store into the same data (`step` goes through the units, and calls
   `think` for each). It passes the leave on, but not where the calls go round in a circle. What its own loop made in this
   call is freed at the next round of that loop, what was there before at the next round of the caller's loop, which may
