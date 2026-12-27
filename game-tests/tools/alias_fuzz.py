@@ -28,6 +28,12 @@ fn see(n: Node?, d: int) -> int {
 	return 1
 }
 
+fn me(n: Node) -> Node = n
+
+fn pick(a: Node, b: Node, first: bool) -> Node = first ? a : b
+
+fn next(n: Node) -> Node? = n.left
+
 fn all(w: World) -> int {
 	var s = see(w.a, 0)*3+see(w.b, 0)
 	for x in w.xs { s = (s*5+see(x, 0))%100003 }
@@ -49,7 +55,11 @@ class Gen:
         r = self.r; k = r.random()
         if d > 0 and k < .34: # hold a node
             v = self.name(); return [f"if let {v} = {self.place(V)} {{", *self.ind(self.block(V+[v], d-1)), "}"]
-        if d > 0 and k < .42: # walk
+        if d > 0 and V and k < .39: # a second name
+            v, x, y = self.name(), r.choice(V), r.choice(V)
+            if r.random() < .25: return [f"if let {v} = next({x}) {{", *self.ind(self.block(V+[v], d-1)), "}"]
+            return [f"let {v} = "+r.choice([f"me({x})", f"pick({x}, {y}, i%2==0)", f"i%3==0 ? {x} : {y}", f"pick({x}, {y}, false)"])]+self.block(V+[v], d-1)
+        if d > 0 and k < .45: # walk
             at, v, c = self.name(), self.name(), self.name()
             return [f"var {at} = {self.root()}", f"for {c} in 0..{r.randint(2, 5)} {{", f"\tif let {v} = {at} {{", *self.ind(self.ind(self.block(V+[v], d-1))), f"\t\t{at} = {v}.{self.f()}", "\t}", "}"]
         if k < .62: # cut
