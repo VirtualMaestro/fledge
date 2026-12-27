@@ -1942,6 +1942,7 @@ impl<'a> Walk<'a> {
         self.wastes(body, &sites)
     }
     fn wastes(&self, b: &[Stmt], sites: &HashMap<*const Stmt, &Site>) -> bool {
+        fn grows(s: &Stmt) -> bool { matches!(&s.k, SK::Assign(l, Some(_), _) if l.ty == Ty::Str) }
         b.iter().any(|s| {
             let here = match sites.get(&(s as *const Stmt)) {
                 Some(site) => {
@@ -1953,10 +1954,13 @@ impl<'a> Walk<'a> {
                         }
                         _ => false,
                     };
+                    // `w.t = ""`, then `w.t += x`: the text of the round before stays behind when it is replaced
+                    let again = grows(s) && sites.values().any(|s| s.place.is_some_and(|(p, op)| op.is_none() && p.ty == Ty::Str));
                     // `v = upper(t)`: v keeps one buffer and copies the text into it (`Keep::texts`)
-                    place || self.junk(site.value) || site.text && self.facts.expr(site.value).makes
+                    place || again || self.junk(site.value) || site.text && self.facts.expr(site.value).makes
                 }
-                None => exprs(s).iter().any(|(e, _)| self.facts.expr(e).makes),
+                // a text of the round that grows takes memory, also where the piece takes none: `t += str(i)`
+                None => grows(s) || exprs(s).iter().any(|(e, _)| self.facts.expr(e).makes),
             };
             here || blocks(s).into_iter().any(|b| self.wastes(b, sites))
         })
