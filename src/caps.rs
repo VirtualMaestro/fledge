@@ -139,7 +139,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("prop", "draw note cases reject int long f64 gen_int gen_long gen_u64 gen_f64 gen_f32 gen_index \
         gen_in more", 0),
     ("random", "seed bits f64 int shuffle index", 0),
-    ("reflect", "f64_bits f64_from f32_bits f32_from", 0),
+    ("reflect", "f64_bits f64_from f32_bits f32_from deepest", 0),
     ("regex", "error groups group run take count step replace same", 0),
     ("sqlite", "sqlite3_open_v2", READ | WRITE),
     ("sqlite", "sqlite3_close_v2 sqlite3_errmsg sqlite3_busy_timeout sqlite3_exec sqlite3_prepare_v2 \
