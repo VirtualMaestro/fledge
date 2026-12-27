@@ -2002,7 +2002,7 @@ impl<'a> C<'a> {
         let exit = match side {
             Some(k) => {
                 self.line(match (self.keep.over.contains(&k), self.keep.reuse.contains(&k)) {
-                    (true, _) => format!("tn_side sv{k}; tn_side_enter_ks(&sv{k}, ks);"),
+                    (true, _) => format!("tn_side sv{k}; tn_side_enter_ks(&sv{k}, ks, ksd);"),
                     (_, true) => format!("tn_side sv{k}; tn_side_enter_f(&sv{k});"),
                     _ => format!("tn_side sv{k}; tn_side_enter(&sv{k});"),
                 });
@@ -3057,7 +3057,13 @@ impl<'a> C<'a> {
                     if self.call_arenas && *f == self.next.0 {
                         self.line("tn_ks = ks; tn_ksd = 0;".into());
                     } else {
-                        let d = self.keep.lets_drop(e) as i32;
+                        // the arena of the caller only when that one lets this function too
+                        let d = match (self.keep.lets_drop(e), t) {
+                            (false, _) => "0",
+                            (_, Target::Loop(_)) => "1",
+                            (_, Target::Outer) => "ksd",
+                            (_, Target::OuterOr(_)) => "ks ? ksd : 1",
+                        };
                         self.line(format!("tn_ks = {t}; tn_ksd = {d};"));
                     }
                 }

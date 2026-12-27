@@ -49,10 +49,10 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_side_drop", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
-    ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None), ("tn_map_put_ks", &[I, I, I, I, I, I], Some(I)), ("tn_map_del_ks", &[I, I, I, I, I, I], None),
+    ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None), ("tn_map_put_ks", &[I, I, I, I, I, I], Some(I)), ("tn_map_del_ks", &[I, I, I, I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_keep_ks", &[I, I], Some(I)), ("tn_keep_made", &[I, I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
     ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_loop", &[], Some(I)), ("tn_objc_round", &[I, I], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)), ("tn_keep_handle", &[I, I], Some(I)),
-    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
+    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_ks_pass", &[I, I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
     ("tn_del", &[I, I, I, I], None), ("tn_del_all", &[I, I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
     ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
@@ -1233,7 +1233,11 @@ impl<'a> G<'_, 'a> {
             let sv = self.b.ins().stack_addr(I, slot, 0);
             if self.keep.over.contains(&k) {
                 let ks = self.b.use_var(self.ks.unwrap());
-                self.rt("tn_side_enter_ks", &[sv, ks]);
+                let ksd = match self.ksd {
+                    Some(d) => self.b.use_var(d),
+                    None => self.b.ins().iconst(I, 0),
+                };
+                self.rt("tn_side_enter_ks", &[sv, ks, ksd]);
             } else {
                 self.rt(if self.keep.reuse.contains(&k) { "tn_side_enter_f" } else { "tn_side_enter" }, &[sv]);
             }
@@ -1294,6 +1298,18 @@ impl<'a> G<'_, 'a> {
                 let (ks, sv) = (self.b.use_var(self.ks.unwrap()), self.svs[&k]);
                 self.b.ins().select(ks, ks, sv)
             }
+        }
+    }
+    /// Before call `e` of a function that takes the arena of its caller: which one, and whether it may free there
+    fn lend(&mut self, e: &Expr, t: Target) {
+        let sv = self.sv(t);
+        match (self.keep.lets_drop(e), t, self.ksd) {
+            (true, Target::Loop(_), _) => _ = self.rt("tn_ks_set_d", &[sv]),
+            (true, _, Some(ksd)) => {
+                let (ks, ksd) = (self.b.use_var(self.ks.unwrap()), self.b.use_var(ksd));
+                self.rt("tn_ks_pass", &[sv, ks, ksd]);
+            }
+            _ => _ = self.rt("tn_ks_set", &[sv]),
         }
     }
     /// The start of a round: what the last one made is freed, and a keep loop that frees reuses memory
@@ -2971,8 +2987,7 @@ impl<'a> G<'_, 'a> {
                     return v;
                 }
                 if let Some(t) = self.keep.of_call(e) {
-                    let sv = self.sv(t);
-                    self.rt(if self.keep.lets_drop(e) { "tn_ks_set_d" } else { "tn_ks_set" }, &[sv]);
+                    self.lend(e, t);
                 }
                 self.trace_line(e.sp.line);
                 let c = self.call_user(*f, &a);
@@ -3419,8 +3434,7 @@ impl<'a> G<'_, 'a> {
                 }
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
                 if let Some(t) = self.keep.of_call(e) {
-                    let sv = self.sv(t);
-                    self.rt(if self.keep.lets_drop(e) { "tn_ks_set_d" } else { "tn_ks_set" }, &[sv]);
+                    self.lend(e, t);
                 }
                 self.trace_line(e.sp.line);
                 let c = self.call_user(*f, &a);
