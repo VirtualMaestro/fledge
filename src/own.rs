@@ -2540,6 +2540,14 @@ fn ends(p: &Prog, values: &Vals, f: &Func, e: &Expr, at: &Stmt) -> bool {
     let Some(v) = var(e) else { return false };
     after(&f.body, v, at, false) == Some(true) && alone(p, values, f, v, &[at], 0)
 }
+/// What the loops that call function `g` rely on besides `Facts`: the types of items that it moves inside their arrays
+/// (`within`), and whether it gives back only new values. `--hot` puts no function in its place that differs there (hot.rs).
+pub fn relied_on(p: &Prog, facts: &Facts, g: usize) -> (Vec<String>, bool) {
+    let mut items = facts.seconds.get_or_init(|| Seconds::new(p, facts.values())).refills(g);
+    items.sort();
+    items.dedup();
+    (items, gives_new(p, facts.values(), g, 0))
+}
 /// Does every `return` of function `g` give a value that this call made, with no part that something else has?
 fn gives_new(p: &Prog, values: &Vals, g: usize, depth: usize) -> bool {
     fn all<'a>(b: &'a [Stmt], out: &mut Vec<(&'a Stmt, &'a Expr)>) {
