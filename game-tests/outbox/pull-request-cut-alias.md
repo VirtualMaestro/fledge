@@ -40,7 +40,7 @@ The fix:
 - The same holds for a second name that such a node gets later: from a function that gives back its argument, from `a ? b : c`, from `get` with a default, or when it is reached through such a field.
 - A value with such a field may still go to a function that only reads.
 
-A type is only left out now if a store really needs an owner that is not known. Of 1200 programs of tools/movefuzz.py 704 had a freed node type before and 698 have one now; the other six cut a node that a variable may stand on.
+The cost: a program that stores such a node, or gives it to a function that changes something, now has its type left out. That is rare. Of 1200 programs of tools/movefuzz.py 704 had a freed node type before and 698 have one now.
 
 The tests are tests/ok/cut_alias.fdg (all four fail on main), cut_alias_back.fdg, and cut_alias_kept.fdg with programs for which the compiler now frees nothing. They are three files because one type that is left out would hide the other cases.
 
