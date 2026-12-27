@@ -191,3 +191,5 @@ branches 702 programs were run: two grew, both by such a limit (an older value t
 Measure peaks with `tools/peak.c`, not from a Python program: a child never shows less than its parent used.
 
 `tools/alias_fuzz.py COMPILER FROM TO [--release]` writes programs that hold a node in a variable while it is cut out under another name.
+
+State on 27 December: 28 pull requests are in Alex's main through #47 and #48; the nine about memory (#6, #16, #40 to #46) are together in his #50.
