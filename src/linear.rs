@@ -133,6 +133,10 @@ struct Sum {
     drops: BTreeSet<Site>,
     /// the drops may free the value of this parameter
     mayfree: Vec<bool>,
+    /// by type the fields (bits) of older values that lead to a value of another owner when the function is done, and
+    /// the same for the value of each parameter (`Val::stale`)
+    stale: BTreeMap<usize, u64>,
+    mystale: Vec<u64>,
     /// the result: None: always `none` so far; nobody holds it; and it is new
     gives: Option<bool>,
     fresh: bool,
@@ -308,7 +312,7 @@ impl<'a> Scan<'a> {
     }
     fn all(&mut self) -> Res<Vec<Drops>> {
         let p = self.p;
-        self.sums = p.funcs.iter().map(|f| Sum { mayfree: vec![false; f.nparams], fresh: true, bare: true, ..Sum::default() }).collect();
+        self.sums = p.funcs.iter().map(|f| Sum { mayfree: vec![false; f.nparams], mystale: vec![0; f.nparams], fresh: true, bare: true, ..Sum::default() }).collect();
         // functions that have nothing to do with these types only matter for what they call
         let mut drops = vec![Drops::new(); p.funcs.len()];
         self.laden = vec![BTreeSet::new(); p.funcs.len()];
@@ -388,7 +392,7 @@ impl<'s, 'a> Run<'s, 'a> {
         let mut ch = HashSet::new();
         changed(&f.body, &mut ch);
         let fixed = (0..f.locals.len()).filter(|v| !ch.contains(v)).collect();
-        let sum = Sum { mayfree: vec![false; f.nparams], fresh: true, bare: true, ..Sum::default() };
+        let sum = Sum { mayfree: vec![false; f.nparams], mystale: vec![0; f.nparams], fresh: true, bare: true, ..Sum::default() };
         Run { s, me, f, sum, drops: Drops::new(), kept: BTreeSet::new(), last: HashMap::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![], leaves: false, depth: HashMap::new(), pins: 0 }
     }
     fn func(mut self) -> Res<(Sum, Drops)> {
@@ -423,6 +427,7 @@ impl<'s, 'a> Run<'s, 'a> {
             // the caller sees one owner per value too
             self.commit(&mut st, f.body.last().map_or(f.sp, |s| s.sp))?;
             self.leave(&mut st, 0, At::End(at(&f.body), 0))?;
+            self.done(&st);
         }
         let not: BTreeSet<Site> = self.drops.keys().filter(|a| self.kept.contains(a)).map(|a| (self.me, *a)).collect();
         if !not.is_empty() {
@@ -571,7 +576,10 @@ impl<'s, 'a> Run<'s, 'a> {
             return Ok(*o);
         }
         if from.is_some_and(|(x, f)| st.vals[&x].stale >> f & 1 == 1) {
-            return Ok(Some(self.make(st, t, Hold { at: vec![], some: 1 })));
+            // what its owner did with it since then is not known here: it can be a cut one too
+            let o = self.make(st, t, Hold { at: vec![], some: 1 });
+            self.unsure(st, o, &BTreeSet::new());
+            return Ok(Some(o));
         }
         let before: Vec<Obj> = st.vals.keys().copied().collect();
         let o = self.make(st, t, Hold { at: vec![p.clone()], some: 0 });
@@ -691,12 +699,42 @@ impl<'s, 'a> Run<'s, 'a> {
         let p = st.vals.get_mut(&v).unwrap().hold.at.remove(i);
         let (x, f) = p.direct().unwrap();
         st.vals.get_mut(&x).unwrap().stale |= 1 << f;
+        // another name may stand for x: the same holds for it, as x can stay when its drop is off
+        let ty = st.vals[&x].ty;
+        let same: Vec<Obj> = st.vals.iter().filter(|(b, w)| **b != x && w.ty == ty && !Self::two(st, x, **b)).map(|(b, _)| *b).collect();
+        same.into_iter().for_each(|b| Self::mark(st, b, 1 << f, &BTreeSet::new()));
         // v left x: it is not below x any more, nor is what is below v, as far as it is known to be another value
         st.out.insert((v, x));
         let below: Vec<Obj> = st.vals.iter().filter(|(_, w)| w.hold.some == 0 && w.hold.at.len() == 1 && w.hold.at[0].direct().is_some_and(|(y, _)| y == v)).map(|(o, _)| *o).collect();
         below.into_iter().filter(|b| *b != x).for_each(|b| {
             st.out.insert((b, x));
         });
+    }
+    /// These fields of b may lead to values of other owners, which `sites` may have freed
+    fn mark(st: &mut St, b: Obj, fields: u64, sites: &BTreeSet<Site>) {
+        let known: Vec<Place> = st.facts.keys().filter(|p| p.direct().is_some_and(|(o, f)| o == b && fields >> f & 1 == 1)).cloned().collect();
+        known.iter().for_each(|p| Self::lose(st, p));
+        let w = st.vals.get_mut(&b).unwrap();
+        w.stale |= fields;
+        w.gone.extend(sites);
+    }
+    /// `mark` for all fields
+    fn unsure(&self, st: &mut St, o: Obj, sites: &BTreeSet<Site>) {
+        let all = self.links(st, o).iter().filter_map(Place::direct).fold(0, |m, (_, f)| m | 1 << f);
+        Self::mark(st, o, all, sites);
+    }
+    /// The state forgets this value: the caller may still have a name for it
+    fn part_of_caller(&mut self, v: &Val) {
+        if v.stale != 0 && !v.new {
+            *self.sum.stale.entry(v.ty).or_default() |= v.stale;
+        }
+    }
+    /// The function is done
+    fn done(&mut self, st: &St) {
+        st.vals.values().for_each(|v| self.part_of_caller(v));
+        for (i, o) in &st.params {
+            self.sum.mystale[*i] |= st.vals[o].stale;
+        }
     }
     /// Forgets what is known about places that a store into `p` may change
     fn forget(st: &mut St, p: Option<&Place>, of: &dyn Fn(&Place) -> bool) {
@@ -815,12 +853,13 @@ impl<'s, 'a> Run<'s, 'a> {
         Ok(())
     }
     /// Values that nothing in the state names are not needed
-    fn sweep(&self, st: &mut St) {
+    fn sweep(&mut self, st: &mut St) {
+        let scope = self.scope.clone();
         let named = |p: &Place, live: &BTreeSet<Obj>| {
-            p.path.iter().all(|s| !matches!(s, Step::Var(v) if !self.scope.contains(v)))
+            p.path.iter().all(|s| !matches!(s, Step::Var(v) if !scope.contains(v)))
                 && match &p.base {
                     Base::Obj(x) => live.contains(x),
-                    Base::Var(v) => self.scope.contains(v),
+                    Base::Var(v) => scope.contains(v),
                     Base::Anon(_) => false,
                 }
         };
@@ -847,6 +886,7 @@ impl<'s, 'a> Run<'s, 'a> {
                 v.hold.at.retain(|p| !matches!(p.base, Base::Obj(x) if !live.contains(&x)));
                 v.hold.some += n - v.hold.at.len();
             }
+            st.vals.iter().filter(|(o, _)| !live.contains(o)).for_each(|(_, v)| self.part_of_caller(v));
             st.vals.retain(|o, _| live.contains(o));
             st.out.retain(|(a, b)| live.contains(a) && live.contains(b));
             if dead.is_empty() {
@@ -1091,8 +1131,10 @@ impl<'s, 'a> Run<'s, 'a> {
                 for x in &a[..2] {
                     self.eval(st, x)?;
                 }
+                let mut other = None;
                 for x in &a[2..] {
                     let g = self.eval(st, x)?;
+                    other = Some(g);
                     if let Got::Val(Some(o)) = g {
                         self.used(st, o)?;
                         // it may be the result: nobody drops it
@@ -1100,7 +1142,12 @@ impl<'s, 'a> Run<'s, 'a> {
                     }
                 }
                 self.commit(st, e.sp)?;
-                Ok(Some(self.make(st, of.unwrap(), Hold { at: vec![], some: 1 })))
+                let o = self.make(st, of.unwrap(), Hold { at: vec![], some: 1 });
+                if let Some(Got::Val(Some(x))) = other {
+                    let (stale, gone) = (st.vals[&x].stale, st.vals[&x].gone.clone());
+                    Self::mark(st, o, stale, &gone);
+                }
+                Ok(Some(o))
             }
             B::Pop | B::Remove => {
                 for x in a {
@@ -1191,7 +1238,12 @@ impl<'s, 'a> Run<'s, 'a> {
         for got in &args {
             if let Got::Val(Some(o)) = got {
                 self.used(st, *o)?;
-                if st.vals[o].stale != 0 {
+                // a function that only reads can get it
+                let reads = { let sum = &self.s.sums[g]; !sum.writes && !sum.shifts && sum.drops.is_empty() };
+                if st.vals[o].stale != 0 && reads && !st.vals[o].gone.is_empty() {
+                    return Err(Again::Off(st.vals[o].gone.clone()));
+                }
+                if st.vals[o].stale != 0 && !reads {
                     return self.bad(st.vals[o].ty, "a value goes to a function while one of its fields leads to a value of another owner", e.sp);
                 }
             }
@@ -1226,7 +1278,8 @@ impl<'s, 'a> Run<'s, 'a> {
                 m.extend(more);
             }
         };
-        if !sum.drops.is_empty() {
+        let mut marks: Vec<(Obj, u64)> = vec![];
+        if !sum.drops.is_empty() || !sum.stale.is_empty() {
             // only below its arguments, when these are all values of the types looked at
             let closed = a.iter().zip(&args).all(|(x, g)| *g != Got::Other || self.s.reach(&x.ty).is_empty());
             let takes = self.s.takes[g].clone();
@@ -1242,7 +1295,26 @@ impl<'s, 'a> Run<'s, 'a> {
                 }
                 closed && !one(b) && passed.iter().all(|x| *x == b || free.out.contains(&(b, *x)))
             };
-            self.kill(st, &sum.drops, &ok);
+            for (b, v) in &st.vals {
+                let mut fields = 0;
+                for (i, x) in args.iter().enumerate() {
+                    if *x == Got::Val(Some(*b)) {
+                        fields |= sum.mystale[i];
+                    }
+                }
+                if !passed.contains(b) && !ok(st, *b) || one(*b) {
+                    fields |= sum.stale.get(&v.ty).copied().unwrap_or(0);
+                }
+                if fields != 0 {
+                    marks.push((*b, fields));
+                }
+            }
+            if !sum.drops.is_empty() {
+                self.kill(st, &sum.drops, &ok);
+            }
+        }
+        for (t, fields) in &sum.stale {
+            *self.sum.stale.entry(*t).or_default() |= fields;
         }
         if sum.writes || sum.shifts {
             Self::forget(st, None, &|q| (sum.writes || q.indexed()) && !matches!(q.base, Base::Obj(o) if mine.contains(&o)));
@@ -1255,6 +1327,9 @@ impl<'s, 'a> Run<'s, 'a> {
                     v.new = false;
                 }
             }
+        }
+        for (b, fields) in marks {
+            Self::mark(st, b, fields, &sum.drops);
         }
         self.sum.shifts |= sum.shifts;
         let Some(t) = self.s.node(&e.ty) else { return Ok(None) };
@@ -1284,6 +1359,10 @@ impl<'s, 'a> Run<'s, 'a> {
                 if sum.bare {
                     self.lone(st, o);
                 }
+                // it may be an argument, or something that one leads to
+                if !sum.fresh && passed.iter().any(|x| st.vals.get(x).is_some_and(|v| v.stale != 0)) {
+                    self.unsure(st, o, &sum.drops);
+                }
                 Ok(Some(o))
             }
         }
@@ -1296,10 +1375,13 @@ impl<'s, 'a> Run<'s, 'a> {
         let ends = self.arms(st, m)?;
         let mut out: Option<St> = None;
         let mut any = false;
+        let (mut stale, mut gone) = (0, BTreeSet::new());
         for (mut s, v, _) in ends {
             if let Some(Got::Val(Some(o))) = v {
                 self.used(&s, o)?;
                 any = true;
+                stale |= s.vals[&o].stale;
+                gone.extend(s.vals[&o].gone.iter().copied());
                 // the value of one arm may be new and that of another not: nobody drops it
                 if s.vals[&o].hold.free() {
                     s.vals.get_mut(&o).unwrap().hold.some = 1;
@@ -1318,7 +1400,11 @@ impl<'s, 'a> Run<'s, 'a> {
         let first = m.arms.iter().find_map(|a| a.value.as_ref());
         let t = first.and_then(|e| self.s.node(&e.ty));
         Ok(match t {
-            Some(t) if any => Some(self.make(st, t, Hold { at: vec![], some: 1 })),
+            Some(t) if any => {
+                let o = self.make(st, t, Hold { at: vec![], some: 1 });
+                Self::mark(st, o, stale, &gone);
+                Some(o)
+            }
             _ => None,
         })
     }
@@ -1593,6 +1679,7 @@ impl<'s, 'a> Run<'s, 'a> {
                 self.unpin_all(&mut st, 0);
                 self.leave(&mut st, 0, At::Exit(s as *const Stmt as usize, 0))?;
                 self.leaves = false;
+                self.done(&st);
                 return Ok(None);
             }
             SK::Break | SK::Continue => {
@@ -1900,6 +1987,9 @@ impl<'s, 'a> Run<'s, 'a> {
         }
         self.next = next;
         let names: BTreeMap<Obj, (Option<Obj>, Option<Obj>)> = pairs.iter().map(|(k, n)| (*n, *k)).collect();
+        for (st, left) in [(&a, true), (&b, false)] {
+            st.vals.iter().filter(|(o, _)| !names.values().any(|(l, r)| (if left { l } else { r }) == &Some(**o))).for_each(|(_, v)| self.part_of_caller(v));
+        }
         // one value of one way can get several names: then nobody may drop it through either of them
         let twice = |o: Option<Obj>, left: bool| o.is_some() && names.values().filter(|(l, r)| o == if left { *l } else { *r }).count() > 1;
         for (n, (x, y)) in &names {
