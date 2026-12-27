@@ -416,6 +416,8 @@ impl<'s, 'a> Run<'s, 'a> {
         self.scope = (0..self.f.nparams).collect();
         let f = self.f;
         if let Some(mut st) = self.block(&f.body, st)? {
+            // the caller sees one owner per value too
+            self.commit(&mut st, f.body.last().map_or(f.sp, |s| s.sp))?;
             self.leave(&mut st, 0, At::End(at(&f.body), 0))?;
         }
         let not: BTreeSet<Site> = self.drops.keys().filter(|a| self.kept.contains(a)).map(|a| (self.me, *a)).collect();
@@ -819,7 +821,9 @@ impl<'s, 'a> Run<'s, 'a> {
                 }
         };
         loop {
-            let mut live: BTreeSet<Obj> = st.vars.values().flatten().copied().chain(st.params.values().copied()).collect();
+            // a value with two owners stays until `commit` sees it
+            let twice = st.vals.iter().filter(|(_, v)| v.hold.n() > 1).map(|(o, _)| *o);
+            let mut live: BTreeSet<Obj> = st.vars.values().flatten().copied().chain(st.params.values().copied()).chain(twice).collect();
             // what a place of a live value holds
             loop {
                 let n = live.len();
