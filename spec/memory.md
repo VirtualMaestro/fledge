@@ -135,7 +135,8 @@ Memory is given back by regions, never one value at a time:
 - **New values made by calls.** A literal is made directly in the arena of the place that it is stored into. The value of
   a call is moved there when the round ends with it: `w.row = map(a, f)`, `w.grid[i] = array(n, 0)`,
   `w.names = split(s, ",")`, `w.box = make_box(r)`, also for a value that is several of these. Small data is copied, the
-  data of a large array only changes its owner. The same holds for a variable stored once in the same loop body.
+  data of a large array only changes its owner. The same holds for a variable stored once in the same block:
+  the loop body, or a branch of an `if` or `match` in it (tests/memory/store_in_branch.fdg).
   With `let b = array(n, 0)`, then `b[0] = 1` and `w.row = b`, b is made there and stays the same data as
   `w.row`, so later changes through either show in both. This needs a value that has no other name:
   - `array` with plain items or texts; `copy`, slices, `filter`, `unique`, `keys`, `range` and `split` with such items

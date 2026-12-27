@@ -1196,6 +1196,16 @@ impl Shape<'_> {
     }
 }
 
+/// The block that `s` stands in: b, or a branch of an `if` or `match` in it
+fn block_of(b: &[Stmt], s: *const Stmt) -> Option<&[Stmt]> {
+    if b.iter().any(|x| std::ptr::eq(x, s)) { return Some(b); }
+    b.iter().find_map(|x| match &x.k {
+        SK::If(_, yes, no) => block_of(yes, s).or_else(|| block_of(no, s)),
+        SK::Match(m) => m.arms.iter().find_map(|a| block_of(&a.body, s)),
+        _ => None,
+    })
+}
+
 impl Site<'_> {
     /// Does the store run at most once per run of keep loop `t`? Then freeing what it replaces gains nothing.
     fn once_in(&self, loops: &HashMap<*const Stmt, usize>, t: usize) -> bool {
@@ -1345,8 +1355,8 @@ impl<'a> Walk<'a> {
     /// `let b = array(n, 0)`, then `slots[k] = b`: the value of b is made where that store keeps its data, so that the
     /// round may end. From there on b counts as older data: as old as what the store goes into. Only where all of this
     /// shows at the place itself:
-    /// - the `let`, the only one of b, and after it the store stand directly in the body of the same loop, and not in a part
-    ///   of parallel code
+    /// - the `let`, the only one of b, and after it the store stand in the same block: the body of the loop or a branch of an
+    ///   `if` or `match` in it, and not in a part of parallel code
     /// - the value is a literal, made by a call (`made`) or taken out of older data (`let b = pop(a)`)
     /// - apart from the store b is only used in the ways of `only_used`
     /// A new way to use a variable is not in that list, so it makes the loop free nothing.
@@ -1395,7 +1405,7 @@ impl<'a> Walk<'a> {
                 let Some(site) = at.next() else { return false };
                 let mut n = HashMap::new();
                 count(site.value, &mut n);
-                let Some(body) = loops.iter().find(|l| Some(&l.0) == around.last()).map(|l| l.2) else { return false };
+                let Some(body) = loops.iter().find(|l| Some(&l.0) == around.last()).and_then(|l| block_of(l.2, *s)) else { return false };
                 let place = |x: &Stmt| body.iter().position(|y| std::ptr::eq(x, y));
                 let order = place(s).zip(body.iter().position(|y| std::ptr::eq(site.stmt, y)));
                 if at.next().is_some() || n.get(v) != Some(&1) || !only_used(&f.body, *v, site.stmt, self.facts.values()) {
