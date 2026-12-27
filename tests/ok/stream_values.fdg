@@ -106,3 +106,5 @@ test "streams in streams" {
 	}
 	assert count(src(w, 9), z => z%2==0)==4&&any(src(w, 3), z => z==2)&&!all(src(w, 3), z => z<3)
 }
+
+fn main() {}
