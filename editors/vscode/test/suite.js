@@ -78,10 +78,12 @@ async function suite() {
   assert.strictEqual((places[0].targetRange ?? places[0].range).start.line, 0, "definition");
 
   begin("format on save");
-  // format on save is on for Fledge
-  await editor.edit((e) => e.replace(new vscode.Range(at(1, 0), at(1, 11)), "    return n * 2"));
-  assert.ok(await doc.save());
-  assert.strictEqual(fs.readFileSync(file, "utf8"), text.replace("twise", "twice"), "format on save");
+  // format on save is on for Fledge. In its first seconds a new VS Code (1.151) saves without formatting, so try again
+  await until("format on save", async () => {
+    await editor.edit((e) => e.replace(doc.lineAt(1).range, "    return n * 2"));
+    assert.ok(await doc.save());
+    return fs.readFileSync(file, "utf8") === text.replace("twise", "twice");
+  });
 
   begin("restart");
   // the command starts a new server, which checks again
