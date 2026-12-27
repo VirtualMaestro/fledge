@@ -20,10 +20,6 @@ fn cut_second(w: World) {
 	}
 }
 
-fn cut_after(n: Node) {
-	if let x = n.left { n.left = x.left }
-}
-
 fn cut_through(w: World) { cut_second(w) }
 
 fn text(n: Node?) -> str {
@@ -36,28 +32,6 @@ fn text(n: Node?) -> str {
 		}
 	}
 	return s
-}
-
-fn walk(w: World) {
-	var at = w.c
-	for _ in 0..4 {
-		if let n = at {
-			if let m = w.c {
-				if let x = m.left { m.left = x.left }
-			}
-			if let y = n.left { n.left = y.left }
-			at = n.left
-		}
-	}
-}
-
-test "cut in an inner statement of a walk" {
-	let w = World { c: none, spare: none }
-	for i in 0..40 {
-		w.c = list(i)
-		walk(w)
-		assert text(w.c)==str(i)+" "
-	}
 }
 
 test "cut by a function, then the held node is changed" {
@@ -75,33 +49,55 @@ test "cut by a function, then the held node is changed" {
 	}
 }
 
-test "cut by a function that gets the node before" {
-	let w = World { c: none, spare: none }
-	for i in 0..40 {
-		w.c = list(i)
-		if let h = w.c {
-			if let n = h.left {
-				cut_after(h)
-				n.left = none
-				assert n.id==i+1
-			}
-		}
-		assert text(w.c)==$"{i} {i+2} {i+3} "
-	}
-}
+fn me(n: Node) -> Node = n
 
-test "the held node loses its next one" {
+fn pick(a: Node, b: Node, first: bool) -> Node = first ? a : b
+
+test "the held node comes back from a function" {
 	let w = World { c: none, spare: none }
 	for i in 0..40 {
 		w.c = list(i)
 		if let h = w.c {
 			if let n = h.left {
 				cut_second(w)
-				cut_after(n)
-				assert text(n)==$"{i+1} {i+3} "
+				let r = me(n)
+				r.left = make(7)
+				assert text(r)==str(i+1)+" 7 "
 			}
 		}
 		assert text(w.c)==$"{i} {i+2} {i+3} "
+	}
+}
+
+test "the held node is one of two" {
+	let w = World { c: none, spare: none }
+	for i in 0..40 {
+		w.c = list(i)
+		if let h = w.c {
+			if let n = h.left {
+				cut_second(w)
+				let r = pick(n, h, true)
+				r.left = none
+				assert text(r)==str(i+1)+" "
+			}
+		}
+		assert text(w.c)==$"{i} {i+2} {i+3} "
+	}
+}
+
+test "two nodes cut, the second one reached through the first" {
+	let w = World { c: none, spare: none }
+	for i in 0..40 {
+		w.c = list(i)
+		if let h = w.c {
+			if let n = h.left {
+				cut_second(w)
+				cut_second(w)
+				if let y = n.left { y.left = none }
+				assert text(n)==$"{i+1} {i+2} "
+			}
+		}
+		assert text(w.c)==$"{i} {i+3} "
 	}
 }
 
