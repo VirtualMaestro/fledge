@@ -204,6 +204,8 @@ pub struct Facts {
     back: Vec<Back>,
     /// types of function values whose calls keep nothing (see `Look::quiet`)
     pub quiet: HashSet<Ty>,
+    /// where the program puts values that may have another place already (src/own.rs)
+    pub seconds: std::sync::OnceLock<crate::own::Seconds>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
 /// What its code does first; the closure is the first parameter.
@@ -791,7 +793,7 @@ impl Facts {
                 back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone() };
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default() };
         f.pkeep = f.param_keepers(p, owns);
         f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
         f
