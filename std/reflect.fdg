@@ -32,11 +32,16 @@ fn need(r: Reader, k: int) -> bool {
 	return false
 }
 
+// How many values of types that hold themselves may stand in each other.
+fn deepest() -> int {
+	return core.deepest()
+}
+
 // One value of a type that holds itself begins; false (and an error) when they are nested too deep for the stack.
 fn deeper(r: Reader) -> bool {
 	r.depth += 1
-	if r.depth<=10000 { return true }
-	bad(r, "nesting deeper than 10000")
+	if r.depth<=core.deepest() { return true }
+	bad(r, "nesting deeper than "+str(core.deepest()))
 	return false
 }
 

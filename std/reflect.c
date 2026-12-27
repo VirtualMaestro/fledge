@@ -1,6 +1,12 @@
-// Native helpers of std/reflect.fdg: the bits of floats.
+// Native helpers of std/reflect.fdg: the bits of floats, and how deep decode goes.
 #include <stdint.h>
 #include <string.h>
+// How deep decode goes: engines of WebAssembly give about 512 KB of stack, everything else has 8 MB.
+#ifdef __wasm__
+int32_t fdg_reflect_deepest(void) { return 500; }
+#else
+int32_t fdg_reflect_deepest(void) { return 10000; }
+#endif
 // every NaN gives the same bits (spec/numbers.md)
 uint64_t fdg_reflect_f64_bits(double x) { uint64_t b; memcpy(&b, &x, 8); return x != x ? 0x7ff8000000000000ull : b; }
 double fdg_reflect_f64_from(uint64_t b) { double x; memcpy(&x, &b, 8); return x; }

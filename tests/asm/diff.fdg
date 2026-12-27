@@ -16,6 +16,7 @@ extern fn sh_from_base64(level: int, s: [u8], n: int, sp: int, out: [u8], op: in
 extern fn sh_hex(level: int, s: [u8], n: int, sp: int, out: [u8], op: int) -> long
 extern fn sh_from_hex(level: int, s: [u8], n: int, sp: int, out: [u8], op: int) -> long
 extern fn sh_is_utf8(s: [u8], n: int, sp: int) -> bool
+extern fn sh_json_text(s: [u8], n: int, sp: int, before: int, out: [u8]) -> long
 extern fn sh_sha256(level: int, state: [u32], p: [u8], blocks: int, pp: int)
 extern fn sh_jpeg_dct(d: [f32])
 extern fn sh_f32_bits(x: f32) -> long
@@ -325,6 +326,50 @@ fn test_utf8(r: Rnd) {
 						differ("is_utf8", 0, 16, s, "another", str(ref.is_utf8(s)))
 					}
 				}
+			}
+		}
+	}
+}
+
+fn one_json(s: [u8], place: int, before: int) {
+	let out: [u8] = array(before+6*len(s)+2, 0)
+	let n = int(sh_json_text(s, len(s), place, before, out))
+	let want = ref.json_text(s)
+	let got = out[before..n]
+	if len(got)!=len(want)||any(range(0, len(got)), i => got[i]!=want[i]) {
+		differ("json_text", 0, place, s, join(map(got, x => str(x)), " "), join(map(want, x => str(x)), " "))
+	}
+}
+
+fn test_json(r: Rnd) {
+	let parts = map([0x61, 0x22, 0x5C, 0x0A, 0x01, 0x1F, 0x20, 0x7F, 0xE9, 0x416, 0x7FF, 0x800, 0x20AC, 0xD7FF, 0xE000, 0xFFFF, 0x10000, 0x10FFFF], c => utf8(c))
+	let sizes = lengths(r)
+	for n in [1023, 1024, 1025, 2100] { push(sizes, n) }
+	for n in sizes {
+		for k in 0..8 {
+			var t = ""
+			while len(t)<n {
+				if k%4==0||k%4==1&&below(r, 20)==0 {
+					t += parts[below(r, len(parts))]
+				} else if k%4==2 {
+					t += parts[8+below(r, 3)]
+				} else {
+					t += "plain ascii text "[below(r, 17)..]
+				}
+			}
+			// cut at n, also in the middle of a character
+			let s = ints(t[..n])
+			if k>=4&&len(s)>0 {
+				s[below(r, len(s))] = [below(r, 256), 0xC0+below(r, 64), 0x80, 0xED][below(r, 4)]
+			}
+			one_json(s, spot(r, k+n), [0, 300, 420, 479, 480][below(r, 5)])
+		}
+	}
+	let hard = [0, 0x22, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC1, 0xC2, 0xDF, 0xE0, 0xED, 0xEF, 0xF0, 0xF4, 0xF5]
+	for a in hard {
+		for b in hard {
+			for c in hard {
+				for d in hard { one_json([a, b, c, d], 16, 0) }
 			}
 		}
 	}
@@ -765,6 +810,9 @@ fn round(r: Rnd, top: int) {
 	test_base64(r, top)
 	test_hex(r, top)
 	test_utf8(r)
+	if sh_has(10)==1 {
+		test_json(r)
+	}
 	if sh_has(0)==1 {
 		test_sha256(r)
 	}
@@ -795,8 +843,8 @@ fn main() {
 	let r = Rnd { s: u64(long(a[0]))*u64(2654435761)+u64(1) }
 	let end = time.now()+long(a[1])*1000
 	let top = sh_level()
-	let what = ["sha256", "SHA instructions", "jpeg", "png", "stb vectors", "stb_image_write", "resize", "inflate", "carry-less products", "mix"]
-	let here = filter(range(0, 10), i => sh_has(i)==1)
+	let what = ["sha256", "SHA instructions", "jpeg", "png", "stb vectors", "stb_image_write", "resize", "inflate", "carry-less products", "mix", "json"]
+	let here = filter(range(0, 11), i => sh_has(i)==1)
 	print($"{sh_arch()}, level {top}; memmem, sets3, base64, hex, utf8, stb, "+join(map(here, i => what[i]), ", "))
 	var n = 1
 	round(r, top)

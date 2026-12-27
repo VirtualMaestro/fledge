@@ -1,5 +1,6 @@
 // What std/reflect.fdg keeps for itself.
 
+extern fn deepest() -> int = "fdg_reflect_deepest"
 extern fn f64_bits(x: f64) -> u64 = "fdg_reflect_f64_bits"
 extern fn f64_from(b: u64) -> f64 = "fdg_reflect_f64_from"
 extern fn f32_bits(x: f32) -> long = "fdg_reflect_f32_bits"

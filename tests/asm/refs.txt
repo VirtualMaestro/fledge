@@ -24,6 +24,16 @@ std/encoding.c en_hexdig_sse2 hex
 std/encoding.c en_from_hex_v from_hex
 std/encoding.c en_digits_v from_hex
 std/encoding.c en_digits_sse2 from_hex
+std/json.c js_vload json_text
+std/json.c js_any json_text
+std/json.c js_all json_text
+std/json.c JS_IS json_text
+std/json.c js_escapes json_text
+std/json.c js_utf8_bad json_text
+std/json.c js_valid json_text
+std/json.c js_written_valid json_text
+std/json.c js_escaped json_text
+std/json.c js_short json_text
 std/crypto.c cr_sha256_arm sha256
 std/crypto.c cr_sha256_x86 sha256
 std/crypto.c CR_SHA_OP sha256

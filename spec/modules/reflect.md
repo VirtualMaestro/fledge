@@ -24,7 +24,8 @@ enum a 4-byte variant number and its values; `T?` a byte 0 or 1 and the value. K
 data to notice a changed layout.
 
 `decode` gives an error, not a value, for data that is cut off, that does not fit T, or where structs or enums that
-hold their own type are nested deeper than 10000: write a longer linked list as an array.
+hold their own type are nested deeper than `reflect.deepest()`, 10000 (500 in WebAssembly): write a longer linked list
+as an array.
 
 `json.read` and `json.write` take enums with values too: `"Idle"` for a variant without values, `{"Busy": [3]}`
 for one with values; and `T?` as `null` or the value.
