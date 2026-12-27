@@ -17,7 +17,7 @@ for a in g.actors { a.next = x => x+1 }                       // 3
 
 My simulation from #54 (2000 units, bullets, 60 frames a second), with `filter` for the dead bullets: 96 MB after 14400 frames with #54, 2.6 MB now, and it stays there. tests/memory/lent_values.fdg has targets, near units, a pool, shots and a log in one loop: about 1 GB before, 2 MB now.
 
-I also found that #54 made one case slower. When a program keeps a lot and replaces values too, each freed value looked through the list of chunks to find its own. With 800 MB kept that took 0.66 s instead of 0.16. Now each loop remembers the last chunk that matched, and it is 0.18 s again.
+I also found that #54 made one case slower. When a program keeps a lot and replaces values too, each freed value looked through the list of chunks to find its own: with 800 MB kept, 6 million values took 57 million steps, nearly each one a cache miss. Now each loop remembers the last chunk that matched. Freed blocks are used again, so most values lie in the same few chunks.
 
 What still grows, so that you don't look for it:
 - Moving the living items down by hand (`g.shots[n] = g.shots[i]`), and a new array that `push` fills with the living ones: the dead item stays. `filter`, `remove` and `g.shots[i] = pop(g.shots)` do not have this, and spec/memory.md says so now.
@@ -30,6 +30,6 @@ Your graph pass for a private root (tests/round_boxes) comes first where both wo
 
 Tests: tests/ok/lent_values.fdg has fourteen tests of what must stay as it was. A generator for programs that filter arrays while loops, calls and variables hold them compares with `run --interpret`: GENCOUNT. A review found one real bug before this was sent, `g.shots[0] = make(g)` where `make` filters g.shots; it is fixed, in the tests, and the generator finds it now.
 
-Of the 110 programs in bench/ and examples/, two change (havlak and deltablue, same time and memory). The others are the same code.
+What it costs: of 103 programs in bench/ and examples/ four change, the others are the same code: havlak, deltablue, bench/big and the flagship. In the flagship the loop that merges the partial results now frees its rounds. I don't trust the timer of my machine for a few percent, so if you measure one thing, please take that one.
 
 Cheers

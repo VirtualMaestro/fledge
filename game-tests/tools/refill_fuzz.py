@@ -5,7 +5,7 @@ Usage: python3 refill_fuzz.py COMPILER FROM TO [run|release|asan]    (env: ROUND
 asan: C of a release build under AddressSanitizer, where freed memory is poisoned. Counts "active": tn_drop_rest is used."""
 import concurrent.futures as cf,os,random,resource,subprocess,sys,tempfile,time
 HEAD='''struct %(T)s { n: int, xs: [int], sub: Sub, name: str, mate: %(T)s? }
-struct Has%(T)s { all: [%(T)s], pool: [%(T)s], best: %(T)s?, sum: int }
+struct Has%(T)s { all: [%(T)s], pool: [%(T)s], best: %(T)s?, last: %(T)s, sum: int }
 fn new%(T)s(i: int) -> %(T)s = %(T)s { n: i, xs: [i, i+1], sub: Sub { ys: [i], tag: "t"+str(i) }, name: "n"+str(i), mate: none }
 fn see%(T)s(g: G, x: %(T)s) {
 	g.h = (g.h*7+x.n+x.xs[0]*3+len(x.xs)+x.sub.ys[0]*5+len(x.sub.tag)+len(x.name))%%1000003
@@ -15,7 +15,7 @@ fn see%(T)s(g: G, x: %(T)s) {
 class P:
     def __init__(s,seed):
         s.r=random.Random(seed); s.k=0; s.nf=s.r.randint(1,4); s.ts=['A','B'][:s.r.randint(1,2)]
-        s.alias=s.r.choice([0,0,0,.05,.15]); s.ret=[s.r.choice(['','',*s.ts]) for _ in range(s.nf)]; s.item=[s.r.choice(['',*s.ts]) for _ in range(s.nf)]
+        s.alias=s.r.choice([0,0,0,.05,.15]); s.links=s.r.choice([0,.3,.7]); s.linker=[s.r.random()<s.links for _ in range(s.nf)]; s.ret=[s.r.choice(['','',*s.ts]) for _ in range(s.nf)]; s.item=[s.r.choice(['',*s.ts]) for _ in range(s.nf)]
         s.w=[s.r.choice([0,1,1,2]) for _ in range(12)]; s.w[0]+=2; s.w[1]+=1
     def c(s,*a): return s.r.choice(a)
     def v(s,p='v'): s.k+=1; return f'{p}{s.k}'
@@ -29,7 +29,9 @@ class P:
             return s.call(c,s.r.choice(f)) if f and s.r.random()<.4 else f'new{t}(i)'
         a=s.arr(c,t); return f'{a}[i%len({a})]' if False else f'pick{t}({a}, i)' if s.r.random()<s.alias else f'new{t}(i+{s.r.randint(1,9)})'
     def call(s,c,k):
-        q=s.item[k]; return f'f{k}(g, i'+(f', {s.it(c,q)}' if q else '')+')'
+        q=s.item[k]
+        if q and s.linker[k] and s.r.random()<.85: return f'f{k}(g, i, {s.c("g.%s.last"%q.lower(),"g.hosts[0].%ss[0]"%q.lower())})'
+        return f'f{k}(g, i'+(f', {s.it(c,q)}' if q else '')+')'
     def refill(s,a):
         v=s.v('x')
         return s.c(f'{a} = filter({a}, {v} => ({v}.n+i)%{s.c(2,3,4)}!={s.c(0,1)})',f'{a} = filter({a}, {v} => {v}.n%3!=i%3)',f'{a} = filter({a}, {v} => len({v}.xs)<{s.c(3,4)})',f'if len({a})>2 {{ {a} = {a}[1..] }}',f'if len({a})>2 {{ {a} = {a}[..len({a})-1] }}',f'if len({a})>3 {{ {a} = {a}[1..3] }}')
@@ -54,6 +56,14 @@ class P:
             f=s.r.randrange(c['me']); x=s.call(c,f); q=s.ret[f]
             return (s.c(f'see{q}(g, {x})',f'let {v} = {x}\n{s.stmt({**c,"items":c["items"]+[(v,q)]},d+1)}\nsee{q}(g, {v})') if q else x)
         return s.refill(a)
+    def link(s,c):
+        # stores of what exists, and now and then of something new, in a function that does little else
+        t=s.r.choice(s.ts); v=s.v('t'); a=s.arr(c,t); old=[x for x,q in c['items'] if q==t]; e=s.r.choice(old) if old else None
+        last=s.r.random()<.5; to=f'g.{t.lower()}.last' if last else s.c(f'g.{t.lower()}.best',f'{e}.mate' if e else f'g.{t.lower()}.best')
+        val=s.r.choice([e]*4+[None]) if e else None
+        if val is None and last: return s.c(f'let {v} = new{t}(i)\n{to} = {v}',f'if len({a})>0 {{ {to} = {a}[0] }}',*[f'{to} = {to}']*3,f'var {v} = {to}\nif i%3==1 {{ {v} = new{t}(i) }}\n{to} = {v}')
+        if val is None: return s.c(f'let {v} = new{t}(i)\n{to} = {v}',f'{to} = none',f'{to} = g.{t.lower()}.best',f'if len({a})>0 {{ {to} = {a}[0] }}',f'var {v}: {t}? = g.{t.lower()}.best\nif i%3==1 {{ {v} = new{t}(i) }}\n{to} = {v}')
+        return s.c(f'{to} = {val}',f'if i%2==0 {{ {to} = {val} }} else {{\nlet {v} = new{t}(i)\n{to} = {v}\n}}',f'let {v} = {val}\n{to} = {v}')
     def block(s,c,d): return '\n'.join(s.stmt(c,d) for _ in range(s.r.randint(1,3 if d else 5)))
     def prog(s,n):
         L=''.join(f'{t.lower()}s: [{t}], ' for t in s.ts)
@@ -62,12 +72,13 @@ class P:
             if s.alias: o+=f'fn walk{t}(g: G, a: [{t}], i: int) {{\n{s.refill("g."+t.lower()+".all")}\nfor x in a {{ see{t}(g, x) }}\n}}\nfn pick{t}(a: [{t}], i: int) -> {t} = len(a)>0 ? a[i%len(a)] : new{t}(i)\n'
         for f in range(s.nf):
             q=s.item[f]; r=s.ret[f]; c={'me':f,'items':[('p',q)] if q else [],'hosts':[]}
-            o+=f'fn f{f}(g: G, i: int'+(f', p: {q}' if q else '')+')'+(f' -> {r}' if r else '')+f' {{\n{s.block(c,0)}\n'+(f'if i%5==0 {{ return new{r}(i+1) }}\n' if r and s.r.random()<.3 else '')+(f'return {s.it(c,r,.9)}\n' if r else '')+'}\n'
+            b='\n'.join(s.link(c) for _ in range(s.r.randint(1,3))) if s.linker[f] else s.block(c,0)
+            o+=f'fn f{f}(g: G, i: int'+(f', p: {q}' if q else '')+')'+(f' -> {r}' if r else '')+f' {{\n{b}\n'+(f'if i%5==0 {{ return new{r}(i+1) }}\n' if r and s.r.random()<.3 else '')+(f'return {s.it(c,r,.9)}\n' if r else '')+'}\n'
         ini='' if s.r.random()<.7 else ''.join(f'g.{t.lower()}.pool = map(range(0, 3), i => new{t}(i))\n' for t in s.ts)
         H=lambda e:', '.join(f'{t.lower()}s: {e%t}' for t in s.ts)
-        o+='fn main() {\nlet g = G { '+''.join(f'{t.lower()}: Has{t} {{ all: map(range(0, 4), i => new{t}(i)), pool: [], best: none, sum: 0 }}, old{t}: [], by{t}: {{}}, ' for t in s.ts)+f'hosts: map(range(0, 2), k => Host {{ {H("map(range(0, 3), i => new%s(i))")}, k: k }}), h: 1 }}\n{ini}'
-        o+=f'for i in 0..{n} {{\n{s.block({"me":s.nf,"items":[],"hosts":[]},0)}\n'+''.join(f'while len({a})>12 {{ pop({a}) }}\nfor x in {a} {{ see{t}(g, x) }}\n' for t in s.ts for a in (f'g.{t.lower()}.all',f'g.{t.lower()}.pool'))+'for h in g.hosts { '+'; '.join(f'for x in h.{t.lower()}s {{ see{t}(g, x) }}; while len(h.{t.lower()}s)>12 {{ pop(h.{t.lower()}s) }}' for t in s.ts).replace('; ','\n')+' }\n'
-        o+=''.join(f'if let b = g.{t.lower()}.best {{ see{t}(g, b) }}\n' for t in s.ts)+f'if i%{max(1,n//8)}==0 {{ print(g.h) }}\n}}\nprint(g.h)\n}}\n'
+        o+='fn main() {\nlet g = G { '+''.join(f'{t.lower()}: Has{t} {{ all: map(range(0, 4), i => new{t}(i)), pool: [], best: none, last: new{t}(0), sum: 0 }}, old{t}: [], by{t}: {{}}, ' for t in s.ts)+f'hosts: map(range(0, 2), k => Host {{ {H("map(range(0, 3), i => new%s(i))")}, k: k }}), h: 1 }}\n{ini}'
+        o+=f'for i in 0..{n} {{\nlet waste = map(range(0, 9+i%30), k => new{s.ts[0]}(5000+k))\ng.h += len(waste)\n{s.block({"me":s.nf,"items":[],"hosts":[]},0)}\n'+''.join(f'while len({a})>12 {{ pop({a}) }}\nfor x in {a} {{ see{t}(g, x) }}\n' for t in s.ts for a in (f'g.{t.lower()}.all',f'g.{t.lower()}.pool'))+'for h in g.hosts { '+'; '.join(f'if len(h.{t.lower()}s)==0 {{ push(h.{t.lower()}s, new{t}(i)) }}; for x in h.{t.lower()}s {{ see{t}(g, x) }}; while len(h.{t.lower()}s)>12 {{ pop(h.{t.lower()}s) }}' for t in s.ts).replace('; ','\n')+' }\n'
+        o+=''.join(f'if let b = g.{t.lower()}.best {{ see{t}(g, b) }}\nsee{t}(g, g.{t.lower()}.last)\n' for t in s.ts)+f'if i%{max(1,n//8)}==0 {{ print(g.h) }}\n}}\nprint(g.h)\n}}\n'
         return o
 C,A,B=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]); MODE=sys.argv[4] if len(sys.argv)>4 else 'run'; N=int(os.environ.get('ROUNDS','80'))
 if os.environ.get('SHOW'): print(P(A).prog(N)); sys.exit()
