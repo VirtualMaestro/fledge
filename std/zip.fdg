@@ -110,8 +110,8 @@ fn read_all_max(path: str, max: long) -> [File]! {
 }
 
 // Writes every file of the archive at path into the folder dir, making folders as needed. Returns how many
-// files there were. Names that would leave dir (absolute, `..`, through a link in dir) are an error before
-// anything is written.
+// files there were. Names that would leave dir (absolute, `..`, through a link in dir) or replace the archive
+// itself are an error before anything is written.
 fn extract(path: str, dir: str) -> int! {
 	return core.extract(path, dir, -1)?
 }

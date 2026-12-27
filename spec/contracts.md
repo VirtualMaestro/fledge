@@ -97,7 +97,9 @@ struct Range {
   `"line"` is the clause.
 - The message shows the names in the clause, the sides of its comparisons and, for `ensures`, the
   arguments: numbers, bool, str and enums without values as they are, arrays and maps by their length.
-- Clauses may not change anything; they may run twice when they fail. Not on shader functions.
+- Clauses may not change anything; they may run twice when they fail. `push`, `pop`, `insert`, `remove`, `sort`, `sort_by`
+  and `reverse` of a value that has a name are FDG0002 there; what a called function changes is not checked. Not on
+  shader functions.
 - Recursion checks every call. `fledge outline` shows the clauses as part of the header.
 
 ## Open visibility and invariants

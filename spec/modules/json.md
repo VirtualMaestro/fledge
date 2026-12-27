@@ -26,7 +26,8 @@ How types map:
 - A struct is an object with one key per field, in the order of the fields. Keys that the struct does not have are
   skipped; a missing field is an error.
 - `[T]` is an array; `{str: T}` an object; `{int: T}` and `{long: T}` an object with keys like `"12"`.
-- int, long, u64 and the small types must be whole numbers in their range; f64 takes any number.
+- int, long, u64 and the small types must be whole numbers in their range; f64 takes any number, f32 any that is
+  not too large for one.
 - An enum without values is its variant's name: `"Red"`; a variant with values is `{"Circle": [2.5]}` (EXPERIMENTAL). `T?` is `null` or the value.
 - Writing keeps the order of map keys and object keys. Whole floats are written without `.0`; NaN and infinity as `null`.
 

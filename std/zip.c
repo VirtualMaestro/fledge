@@ -31,6 +31,28 @@ _Bool fdg_zip_is_link(const char *path) {
     return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
 #endif
 }
+// whether both paths lead to one file that is there, also by another name of it
+_Bool fdg_zip_same(const char *a, const char *b) {
+#ifdef _WIN32
+    BY_HANDLE_FILE_INFORMATION st[2];
+    const char *path[2] = {a, b};
+    for (int i = 0; i < 2; i++) {
+        wchar_t *w = tn_wide(path[i]);
+        HANDLE h = w ? CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0) : INVALID_HANDLE_VALUE;
+        free(w);
+        if (h == INVALID_HANDLE_VALUE) return 0;
+        BOOL ok = GetFileInformationByHandle(h, &st[i]);
+        CloseHandle(h);
+        if (!ok) return 0;
+    }
+    // some network drives give 0 for every file
+    return (st[0].nFileIndexHigh || st[0].nFileIndexLow) && st[0].dwVolumeSerialNumber == st[1].dwVolumeSerialNumber
+        && st[0].nFileIndexHigh == st[1].nFileIndexHigh && st[0].nFileIndexLow == st[1].nFileIndexLow;
+#else
+    struct stat x, y;
+    return !stat(a, &x) && !stat(b, &y) && x.st_ino && x.st_ino == y.st_ino && x.st_dev == y.st_dev;
+#endif
+}
 // 0 if the folder was made
 int32_t fdg_zip_mkdir(const char *path) {
 #ifdef _WIN32

@@ -36,6 +36,7 @@ Names should be unique in a file.
 - It is missing: it is written, and `fledge test` reports `"snapshots":{"written":1,"updated":0}`. In CI mode
   (`fledge test --ci`, or the variable `CI` set to anything but empty, `0` or `false`) a missing one fails too.
 - `fledge test --update` writes every snapshot that differs or is missing, also in CI.
+- In a program with `allow` lines, writing a snapshot needs `write` (`fledge spec permissions`).
 - Programs take the mode from the variable `FLEDGE_SNAP`: `update` or `ci`; `fledge test` sets it for its flags.
 
 The file is plain text to commit: a line `--- name`, the text, an empty line; a line of the text that starts with
