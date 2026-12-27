@@ -1,0 +1,101 @@
+# fresh_growth.py COMPILER SEED [KEEP..]: a loop that stores only new values, each into one place, so nothing may grow.
+# Prints bytes a round and the statements. KEEP: numbers of the statements to keep, to reduce a find by hand.
+# SOLO=n runs statement n alone. Needs `peak` (peak.c) next to it or in $PEAK.
+import os, random, re, subprocess, sys, tempfile
+HEAD = '''struct Src { at: int, end: int }
+struct Leaf { n: int, xs: [int], t: str }
+struct Node { n: int, leaf: Leaf }
+enum Slot { Empty, One(Node), Many([Node]) }
+struct Box { item: Node, list: [Node], opt: Node?, slot: Slot, k: int }
+struct V2 { x: f64, y: f64 }
+struct W { cur: Node, box: Box, list: [Node], m: {int: Node}, ms: {str: [int]}, grid: [[int]], boxes: [Box], names: [str], t: str, pos: [V2], lists: [[Node]] }
+fn next(s: Src) -> int? {
+	if s.at>=s.end { return none }
+	s.at += 1
+	return s.at
+}
+fn src(n: int) -> Src = Src { at: 0, end: n }
+fn leaf(i: int) -> Leaf = Leaf { n: i, xs: [i, i+1, i+2], t: "leaf"+str(i) }
+fn node(i: int) -> Node = Node { n: i, leaf: leaf(i) }
+fn box(i: int) -> Box = Box { item: node(i), list: [node(i+1)], opt: node(i), slot: One(node(i)), k: i }
+fn nodes(n: int) -> [Node] {
+	let a: [Node] = []
+	for k in 0..n { push(a, node(k)) }
+	return a
+}
+fn total(a: [Node]) -> int {
+	var s = 0
+	for x in a { s += x.leaf.xs[1]%7 }
+	return s
+}
+fn setcur(w: W, x: Node) { w.cur = x }
+fn upd(w: W, i: int) {
+	w.cur = node(i)
+	w.list[0] = node(i+1)
+	w.t = "u"+str(i)
+}
+fn updbox(b: Box, i: int) {
+	b.item = node(i)
+	b.list = [node(i), node(i+1)]
+	b.k += 1
+}
+fn renew(w: W, i: int) -> int {
+	w.boxes[i%2] = box(i)
+	return i%3
+}
+fn grow(w: W, i: int) {
+	push(w.names, "n"+str(i))
+	if len(w.names)>8 { remove(w.names, 0) }
+}
+fn main() {
+	let w = W { cur: node(1), box: box(2), list: nodes(3), m: {1: node(4)}, ms: {}, grid: [[1], [2]], boxes: [box(1), box(2)], names: ["a"], t: "", pos: [], lists: [nodes(1), nodes(2)] }
+	var s = 0
+	for i in 0..ROUNDS {
+'''
+TAIL = '''	}
+	print(w.cur.n%2+len(w.list)+s%2+total(w.list)+total(w.box.list)+len(w.names)+len(w.pos))
+}
+'''
+ST = [
+ 'w.cur = node(i)', 'w.cur = Node { n: i, leaf: leaf(i) }', 'w.cur.leaf = leaf(i)', 'w.cur.leaf.xs = range(0, i%9)', 'w.cur.leaf.xs = [i, i]; push(w.cur.leaf.xs, 3)',
+ 'w.cur.leaf.t = "t"+str(i)', 'w.t = "x"; w.t += str(i)', 'w.t = upper(str(i)+"abc")', 'w.t = join(["a", str(i)], "-")', 'w.names = split("a,b,"+str(i), ",")',
+ 'w.names[0] = "n"+str(i)', 'w.box = box(i)', 'w.box.opt = node(i)', 'w.box.opt = none', 'w.box.slot = One(node(i))', 'w.box.slot = Many([node(i), node(i+1)])',
+ 'w.box.list = [node(i), node(i+1)]', 'w.box.list = nodes(i%4)', 'w.box.list = map([i, 2], q => node(q))', 'w.box.list = map(src(3), q => node(q))', 'w.boxes[i%2] = box(i)',
+ 'w.boxes[i%2].item = node(i)', 'w.boxes = [box(i), box(i+1)]', 'w.list[i%len(w.list)] = node(i)', 'push(w.list, node(i)); if len(w.list)>7 { remove(w.list, 0) }',
+ 'push(w.list, node(i)); if len(w.list)>5 { pop(w.list) }', 'insert(w.list, 0, node(i)); if len(w.list)>5 { pop(w.list) }', 'w.m[i%5] = node(i)', 'w.m[i%5] = node(i); remove(w.m, i%3)',
+ 'w.ms["k"+str(i%5)] = [i, 1]', 'w.ms = {"a": [i], "b": [1, 2]}', 'w.grid[i%2] = array(i%6, i)', 'w.grid = [[i], [1, 2], range(0, 3)]', 'w.grid[0] = copy(w.grid[1])',
+ 'w.pos = [V2 { x: 1.0, y: f64(i) }]; push(w.pos, V2 { x: 2.0, y: 3.0 })', 'w.lists[i%2] = nodes(3)', 'w.lists[i%2] = []; push(w.lists[i%2], node(i))', 'setcur(w, node(i))', 'upd(w, i)',
+ 'updbox(w.box, i)', 'updbox(w.boxes[i%2], i)', 's += renew(w, i)', 'grow(w, i)', 'let A = nodes(3); s += total(A)', 'let A = node(i); A.leaf = leaf(i+1); s += A.leaf.n%2',
+ 'let A = box(i); updbox(A, i); s += A.k%2', 'let A = "q"+str(i); s += len(A)', 'let A = map(src(3), q => q*i%5); s += A[1]', 'let A = [i, 4]; push(A, i); w.grid[1] = A',
+ 'let A: [Node] = []; push(A, node(i)); w.lists[0] = A', 'let A = nodes(2); w.lists[1] = A', 'var A = w.cur; A = w.list[0]; s += A.n%2', 'if let q = w.box.opt { s += q.n%2 }',
+ 'match w.box.slot { One(q) => { s += q.n%2 } _ => { s += 1 } }', 'for q in w.list { s += q.leaf.n%2 }', 'for q in w.list { q.leaf = leaf(i) }', 'for q in w.boxes { q.item = node(i) }',
+ 'w.m = {}; for q in 0..4 { w.m[q] = node(i) }', 'w.ms["a"] = range(0, 4); sort(w.ms["a"])', 'let A = keys(w.m); s += len(A)', 'w.t = "k"+w.t[0..1]+str(i)', 'w.t = $"v {i} {s}"', 's += len(str(i%9))',
+]
+def body(ids, r):
+    out, pad, n = [], '\t\t', 0
+    for j in ids:
+        n += 1; t = re.sub(r'\bA\b', f'v{n}', ST[j]); pre = post = ''
+        k = r.random()
+        if k < .12: pre, post = f'if i%{r.randint(2,4)}==0 {{', '}'
+        elif k < .22: pre, post = f'for z{n} in 0..{r.randint(1,3)} {{', '}'
+        p = pad+('\t' if pre else '')
+        out += ([pad+pre] if pre else [])+[p+x for x in t.split('; ')]+([pad+post] if post else [])
+    return '\n'.join(out)+'\n'
+C, seed = sys.argv[1], int(sys.argv[2]); r = random.Random(seed)
+if 'SOLO' in os.environ: ids = [int(os.environ['SOLO'])]; seed = 'solo'; b = '\t\t'+'\n\t\t'.join(re.sub(r'\bA\b', 'v', ST[ids[0]]).split('; '))+'\n'
+else:
+    # known limits (spec/memory.md): a value that a function put together with pushes, and a function that stores next to
+    # a store in the loop
+    known = () if 'ALL' in os.environ else [i for i, t in enumerate(ST) if re.search(r'= nodes\((i|3|2)|^(upd|updbox|grow|setcur)\(|renew|updbox', t)]
+    ids = [r.choice([i for i in range(len(ST)) if i not in known]) for _ in range(r.randint(2, 7))]; b = body(ids, r)
+    if len(sys.argv) > 3: b = body([ids[int(x)] for x in sys.argv[3:]], random.Random(0))
+if os.environ.get('SHOW'): print((HEAD+b+TAIL).replace('ROUNDS', os.environ['SHOW'])); sys.exit()
+d = tempfile.mkdtemp(); peak = os.environ.get('PEAK', os.path.dirname(os.path.abspath(__file__))+'/peak'); m = []
+for n in (30000, 150000):
+    open(d+'/a.fdg', 'w').write((HEAD+b+TAIL).replace('ROUNDS', str(n)))
+    x = subprocess.run([C, 'build', '--release', d+'/a.fdg', '-o', d+'/a'], capture_output=True, text=True)
+    if x.returncode: print(seed, ids, 'BUILD', x.stdout[:260]); sys.exit()
+    m.append(subprocess.run([peak, d+'/a'], capture_output=True, text=True).stdout.split()[0])
+    if not m[-1].isdigit(): print(seed, ids, 'RUN', m); sys.exit()
+subprocess.run(['rm', '-rf', d])
+print(seed, (int(m[1])-int(m[0]))*1024//120000, ids, '; '.join(ST[i] for i in ids) if len(ids) < 2 else '')
