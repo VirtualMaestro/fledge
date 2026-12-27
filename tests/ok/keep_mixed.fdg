@@ -279,3 +279,5 @@ test "the item in a state of the round, or an older one" {
 		assert sound(w.all[i+3])&&w.all[i+3].id==(i%2==0 ? i : w.two.id)
 	}
 }
+
+fn main() {}

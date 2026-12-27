@@ -84,3 +84,5 @@ test "large arrays between small ones" {
 		assert w.big[0]==f64(i)
 	}
 }
+
+fn main() {}

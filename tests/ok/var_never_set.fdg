@@ -71,3 +71,5 @@ test "two names for the older value" {
 		assert t==u&&u=="x"+str(i)
 	}
 }
+
+fn main() {}

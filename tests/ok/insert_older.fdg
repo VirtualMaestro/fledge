@@ -94,3 +94,5 @@ test "a position outside of the array is an error" {
 	}
 	assert w.log[3]=="x16"
 }
+
+fn main() {}
