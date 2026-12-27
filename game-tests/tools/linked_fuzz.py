@@ -3,7 +3,7 @@
 # frees what is replaced (FLEDGE_LINEAR=2 tells). The proof is one for the whole program, so programs are small.
 import random,sys
 r=random.Random(int(sys.argv[1])); c=r.choice
-bad=c([0,.05,.15,.3])
+bad=c([0,0,0,.1])
 F=[]
 class G:
     def __init__(g,par): g.o=[]; g.i=1; g.n=0; g.t=[x for x,t in par if t=='T']; g.free=[]; g.deep=0; g.loop=False
@@ -19,9 +19,10 @@ class G:
         return f'{f[0]}(w, i'+''.join(', '+(g.read() if t=='T' else g.give(d+1)) for t in f[2])+')'
     def read(g): return c(['w.tree','w.two','w.all[0]','w.all[w.sel]','w.slot.tree','w.m[1]']+g.t*3)
     def give(g,d=0):
+        if r.random()<bad: return 'get(w.m, 1, tree(i))'
         if r.random()<bad: return g.read()
         o=['tree(i)','pair(i)','pair(i+3)']*2
-        if d<2: o+=[f'Tree {{ k: {g.num(d+1)}, name: "x"+str(i), next: {c(["none",g.give(d+1)])} }}',f'Tree {{ next: {g.give(d+1)}, name: "y", k: {g.num(d+1)} }}',f'cons({g.num(d+1)}, {g.give(d+1)})',f'(i%2==0 ? {g.give(d+1)} : {g.give(d+1)})']
+        if d<2: o+=[f'Tree {{ k: {g.num(d+1)}, name: "x"+str(i), next: {c(["none",g.give(d+1)])}, kids: [{c(["",g.give(d+1)])}] }}',f'Tree {{ next: {g.give(d+1)}, name: "y", k: {g.num(d+1)}, kids: [] }}',f'cons({g.num(d+1)}, {g.give(d+1)})',f'(i%2==0 ? {g.give(d+1)} : {g.give(d+1)})']
         fs=[f for f in F if f[1]=='Tree']
         if fs and d<2: o+=[g.call(c(fs),d+1)]*4
         return c(o)
@@ -32,6 +33,25 @@ class G:
         if len(g.o)==n: g.p('s += 1')
         g.t=t; g.i-=1; g.deep-=1
     def stmt(g):
+        if r.random()<.3 and g.deep<2:
+            j=c([0,1,2,3,3,4,4,5,5,6,6,7,7,8,8,9,10,10,11]); x=g.new(); y=g.new(); t=list(g.t)
+            if j==0: g.p(f'w.cell = {c(["One("+g.give()+")","Two("+g.give()+", "+g.num()+")","Empty"])}')
+            elif j==1:
+                g.p('match w.cell {'); g.i+=1; g.p('Empty => { s += 1 }')
+                for h in (f'One({x})',f'Two({x}, {y})'):
+                    g.p(h+' => {'); g.t=t+[x]; g.p(f'\ts += {x}.k'); g.block(1); g.p('}')
+                g.i-=1; g.p('}')
+            elif j==2: g.p(f'w.opt = {c(["none",g.give(),"w.tree.next"])}')
+            elif j==3: g.p(f'if let {x} = w.opt {{'); g.t=t+[x]; g.block(c([1,2])); g.p(c(['\tw.opt = none','\ts += 1',f'\tw.tree = {x}\n'+'\t'*g.i+'\tw.opt = none'])); g.p('}')
+            elif j==4: g.p(f'push({g.read()}.kids, {g.give()})')
+            elif j==5: q=g.read(); g.p(f'if len({q}.kids)>0 {{ {g.place()} = pop({q}.kids) }}')
+            elif j==6: g.p(f'for {x} in {g.read()}.kids {{'); g.t=t+[x]; g.p(f'\ts += {x}.k'); g.block(1); g.p('\tif s>900 { break }'); g.p('}')
+            elif j==7: g.p(f'if let {x} = risky(w, {g.num()}) {{'); g.t=t+[x]; g.p(c([f'\t{g.place()} = {x}',f'\ts += {x}.k'])); g.p('}')
+            elif j==8: g.p(f'var {x} = 0'); g.p(f'while {x}<3 {{'); g.p(f'\t{x} += 1'); g.block(c([1,2])); g.p('}')
+            elif j==9: g.p(f'w.all = filter(w.all, t => t.k%{c([2,3])}!=1)'); g.p(f'push(w.all, {g.give()})'); g.p(f'push(w.all, {g.give()})')
+            elif j==10: g.p(f'let {x} = {g.read()}.next'); g.p(f'{g.place()} = {g.give()}'); g.p(f's += last({x}, i)')
+            else: g.p('sort_by(w.all, t => t.k)'); g.p(f'insert(w.all, 0, {g.give()})'); g.p('if len(w.all)>6 { remove(w.all, 6) }')
+            g.t=t; return
         k=r.random()
         if k<.3: g.p(f'{g.place()} = {g.give()}')
         elif k<.45: g.p(f'{g.read()}.k {c(["=","=","+="])} {g.num()}')
@@ -58,6 +78,13 @@ print('''struct Tree {
 	k: int
 	name: str
 	next: Tree?
+	kids: [Tree]
+}
+
+enum Cell {
+	Empty
+	One(Tree)
+	Two(Tree, int)
 }
 
 struct Slot {
@@ -72,14 +99,16 @@ struct World {
 	rows: [[Tree]]
 	slot: Slot
 	m: {int: Tree}
+	cell: Cell
+	opt: Tree?
 	sel: int
 }
 
-fn tree(i: int) -> Tree = Tree { k: i, name: "t"+str(i), next: none }
+fn tree(i: int) -> Tree = Tree { k: i, name: "t"+str(i), next: none, kids: [] }
 
-fn pair(i: int) -> Tree = Tree { k: i, name: "p"+str(i), next: tree(i+1) }
+fn pair(i: int) -> Tree = Tree { k: i, name: "p"+str(i), next: tree(i+1), kids: [tree(i+2)] }
 
-fn cons(i: int, t: Tree) -> Tree = Tree { k: i, name: "c", next: t }
+fn cons(i: int, t: Tree) -> Tree = Tree { k: i, name: "c", next: t, kids: [] }
 
 fn add(t: Tree, i: int) -> int = (t.k+i+len(t.name))%1000003
 
@@ -95,6 +124,8 @@ fn sum(t: Tree) -> int {
 	var at = t
 	for i in 0..9 {
 		s = (s*3+at.k%1000+len(at.name))%1000003
+		s += len(at.kids)
+		if len(at.kids)>0 { s = (s*5+at.kids[len(at.kids)-1].k)%1000003 }
 		if let x = at.next { at = x } else { break }
 	}
 	return s
@@ -105,10 +136,22 @@ fn total(w: World) -> int {
 	for x in w.all { s = (s*3+sum(x))%1000003 }
 	for x in w.rows { s = (s*3+sum(x[0]))%1000003 }
 	for k in keys(w.m) { s = (s*3+sum(w.m[k])+k)%1000003 }
+	match w.cell {
+		Empty => { s += 1 }
+		One(x) => { s = (s*3+sum(x))%1000003 }
+		Two(x, n) => { s = (s*3+sum(x)+n)%1000003 }
+	}
+	if let x = w.opt { s = (s*3+sum(x))%1000003 }
 	return s
 }
+
+fn risky(w: World, i: int) -> Tree! {
+	if i%5==4 { fail("five") }
+	w.two = tree(i)
+	return pair(i)
+}
 ''')
-W='World { tree: pair(1), two: pair(3), all: [pair(5), pair(7), tree(9)], rows: [[tree(1)], [pair(2)]], slot: Slot { tree: pair(4), k: 0 }, m: {1: pair(6)}, sel: 0 }'
+W='World { tree: pair(1), two: pair(3), all: [pair(5), pair(7), tree(9)], rows: [[tree(1)], [pair(2)]], slot: Slot { tree: pair(4), k: 0 }, m: {1: pair(6)}, cell: One(tree(8)), opt: none, sel: 0 }'
 for k in range(c([1,2,2,3])):
     par=[('x','T') for _ in range(c([0,0,1]))]; owns=[]; ret=c(['int','int','Tree','Tree',None]); g=G(par); g.p('var s = 0')
     for _ in range(c([1,1,2,3])): g.stmt()
