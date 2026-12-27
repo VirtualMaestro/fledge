@@ -243,3 +243,5 @@ test "what remove takes out goes into a struct of the round, and that into older
 	}
 	for i in 0..2000 { assert fits(w.boxes[i].item, i)&&w.boxes[i].k==i }
 }
+
+fn main() {}
