@@ -299,7 +299,11 @@ A node that is in an array or map when the whole array or map is replaced stays 
 - These loops still free nothing per round: one that calls an unknown function value (one that C gives, or of a type
   that one function gives back data it got); one that calls a function which stores a struct or array from a variable
   that it declares inside an `if` or a loop, or stores more than once, into data older than the loop, or a value made by
-  a call inside a loop of that function. A function with keep loops of its own frees nothing that it replaces outside of them.
+  a call inside a loop of that function; one that calls a function which stores a value that already exists (a
+  parameter, `w.a[i]`, what `remove` gives) into data older than the loop. A function with keep loops of its own frees nothing that it replaces outside of them.
+- A `T` stored into a place of type `T?` gets a small box of 16 bytes, which stays until the program ends or its arena
+  goes: `u.target = t` in a function, or nodes that move between `p.free` and `p.used`. A value that is a `T?` already
+  needs none: after `let top = p.free`, store `top` and not the `n` of `if let n = top`.
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
