@@ -6,6 +6,10 @@ Client: HTTP/1.1, https (OpenSSL 3), redirects, gzip, kept connections; proxies 
 `all_proxy`), other schemes, https on Windows and `FLEDGE_HTTP_LIBCURL=1` go through libcurl. Server: HTTP/1.1 on
 one thread per core, calling a plain function of yours for each request (spec/concurrency.md).
 
+A request through libcurl holds its thread: a handler that makes one keeps the other connections of that thread
+waiting. One proxy variable is enough for that, also for hosts in `no_proxy`. Raise `FLEDGE_HTTP_THREADS` for such
+servers, or start them without these variables.
+
 ```
 struct Request { method: str, url: str, path: str, headers: {str: str}, body: str, timeout: f64 }
 struct Response { status: int, headers: {str: str}, body: str }

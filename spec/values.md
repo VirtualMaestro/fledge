@@ -69,6 +69,9 @@ Two names for the same data see each other's changes; nothing else is promised. 
 ## Loops over data that changes
 
 - `for x in xs` looks at the length before each round: items that the body pushes are visited too, items it pops are not.
+  `remove` of an item before the current one moves the rest down, so the next item is skipped.
+- `range(5, 1)` is an empty array. Of an empty array `any` is false, `all` is true, `sum` and `count` are 0.
+- `unique` keeps the first of equal items, in their order.
   A new array for the variable (`xs = [...]`) changes nothing for the loop that runs.
 - `for i in a..b` computes `a` and `b` once. It does nothing when `b` is not greater than `a`.
 - `keys(m)` is an array of its own: the body may add and remove keys.

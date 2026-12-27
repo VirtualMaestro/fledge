@@ -42,7 +42,9 @@ fn main() {
 - Type arguments come from the arguments of a call, then from the type the result should have. Inline
   functions are checked last, so `apply(items, x => x * 2)` knows x. Write them when nothing tells:
   `first[int]([])`, `Pair[int, str] { a: 1, b: "" }`, or `let p: Pair[int, str] = ...`.
-- Type parameters work everywhere a type does: `[T]`, `{K: V}`, `T?`, `T!E`, `fn(T) -> U`, `Pair[T, int]`.
+- Type parameters work everywhere a type does: `[T]`, `{K: V}`, `T?`, `T!PE` with an enum `PE`, `fn(T) -> U`,
+  `Pair[T, int]`. The error after `!` may not be a type parameter itself.
+- `[]`, `{}` and `none` as an argument do not wait for the other arguments or the result: write `first[int]([])`.
 - An int argument beside a long makes T a long. An array of `u8` gives T = u8; a variable of type T is then an int.
 - A generic function is no value by itself. Where a fn type is expected it becomes the instance for that type:
   `let f: fn(int) -> int = same`, `map(items, same)`. Otherwise wrap it: `x => same(x)`.
@@ -57,7 +59,7 @@ Operators and some built-ins need one of these; join several with `+`: `[K: key 
 |---|---|---|
 | `eq` | `==`, `!=`, `contains`, `find`, `print`, `str`, `"{x}"` | numbers, bool, str, enums without values |
 | `ord` | also `< <= > >=`, `sort`; `min`, `max` of numbers | numbers, str |
-| `num` | also `+ - * /`, unary `-`, `abs`, `int(x)`, `f64(x)` | int, long, u64, i128, u128, f32, f64 |
+| `num` | also `+ - * /`, unary `-`, `abs` (not u64, u128), `int(x)`, `f64(x)` | int, long, u64, i128, u128, f32, f64 |
 | `key` | map key `{K: V}`, `unique`, `hash`, and `eq` | int, long, u64, str, enums without values |
 
 A literal is not a T: `x + 1` needs x to be an int. Take start values as parameters: `total(items, 0)`.

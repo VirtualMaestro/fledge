@@ -38,6 +38,14 @@ let page = $@"<h1>{title}</h1>
   the fix `$"...{name}..."`. Other braces, such as templates `"{{title}}"`, regexes `"x{2,3}"` and replacements
   `"${1}"`, stay without a warning.
 
+## Edge cases
+
+- `trim`, `int`, `long` and `f64` take tab, line feed, carriage return and space as whitespace, no other byte.
+- An empty text is found in every text: `find(s, "")` is 0, `contains(s, "")` and `starts_with(s, "")` are true.
+  `split` and `replace` refuse an empty separator (FDG1012).
+- `replace` goes from left to right once and does not look again at what it wrote: `replace("aaaaa", "aa", "ba")` is
+  `babaa`.
+
 ## Habits from other languages
 
 `fledge fix` rewrites these (FDG0003; an unknown escape is FDG0001):
