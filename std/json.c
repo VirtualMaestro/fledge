@@ -241,27 +241,70 @@ static uint64_t js_escaped(js_out *o, const char *s, size_t n) {
     memcpy(half, &all, 16);
     return seen | half[0] | half[1];
 }
-// s in quotes, with escapes. JSON has to be valid UTF-8: each byte that is not becomes U+FFFD, as in the runtime's errors.
-static void js_quoted(js_out *o, const char *s, size_t n) {
-    js_room(o, 1);
-    *o->p++ = '"';
+// Writes s, 1 to 32 bytes without a byte to escape, at p, where 32 bytes are free: 0 when there is one, else 1, or 2 when
+// not all of s is ASCII. Two loads, which overlap, take the place of a loop.
+static inline int js_short(char *p, const char *s, size_t n) {
+    const uint64_t high = 0x8080808080808080u;
+    if (n > 16) {
+        js_v v = js_vload(s), w = js_vload(s + n - 16);
+        if (js_any(js_escapes(v) | js_escapes(w))) return 0;
+        memcpy(p, &v, 16);
+        memcpy(p + n - 16, &w, 16);
+        return 1 + js_any(JS_IS((v | w) >= js_all(128)));
+    }
+    if (n >= 8) {
+        uint64_t v = js_load(s), w = js_load(s + n - 8);
+        if (js_special(v) | js_special(w)) return 0;
+        memcpy(p, &v, 8);
+        memcpy(p + n - 8, &w, 8);
+        return 1 + (((v | w) & high) != 0);
+    }
+    uint64_t w;
+    if (n >= 4) {
+        uint32_t a, b;
+        memcpy(&a, s, 4);
+        memcpy(&b, s + n - 4, 4);
+        w = a | (uint64_t)b << (n - 4) * 8;
+    } else w = (uint64_t)(unsigned char)s[0] | (uint64_t)(unsigned char)s[n / 2] << n / 2 * 8 | (uint64_t)(unsigned char)s[n - 1] << (n - 1) * 8;
+    w |= 0x2020202020202020u << n * 8; // spaces after it
+    if (js_special(w)) return 0;
+    memcpy(p, &w, 8);
+    return 1 + ((w & high) != 0);
+}
+// The text of any length between the quotes. JSON has to be valid UTF-8: each byte that is not becomes U+FFFD, as in
+// the runtime's errors.
+__attribute__((noinline)) static void js_text(js_out *o, const char *s, size_t n) {
     if (n <= JS_PIECE) { // written first and looked at after, as most texts are ASCII
         js_room(o, n * 6 + JS_AFTER);
         char *from = o->p;
-        if (!(js_escaped(o, s, n) & 0x8080808080808080u) || js_written_valid(from, o->p)) n = 0;
-        else o->p = from;
+        if (!(js_escaped(o, s, n) & 0x8080808080808080u) || js_written_valid(from, o->p)) return;
+        o->p = from;
     } else if (js_valid(s, n)) {
         js_escaped(o, s, n);
-        n = 0;
+        return;
     }
-    while (n) {
+    for (;;) {
         size_t k = js_utf8(s, n);
         js_escaped(o, s, k);
-        if (k == n) break;
+        if (k == n) return;
         js_raw(o, "\xEF\xBF\xBD", 3);
         s += k + 1;
         n -= k + 1;
     }
+}
+// s in quotes, with escapes.
+static void js_quoted(js_out *o, const char *s, size_t n) {
+    js_room(o, 2 + 32 + JS_AFTER);
+    char *p = o->p;
+    *p++ = '"';
+    int is = n - 1 < 32 ? js_short(p, s, n) : 0;
+    if (is == 1 || (is == 2 && js_written_valid(p, p + n))) {
+        p[n] = '"';
+        o->p = p + n + 1;
+        return;
+    }
+    o->p = p;
+    js_text(o, s, n);
     js_room(o, 1);
     *o->p++ = '"';
 }
