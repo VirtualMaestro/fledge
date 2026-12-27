@@ -149,14 +149,16 @@ static size_t js_utf8(const char *text, size_t n) {
         i += (size_t)k;
     }
 }
-// s, which is valid UTF-8, with escapes.
-static void js_escaped(js_out *o, const char *s, size_t n) {
+// s with escapes, as it stands. The result has a high bit in it when s has a byte that is not ASCII.
+static uint64_t js_escaped(js_out *o, const char *s, size_t n) {
+    uint64_t seen = 0;
     while (n) { // pieces, so that there is room for escapes all through a piece
         size_t k = n < JS_PIECE ? n : JS_PIECE, i = 0;
         js_room(o, k * 6);
         char *p = o->p;
         while (i + 8 <= k) {
             uint64_t w = js_load(s + i);
+            seen |= w;
             if (js_special(w)) {
                 for (size_t e = i + 8; i < e; i++) {
                     unsigned char c = (unsigned char)s[i];
@@ -171,6 +173,7 @@ static void js_escaped(js_out *o, const char *s, size_t n) {
         }
         for (; i < k; i++) {
             unsigned char c = (unsigned char)s[i];
+            seen |= c;
             if (c < 32 || c == '"' || c == '\\') p = js_escape(p, c);
             else *p++ = (char)c;
         }
@@ -178,12 +181,19 @@ static void js_escaped(js_out *o, const char *s, size_t n) {
         s += k;
         n -= k;
     }
+    return seen;
 }
 // s in quotes, with escapes. JSON has to be valid UTF-8: each byte that is not becomes U+FFFD, as in the runtime's errors.
 static void js_quoted(js_out *o, const char *s, size_t n) {
     js_room(o, 1);
     *o->p++ = '"';
-    for (;;) {
+    if (n <= JS_PIECE) { // written first and looked at after, as most texts are ASCII
+        js_room(o, n * 6);
+        char *from = o->p;
+        if (!(js_escaped(o, s, n) & 0x8080808080808080u) || js_utf8(s, n) == n) n = 0;
+        else o->p = from;
+    }
+    while (n) {
         size_t k = js_utf8(s, n);
         js_escaped(o, s, k);
         if (k == n) break;
