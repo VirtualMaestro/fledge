@@ -40,7 +40,7 @@ The fix makes `direct_setters` general:
 - An index out of range, or a deleted struct, is still reported at the line of the function, in its file.
 - With contracts, `--hot`, trace, profile and coverage the call stays, as before.
 
-Please take #36 first. This branch stands on it, so its two commits are in the list here until then. The last commit is the new one. Without #36 a loop with `s += len(map(src(2), z => w.a[0]))` and `set_list(w, [node(i)])` would run into the panic that #36 fixes, because of the new `let`. The same store written with a `let` by hand panics on main.
+Please take #36 first. This branch stands on it, so its two commits are in the list here until then. The last commit is the new one. Without #36 a loop with `s += len(map(src(2), z => w.a[0]))` and `set_list(w, [node(i)])` would run into the panic that #36 fixes, because of the new `let`. The same store written with a `let` by hand panics on main. #39 is better in before it as well: until then such a call in a loop on a deleted struct misses FDG1035 in a release build, as the store written by hand does.
 
 Still open:
 - `--interpret` doesn't use `direct_setters`.
