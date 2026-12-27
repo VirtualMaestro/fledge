@@ -115,10 +115,42 @@ static char *js_escape(char *p, unsigned char c) {
     }
     return p;
 }
-// s in quotes, with escapes.
-static void js_quoted(js_out *o, const char *s, size_t n) {
-    js_room(o, 1);
-    *o->p++ = '"';
+// Whether each of the 64 bytes at s can stand after the 3 before it in valid UTF-8: shortest forms, no surrogates,
+// nothing above U+10FFFF. Without branches, so that compilers make vector instructions of it. A character may go on after it.
+static int js_utf8_block(const unsigned char *s) {
+    unsigned char bad = 0;
+    for (int i = 0; i < 64; i++) {
+        unsigned char c = s[i], a = s[i - 1], b = s[i - 2], d = s[i - 3];
+        bad |= ((c & 0xc0) == 0x80) ^ ((a >= 0xc0) | (b >= 0xe0) | (d >= 0xf0)); // follows, and has to
+        bad |= ((c & 0xfe) == 0xc0) | (c >= 0xf5);
+        bad |= ((a == 0xe0) & (c < 0xa0)) | ((a == 0xed) & (c > 0x9f)) | ((a == 0xf0) & (c < 0x90)) | ((a == 0xf4) & (c > 0x8f));
+    }
+    return !bad;
+}
+// How many bytes from s on are valid UTF-8, by the rules of tn_utf8 in the runtime.
+static size_t js_utf8(const char *text, size_t n) {
+    const unsigned char *s = (const unsigned char *)text;
+    const uint64_t high = 0x8080808080808080u;
+    size_t i = 0;
+    for (;;) { // a character starts at i
+        while (i + 32 <= n && !((js_load(text + i) | js_load(text + i + 8) | js_load(text + i + 16) | js_load(text + i + 24)) & high)) i += 32;
+        while (i + 8 <= n && !(js_load(text + i) & high)) i += 8;
+        while (i < n && s[i] < 128) i++;
+        if (i == n) return n;
+        if (i >= 3 && n - i >= 64 && js_utf8_block(s + i)) {
+            do i += 64; while (n - i >= 64 && js_utf8_block(s + i));
+            for (size_t k = 1; k < 4; k++) if (s[i - k] >= 0xc0) { i -= k; break; } // back to one that may go on
+        }
+        if (i == n || s[i] < 128) continue;
+        int k = s[i] >= 0xc2 && s[i] <= 0xdf ? 2 : (s[i] & 0xf0) == 0xe0 ? 3 : s[i] >= 0xf0 && s[i] <= 0xf4 ? 4 : 0;
+        if (!k || (size_t)k > n - i || (s[i + 1] & 0xc0) != 0x80) return i;
+        if (k > 2 && ((s[i + 2] & 0xc0) != 0x80 || (k == 4 && (s[i + 3] & 0xc0) != 0x80))) return i;
+        if ((s[i] == 0xe0 && s[i + 1] < 0xa0) || (s[i] == 0xed && s[i + 1] > 0x9f) || (s[i] == 0xf0 && s[i + 1] < 0x90) || (s[i] == 0xf4 && s[i + 1] > 0x8f)) return i;
+        i += (size_t)k;
+    }
+}
+// s, which is valid UTF-8, with escapes.
+static void js_escaped(js_out *o, const char *s, size_t n) {
     while (n) { // pieces, so that there is room for escapes all through a piece
         size_t k = n < JS_PIECE ? n : JS_PIECE, i = 0;
         js_room(o, k * 6);
@@ -145,6 +177,19 @@ static void js_quoted(js_out *o, const char *s, size_t n) {
         o->p = p;
         s += k;
         n -= k;
+    }
+}
+// s in quotes, with escapes. JSON has to be valid UTF-8: each byte that is not becomes U+FFFD, as in the runtime's errors.
+static void js_quoted(js_out *o, const char *s, size_t n) {
+    js_room(o, 1);
+    *o->p++ = '"';
+    for (;;) {
+        size_t k = js_utf8(s, n);
+        js_escaped(o, s, k);
+        if (k == n) break;
+        js_raw(o, "\xEF\xBF\xBD", 3);
+        s += k + 1;
+        n -= k + 1;
     }
     js_room(o, 1);
     *o->p++ = '"';

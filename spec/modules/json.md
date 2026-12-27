@@ -29,6 +29,7 @@ How types map:
 - int, long, u64 and the small types must be whole numbers in their range; f64 takes any number.
 - An enum without values is its variant's name: `"Red"`; a variant with values is `{"Circle": [2.5]}` (EXPERIMENTAL). `T?` is `null` or the value.
 - Writing keeps the order of map keys and object keys. Whole floats are written without `.0`; NaN and infinity as `null`.
+- JSON is UTF-8, so in a text each byte that is not part of a UTF-8 character is written as `U+FFFD`. For any bytes use `encoding.base64`.
 
 The error of `read` and `parse` names line and column: `json: missing field `age` of User at line 3, column 1`.
 Nesting deeper than 500 is an error.
