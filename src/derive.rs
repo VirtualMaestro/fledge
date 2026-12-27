@@ -862,9 +862,38 @@ impl<'a> Gen<'a> {
             }
         }
     }
+    /// Whether a value of the struct or enum `t` can hold another one of `t`.
+    fn recursive(&self, t: &Ty) -> bool {
+        let inner = |t: &Ty| -> Vec<Ty> {
+            match t {
+                Ty::Arr(x) => vec![(**x).clone()],
+                Ty::Map(k, v) => vec![(**k).clone(), (**v).clone()],
+                Ty::Struct(i) => self.p.structs[*i].tys.iter().map(|t| t.val()).collect(),
+                Ty::Enum(i, _) => self.p.enums[*i].variants.iter().flat_map(|v| v.tys.iter().map(|t| t.val())).collect(),
+                _ => vec![],
+            }
+        };
+        let (mut seen, mut todo) = (HashSet::new(), inner(t));
+        while let Some(x) = todo.pop() {
+            if x == *t {
+                return true;
+            }
+            if seen.insert(mangle(&x)) {
+                todo.extend(inner(&x));
+            }
+        }
+        false
+    }
     fn decoder(&mut self, f: &str, t: &Ty) {
         let tn = self.tname(t);
         let mut b = String::new();
+        // values that hold more of their type count how deep they are: every such ring has a struct or enum, which is no `T?`
+        let mut leave = "";
+        if matches!(t, Ty::Struct(_) | Ty::Enum(..)) && self.opt(t).is_none() && self.recursive(t) {
+            let d = self.default(t);
+            let _ = write!(b, "    if !reflect.deeper(r) {{\n        return {d}\n    }}\n");
+            leave = "r.depth -= 1; ";
+        }
         match t {
             Ty::Arr(x) => {
                 let d = self.dec(x);
@@ -883,7 +912,7 @@ impl<'a> Gen<'a> {
                     let _ = writeln!(b, "    let f{k} = {d}");
                     inits.push(format!("{n}: f{k}"));
                 }
-                let _ = writeln!(b, "    return {tn} {{ {} }}", inits.join(", "));
+                let _ = writeln!(b, "    {leave}return {tn} {{ {} }}", inits.join(", "));
             }
             Ty::Enum(..) if self.opt(t).is_some() => {
                 let d = self.dec(&self.opt(t).unwrap());
@@ -896,7 +925,7 @@ impl<'a> Gen<'a> {
                 let _ = writeln!(b, "    let t = reflect.get_tag(r, {n}, \"{ename}\")");
                 for (k, (vn, tys)) in variants.iter().enumerate() {
                     if tys.is_empty() {
-                        let _ = writeln!(b, "    if t == {k} {{\n        return {tn}.{vn}\n    }}");
+                        let _ = writeln!(b, "    if t == {k} {{\n        {leave}return {tn}.{vn}\n    }}");
                         continue;
                     }
                     let _ = writeln!(b, "    if t == {k} {{");
@@ -906,10 +935,10 @@ impl<'a> Gen<'a> {
                         let _ = writeln!(b, "        let a{j} = {d}");
                         vals.push(format!("a{j}"));
                     }
-                    let _ = writeln!(b, "        return {tn}.{vn}({})\n    }}", vals.join(", "));
+                    let _ = writeln!(b, "        {leave}return {tn}.{vn}({})\n    }}", vals.join(", "));
                 }
                 let d = self.default(t);
-                let _ = writeln!(b, "    return {d}");
+                let _ = writeln!(b, "    {leave}return {d}");
             }
             _ => return,
         }

@@ -10,10 +10,11 @@ struct Reader {
 	i: int
 	n: int
 	err: str
+	depth: int
 }
 
 fn reader(b: [u8]) -> Reader {
-	return Reader { b: b, i: 0, n: len(b), err: "" }
+	return Reader { b: b, i: 0, n: len(b), err: "", depth: 0 }
 }
 
 // Stops decoding: keeps the first error.
@@ -28,6 +29,14 @@ fn bad(r: Reader, what: str) {
 fn need(r: Reader, k: int) -> bool {
 	if r.n-r.i>=k { return true }
 	bad(r, "the data ends")
+	return false
+}
+
+// One value of a type that holds itself begins; false (and an error) when they are nested too deep for the stack.
+fn deeper(r: Reader) -> bool {
+	r.depth += 1
+	if r.depth<=10000 { return true }
+	bad(r, "nesting deeper than 10000")
 	return false
 }
 
