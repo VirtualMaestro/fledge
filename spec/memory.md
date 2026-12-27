@@ -37,10 +37,12 @@ Memory is given back by regions, never one value at a time:
   value into the arena of the data it goes into:
   - a str is copied there if it is younger (texts never change, so nobody can tell the copy apart);
   - a struct, array or enum literal is made there directly, and its parts are kept the same way;
-  - a value read from older data is old enough already;
-  - a push, a map store or a text that grows with `+=` takes its new memory from that arena;
+  - a value read from older data is old enough already, also under a name of the round: `let x = w.b`, the item of a
+    `for x in`, or a name of a pattern as in `if let n = w.top { w.top = n.next }`. See tests/memory/named_store.fdg;
+  - a push, an `insert`, a map store or a text that grows with `+=` takes its new memory from that arena;
   - a str variable set in such a loop keeps one buffer, which the next value overwrites as long as nothing has
     read the old one.
+  - a `var` that nothing sets again counts as a `let`.
 - **Large data.** Items of arrays and tables of maps of more than 4 KB come from `malloc` or `mmap`. They are
   listed in their region and freed with it. The region is always that of the array or map they belong to. Builds
   with `--emit-c` and `-fsanitize=address` stop with a message where that is not so; tests/memory.sh makes them.
@@ -120,9 +122,13 @@ Memory is given back by regions, never one value at a time:
   only read, changed or filled with new values, is made in the loop's arena at once, so it counts like a value that a
   call made. Nothing in it may come from elsewhere: `let b = Box { item: all.cur }` has a value that was there before, so
   a loop that calls this function frees nothing. See tests/memory/callee.fdg and tests/ok/keep_callee_let.fdg.
-  In compiled loops a two-argument call whose entire body is `w.field = value` can become a direct store
-  on a local object. This follows the same rules for sharing and freeing. Additional statements (including
-  invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
+  In compiled code a call of a function whose entire body stores one parameter into another one becomes that store:
+  `w.item = v`, `w.items[i] = v`, `m[k] = v`, also deeper, as `w.map.tiles[y*w.wide+x] = v`. So it follows the same
+  rules for sharing and freeing as the store written there. An index is made of parameters, their fields, literals,
+  `+`, `-` and `*`, a key only of a parameter. The arguments still run once, in order and before the place is found:
+  one that is a call stands in a `let` before the store. Additional statements
+  (including invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
+  See tests/memory/item_setter.fdg.
   A counted loop can also accumulate a number returned by a helper that first reads an element
   from an array field and replaces a text field on that element. The index must be the counter
   or its remainder by a positive constant. The compiler can lift this store into the loop.
@@ -136,11 +142,14 @@ Memory is given back by regions, never one value at a time:
 - **New values made by calls.** A literal is made directly in the arena of the place that it is stored into. The value of
   a call is moved there when the round ends with it: `w.row = map(a, f)`, `w.grid[i] = array(n, 0)`,
   `w.names = split(s, ",")`, `w.box = make_box(r)`, also for a value that is several of these. Small data is copied, the
-  data of a large array only changes its owner. The same holds for a variable stored once in the same loop body.
+  data of a large array only changes its owner. The same holds for a variable stored once in the same block:
+  the loop body, or a branch of an `if` or `match` in it (tests/memory/store_in_branch.fdg).
   With `let b = array(n, 0)`, then `b[0] = 1` and `w.row = b`, b is made there and stays the same data as
   `w.row`, so later changes through either show in both. This needs a value that has no other name:
   - `array` with plain items or texts; `copy`, slices, `filter`, `unique`, `keys`, `range` and `split` with such items
     (items that are arrays or structs belong to the other array too); `map` with a function that makes each item;
+  - `map` and `filter` of a stream (spec/streams.md): they count as the loop that pushes each value into a new array. See
+    tests/memory/stream_values.fdg;
   - a function of the program that cannot give back something older: no parameter, no module-level variable that it or
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
     have the same type, unless they are texts or plain values.
@@ -148,6 +157,13 @@ Memory is given back by regions, never one value at a time:
 For a shallow `copy(grid)` of an older array of scalar arrays, the outer array alone can move.
 Its rows are shared. Replacing the outer array reclaims its own storage, while replacements of
 individual rows of this type keep the rows alive.
+
+A literal may hold values from older data next to values that a call makes: `u.state = Chase(w.units[i], path(m))`. The
+new parts move and the older one stays where it is, as long as no new part, nor the literal itself, is or holds a value of
+the older part's type. Else the loop frees nothing per round. The older part then has two places, so its type is never
+freed by this loop (see "Replaced values"). `c ? a : b` between two older values is an older value too. One between an
+older and a new value is not known to be either, and the loop that stores it frees nothing. See
+tests/memory/mixed_store.fdg.
 
 A loop that stores anything else into older data (a young array held in a variable, a call to a function that
 keeps what it gets in other ways, a `parallel for` whose slots or items get texts, arrays or structs) frees nothing per round,
@@ -283,7 +299,11 @@ A node that is in an array or map when the whole array or map is replaced stays 
 - These loops still free nothing per round: one that calls an unknown function value (one that C gives, or of a type
   that one function gives back data it got); one that calls a function which stores a struct or array from a variable
   that it declares inside an `if` or a loop, or stores more than once, into data older than the loop, or a value made by
-  a call inside a loop of that function. A function with keep loops of its own frees nothing that it replaces outside of them.
+  a call inside a loop of that function; one that calls a function which stores a value that already exists (a
+  parameter, `w.a[i]`, what `remove` gives) into data older than the loop. A function with keep loops of its own frees nothing that it replaces outside of them.
+- A `T` stored into a place of type `T?` gets a small box of 16 bytes, which stays until the program ends or its arena
+  goes: `u.target = t` in a function, or nodes that move between `p.free` and `p.used`. A value that is a `T?` already
+  needs none: after `let top = p.free`, store `top` and not the `n` of `if let n = top`.
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed

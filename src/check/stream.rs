@@ -188,7 +188,8 @@ impl Checker<'_> {
             return Ty::Err;
         };
         self.scopes.pop();
-        let block = vec![st(SK::Let(FOLD.into(), at, at, true, None, made(init, sp, acc.clone()), id)), st(lp)];
+        // `map` and `filter` only push into it: as a `let`, own.rs sees that it is one array
+        let block = vec![st(SK::Let(FOLD.into(), at, at, !matches!(b, B::Map | B::Filter), None, made(init, sp, acc.clone()), id)), st(lp)];
         let value = made(EK::Var(FOLD.into(), id), sp, acc.clone());
         let arm = Arm { pats: vec![], body: block, value: Some(value), sp, keys: vec![], rest: true, binds: vec![] };
         e.k = EK::Match(Box::new(Match { on: made(EK::Int(0), sp, Ty::Int), arms: vec![arm] }));

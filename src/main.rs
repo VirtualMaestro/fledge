@@ -615,7 +615,10 @@ fn main() {
         && !fledge::profile::on() && !cover && lcov.is_none() {
         fledge::lift::direct_arguments(&mut prog);
         fledge::own::text_updates(&mut prog);
-        if !interpret { fledge::own::direct_setters(&mut prog); }
+        if !interpret {
+            fledge::own::direct_setters(&mut prog);
+            fledge::own::stream_values(&mut prog);
+        }
     }
     match cmd {
         "check" => {
