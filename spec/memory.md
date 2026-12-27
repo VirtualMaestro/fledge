@@ -140,6 +140,8 @@ Memory is given back by regions, never one value at a time:
   `w.row`, so later changes through either show in both. This needs a value that has no other name:
   - `array` with plain items or texts; `copy`, slices, `filter`, `unique`, `keys`, `range` and `split` with such items
     (items that are arrays or structs belong to the other array too); `map` with a function that makes each item;
+  - `map` and `filter` of a stream (spec/streams.md): they count as the loop that pushes each value into a new array. See
+    tests/memory/stream_values.fdg;
   - a function of the program that cannot give back something older: no parameter, no module-level variable that it or
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
     have the same type, unless they are texts or plain values.

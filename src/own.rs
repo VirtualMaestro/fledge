@@ -155,6 +155,94 @@ pub fn direct_setters(p: &mut Prog) {
     }
 }
 
+/// `map(q, f)`, `filter`, `sum`, ... of a stream is a block that gives its value (`fold` in check/stream.rs). Where it is
+/// the first thing that a statement computes, the block goes in front of the statement, so that the loop planner sees the
+/// loop that a program would write: `w.items = map(q, f)` becomes `let a = []`, `for x in q { push(a, f(x)) }`,
+/// `w.items = a`, and `let a = map(q, f)` fills `a` itself. A place is found before its value, so what it is made of
+/// gets a `let` before the block.
+pub fn stream_values(p: &mut Prog) {
+    fn fold(e: &Expr) -> bool {
+        matches!(&e.k, EK::Match(m) if matches!(m.on.k, EK::Int(0))
+            && matches!(&m.arms[..], [Arm { rest: true, pats, body, value: Some(v), .. }]
+                if pats.is_empty() && matches!(body.first(), Some(Stmt { k: SK::Let(.., a), .. }) if var(v) == Some(*a))))
+    }
+    // the block in e before which e only reads variables; a function in a block cannot set those
+    fn first(e: &mut Expr) -> Option<&mut Expr> {
+        if fold(e) { return Some(e); }
+        let parts: Vec<&mut Expr> = match &mut e.k {
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Bin(Op::And | Op::Or, x, _) => vec![x],
+            EK::Bin(_, a, b) | EK::Index(a, b) => vec![a, b],
+            EK::Call(_, _, a, Callee::User(_) | Callee::Builtin(_)) | EK::Array(a) | EK::Variant(_, _, a) => a.iter_mut().collect(),
+            EK::Struct(_, v) => v.iter_mut().map(|i| &mut i.val).collect(),
+            EK::Match(m) => vec![&mut m.on],
+            _ => return None,
+        };
+        parts.into_iter().find(|x| !simple(x)).and_then(first)
+    }
+    fn simple(e: &Expr) -> bool { matches!(e.k, EK::Var(..) | EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_)) }
+    // the statements of the block, which leaves its variable in e
+    fn open(e: &mut Expr) -> Vec<Stmt> {
+        let EK::Match(m) = std::mem::replace(&mut e.k, EK::Known) else { unreachable!() };
+        let arm = m.arms.into_iter().next().unwrap();
+        *e = arm.value.unwrap();
+        arm.body
+    }
+    fn name(e: &mut Expr, sp: crate::diag::Span, locals: &mut Vec<Ty>, to: &mut Vec<Stmt>) {
+        if simple(e) { return; }
+        let (v, n) = (locals.len(), format!("at{}", locals.len()));
+        locals.push(e.ty.clone());
+        let new = Expr { k: EK::Var(n.clone(), v), sp: e.sp, ty: e.ty.clone(), paren: false, height: 0, rg: e.rg };
+        to.push(Stmt { k: SK::Let(n, sp, sp, false, None, std::mem::replace(e, new), v), sp });
+    }
+    fn block(b: &mut Vec<Stmt>, values: &[bool], locals: &mut Vec<Ty>) {
+        let mut at = 0;
+        while at < b.len() {
+            let sp = b[at].sp;
+            let before = match &mut b[at].k {
+                SK::Let(n, _, _, _, _, e, x) if fold(e) && e.ty == locals[*x] => {
+                    let (n, x) = (n.clone(), *x);
+                    let mut lines = open(e);
+                    let a = var(e).unwrap();
+                    crate::lift::each_expr(&mut lines, &mut |e| if var(e) == Some(a) { e.k = EK::Var(n.clone(), x); });
+                    if let SK::Let(m, .., id) = &mut lines[0].k { (*m, *id) = (n, x); }
+                    b.splice(at..=at, lines);
+                    continue;
+                }
+                SK::Let(.., e, _) | SK::Expr(e) | SK::Return(Some(e)) => first(e).map(open),
+                SK::Assign(l, op, r) => match first(r) {
+                    Some(f) => {
+                        let mut to = vec![];
+                        let fits = match &mut l.k {
+                            EK::Var(..) => true,
+                            EK::Field(x, ..) if op.is_none() && !value(&x.ty, values) => { name(x, sp, locals, &mut to); true }
+                            EK::Index(x, i) if op.is_none() && !value(&x.ty, values) => {
+                                name(x, sp, locals, &mut to);
+                                name(i, sp, locals, &mut to);
+                                true
+                            }
+                            _ => false,
+                        };
+                        fits.then(|| { to.extend(open(f)); to })
+                    }
+                    None => None,
+                },
+                SK::For(.., body, _) | SK::Each(.., body, _) | SK::While(_, body) => { block(body, values, locals); None }
+                SK::If(_, x, y) => { block(x, values, locals); block(y, values, locals); None }
+                SK::Match(m) => { for arm in &mut m.arms { block(&mut arm.body, values, locals); } None }
+                _ => None,
+            };
+            match before {
+                Some(lines) => { b.splice(at..at, lines); } // these are looked at next, then the statement again
+                None => at += 1,
+            }
+        }
+    }
+    // structs that are copied: a `let` of one is no place
+    fn value(t: &Ty, values: &[bool]) -> bool { !matches!(t, Ty::Arr(_) | Ty::Map(..)) && !matches!(t, Ty::Struct(s) if !values[*s]) }
+    let values: Vec<bool> = (0..p.structs.len()).map(|s| p.is_value(&Ty::Struct(s))).collect();
+    for f in &mut p.funcs { block(&mut f.body, &values, &mut f.locals); }
+}
+
 /// Added to the address of an expression in `Keep::asked`, where it is asked for as a value that moves (`Keep::made`) or
 /// as one that is taken out (`Keep::outs`): the same call may also be one of `Keep::calls`
 const MADE: usize = 1;
