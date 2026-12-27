@@ -247,6 +247,8 @@ Measurements are in README.md and bench/*/README.md.
 - A program now reports a failure writing to standard output, such as a full disk. It exits with 1 if it would have returned 0.
 - `audio.write` now reports incomplete WAV files, including errors when closing the file.
 - The http server no longer stalls on a large upload after a large answer.
+- `http` requests through an `http://` proxy no longer hold the thread of a handler, and `no_proxy` hosts and URLs that
+  a proxy variable is not for go straight to their server. Only SOCKS and `https://` proxies still need libcurl.
 - An http handler that waits in `http.get`, `http.read`, `mail.send` or `time.sleep` no longer holds its thread: each
   request runs in a coroutine, and one thread has thousands of them open. Handlers stay plain functions.
 - A runtime error inside `lock` in an http handler or a job gives the mutex free.
