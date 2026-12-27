@@ -171,3 +171,7 @@ nested loops over linked data; every
 function works on a few places only, so that they meet more often. `tools/reduce_asan.py` makes a program that fails smaller. The
 first long run found a bug in #16: `push(w.a, wrap(node(i)).opt??w.a[0])` kept a value of the round as an older one
 (`outbox/comment-mixed-store.md`).
+
+`tools/setter_fuzz.py` calls many functions that only store into their parameter; `tools/growth_fuzz.sh COMPILER SEED` prints how many
+bytes a round such a program keeps while its live data stays as large, and `tools/reduce_growth.py` makes the program smaller.
+They found `fix-item-setters` (`outbox/pull-request-item-setters.md`).

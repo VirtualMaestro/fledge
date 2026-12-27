@@ -1,0 +1,27 @@
+
+fn zl(x: Leaf) -> int = 10+len(x.xs)+len(x.t)
+fn zn(x: Node) -> int = 5+len(x.name)+zl(x.leaf)
+fn za(a: [Node]) -> int {
+	var s = 1
+	for x in a { s += zn(x) }
+	return s
+}
+fn zs(x: Slot) -> int {
+	match x {
+		Empty => { return 1 }
+		One(n) => { return zn(n) }
+		Two(n, l) => { return zn(n)+zl(l) }
+	}
+}
+fn zb(b: Box) -> int = zn(b.item)+za(b.list)+zs(b.slot)
+fn zall(w: All) -> int {
+	var s = zn(w.cur)+za(w.a)+zb(w.box)
+	for x in w.lists { s += za(x) }
+	for x in w.boxes { s += zb(x) }
+	for k in keys(w.m) { s += zn(w.m[k])+len(k) }
+	for k in keys(w.mb) { s += zb(w.mb[k]) }
+	for x in w.leaves { s += zl(x) }
+	for x in w.names { s += 2+len(x) }
+	for x in w.slots { s += zs(x) }
+	return s
+}
