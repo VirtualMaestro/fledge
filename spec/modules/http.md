@@ -2,13 +2,17 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-Client: HTTP/1.1, https (OpenSSL 3), redirects, gzip, kept connections; proxies (`http_proxy`, `https_proxy`,
-`all_proxy`), other schemes, https on Windows and `FLEDGE_HTTP_LIBCURL=1` go through libcurl. Server: HTTP/1.1 on
+Client: HTTP/1.1, https (OpenSSL 3), redirects, gzip, kept connections, `http://` proxies; other proxies (SOCKS,
+`https://`), other schemes, https on Windows and `FLEDGE_HTTP_LIBCURL=1` go through libcurl. Server: HTTP/1.1 on
 one thread per core, calling a plain function of yours for each request (spec/concurrency.md).
 
 A request through libcurl holds its thread: a handler that makes one keeps the other connections of that thread
-waiting. One proxy variable is enough for that, also for hosts in `no_proxy`. Raise `FLEDGE_HTTP_THREADS` for such
-servers, or start them without these variables.
+waiting. Raise `FLEDGE_HTTP_THREADS` for such servers.
+
+Proxies come from the environment, by the rules of curl: `http_proxy` for `http://` URLs, `https_proxy` for `https://`
+ones, `all_proxy` for both. `HTTP_PROXY` in upper case is not read; the others are. The value is
+`http://user:password@host:port`; without a port it is 1080. Hosts in `no_proxy` get no proxy: `corp.com` (also the
+names below it), `10.0.0.0/8`, or `*` for all. A redirect looks for the proxy of its own URL.
 
 ```
 struct Request { method: str, url: str, path: str, headers: {str: str}, body: str, timeout: f64 }

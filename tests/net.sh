@@ -62,8 +62,11 @@ python3 "$here/net/late.py" "$dir/late" || { echo "FAIL late clients"; bad=1; }
 # handlers that wait hold no thread
 "$fledge" build --release "$here/net/waits.fdg" -o "$dir/waits" > "$dir/log" || { echo "FAIL build waits: $(cat "$dir/log")"; bad=1; }
 python3 "$here/net/waits.py" "$dir/waits" || { echo "FAIL handlers that wait"; bad=1; }
-# the client against answers the Fledge server does not give; also through libcurl, which takes requests through a
-# proxy, and the module tests once more that way
+# requests through proxies; below also with https
+"$fledge" build --release "$here/net/proxy.fdg" -o "$dir/proxy" > "$dir/log" || { echo "FAIL build proxy: $(cat "$dir/log")"; bad=1; }
+python3 "$here/net/proxy.py" "$dir/proxy" "$dir/waits" || { echo "FAIL proxies"; bad=1; }
+# the client against answers the Fledge server does not give; also through libcurl, which takes some requests, and
+# the module tests once more that way
 "$fledge" build --release "$here/net/client.fdg" -o "$dir/client" > "$dir/log" || { echo "FAIL build client: $(cat "$dir/log")"; bad=1; }
 python3 "$here/net/client.py" "$dir/client" || { echo "FAIL client"; bad=1; }
 python3 "$here/net/client.py" "$dir/client" FLEDGE_HTTP_LIBCURL=1 || { echo "FAIL client through libcurl"; bad=1; }
@@ -96,6 +99,7 @@ else
     [ -n "$win" ] || python3 "$here/net/peer.py" "$dir/peer" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL closed connections with TLS"; bad=1; }
     python3 "$here/net/late.py" "$dir/late" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL late clients with TLS"; bad=1; }
     python3 "$here/net/waits.py" "$dir/waits" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL handlers that wait with TLS"; bad=1; }
+    python3 "$here/net/proxy.py" "$dir/proxy" "$dir/waits" "$dir/cert.pem" "$dir/key.pem" || { echo "FAIL proxies with https"; bad=1; }
     "$fledge" build --release "$here/net/tls.fdg" -o "$dir/tls" > /dev/null || { echo "FAIL build tls"; bad=1; }
     p=$(port); p2=$(port)
     "$dir/tls" serve $p $p2 "$dir/cert.pem" "$dir/key.pem" 2> "$dir/err" &
