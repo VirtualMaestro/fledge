@@ -415,6 +415,8 @@ struct Walk<'a> {
     /// changes with its value
     items: HashMap<usize, &'a Expr>,
     names: Vec<(usize, &'a Expr)>,
+    /// each variable of a pattern with the value that the `match` looks at
+    binds: Vec<(usize, &'a Expr)>,
     /// variables with more than one `let`: each line of `parallel { }` has one in its task and one for a single thread
     twice: HashSet<usize>,
     /// variables whose value is made where the one store that takes it keeps its data (see `born`)
@@ -475,7 +477,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     if loops.is_empty() && !takes {
         return Keep::default();
     }
-    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], twice: HashSet::new(), born: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body) };
+    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body) };
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
     let own = own_vars(&f.body);
@@ -1143,14 +1145,14 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
     for site in w.sites.iter().filter(|s| k.stores.contains_key(&s.stmt) || s.push.is_some_and(|e| k.pushes.contains_key(&e))) {
         // what a call made for this store, and a variable born for it, has no other place
         if !k.made.contains_key(&(site.value as *const Expr)) {
-            aliases(site.value, &w.born, &mut shared);
+            aliases(site.value, &k.born, &mut shared);
         } else if let Some((_, row)) = shallow_copy(site.value) {
             // A row can now be reached from two grids. Neither an outer
             // replacement nor a direct row assignment can release it.
             shared.insert(format!("{row:?}"));
         }
         if let Some(key) = site.key {
-            aliases(key, &w.born, &mut shared);
+            aliases(key, &k.born, &mut shared);
         }
     }
     // a loop that calls a function storing into older data (`Keep::calls`) frees nothing: what the function
@@ -1485,6 +1487,9 @@ impl<'a> Walk<'a> {
                 self.items.insert(*id, a); // any other value could make its items in the round
             }
         }
+        if let Some(m) = match_of(s) {
+            self.binds.extend(m.arms.iter().flat_map(|a| &a.binds).map(|b| (b.1, &m.on)));
+        }
         if let SK::Return(v) = &s.k {
             self.returns.push((s, around.clone(), v.as_ref()));
         }
@@ -1726,11 +1731,20 @@ impl<'a> Walk<'a> {
     }
     /// A value that was there before loop `l` began
     fn old(&self, e: &Expr, l: *const Stmt) -> bool {
+        self.old_at(e, l, 0)
+    }
+    /// So is what a `let`, a pattern or a `for x in` of the round takes out of older data. A store of it makes its type a
+    /// shared one (`aliases`), so nothing frees what it replaces while the variable names it.
+    fn old_at(&self, e: &Expr, l: *const Stmt, depth: usize) -> bool {
         match &e.k {
-            EK::Var(_, id) => !self.decl.get(id).is_some_and(|d| d.contains(&l)),
-            EK::Field(x, ..) | EK::Index(x, _) => self.old(x, l),
+            EK::Var(_, id) if !self.decl.get(id).is_some_and(|d| d.contains(&l)) => true,
+            EK::Var(_, id) if depth < 8 && !self.twice.contains(id) => {
+                let from = |e: &Expr| self.old_at(e, l, depth + 1);
+                self.items.get(id).is_some_and(|a| from(a)) || self.names.iter().chain(&self.binds).any(|(x, e)| x == id && from(e))
+            }
+            EK::Field(x, ..) | EK::Index(x, _) => self.old_at(x, l, depth),
             // taken out of older data: in its arena, or older
-            EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove)) => self.old(&a[0], l),
+            EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove)) => self.old_at(&a[0], l, depth),
             _ => false,
         }
     }
