@@ -40,15 +40,13 @@ The fix makes `direct_setters` general:
 - An index out of range, or a deleted struct, is still reported at the line of the function, in its file.
 - With contracts, `--hot`, trace, profile and coverage the call stays, as before.
 
-Please take #36 first. This branch stands on it, so its two commits are in the list here until then. The last commit is the new one. Without #36 a loop with `s += len(map(src(2), z => w.a[0]))` and `set_list(w, [node(i)])` would run into the panic that #36 fixes, because of the new `let`. The same store written with a `let` by hand panics on main. #39 is better in before it as well: until then such a call in a loop on a deleted struct misses FDG1035 in a release build, as the store written by hand does.
+I have merged main into this branch, as it met #15 in spec/memory.md. #36 and #39, which this needed, are already in main.
 
 Still open:
 - `--interpret` doesn't use `direct_setters`.
 - A function that does more than the store is the known limit in `spec/memory.md`.
 - The memory is now that of the store written by hand, not less. So `set_list(w, map(src(2), z => node(i)))` with a stream `src` still grows, as `w.list = map(src(2), z => node(i))` does on main. In a few programs where such a store grows anyway it now keeps some more bytes, the same as by hand.
 - A map in a field that is set inside a function which the loop calls still grows: `frame(w)` with `put(w, key, node(i))`, where `put` is `w.tags[key] = x`. With the `let` this is the same as `let x = node(i)` and `w.tags[key] = x` in `frame`, and the planner frees nothing for that on main either.
-
-The change in `spec/memory.md` is next to a line of #15, so git may ask about the two; both should stay.
 
 Tests: `tests/ok/item_by_function.fdg` checks the values, saved old values, the order of the arguments, and objects from a function, a parameter and a module-level variable. `tests/delete/setter.fdg` checks the line of the error. `tests/memory/item_setter.fdg` checks the memory: 613 MB on main, 2 MB now.
 
