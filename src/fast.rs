@@ -204,6 +204,8 @@ pub struct Facts {
     back: Vec<Back>,
     /// types of function values whose calls keep nothing (see `Look::quiet`)
     pub quiet: HashSet<Ty>,
+    /// where the program puts values that may have another place already (src/own.rs)
+    pub seconds: std::sync::OnceLock<crate::own::Seconds>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
 /// What its code does first; the closure is the first parameter.
@@ -791,7 +793,7 @@ impl Facts {
                 back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone() };
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default() };
         f.pkeep = f.param_keepers(p, owns);
         f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
         f
@@ -1142,7 +1144,12 @@ impl C<'_> {
                 EK::Field(p, _, _, k) if s.rows && var(p).is_some_and(|p| !changed.contains(&p)) => {
                     let Ty::Struct(si) = p.ty else { continue };
                     let f = self.fld(si, *k);
-                    self.row(format!("v{}->{f}", var(p).unwrap()))
+                    let v = var(p).unwrap();
+                    // a deleted struct has no array here, so the loop with all checks runs and stops at the use
+                    self.row(match self.live_mark(si) {
+                        Some(off) => format!("(int32_t)TN_HD(v{v}, {off})->mark < 0 ? 0 : v{v}->{f}"),
+                        None => format!("v{v}->{f}"),
+                    })
                 }
                 EK::Index(g, r) if s.rows && constant(r, &changed) && var(g).is_some_and(|g| self.head(&format!("v{g}")).is_some()) => {
                     let h = self.head(&format!("v{}", var(g).unwrap())).unwrap();

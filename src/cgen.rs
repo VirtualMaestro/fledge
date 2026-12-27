@@ -1803,14 +1803,15 @@ impl<'a> C<'a> {
     /// A struct whose field is read or written: one that `delete` may have freed is checked first (src/delete.rs).
     fn object(&mut self, x: &Expr) -> String {
         let v = self.expr(x);
-        match x.ty {
-            // proven by src/linear.rs: only other builds check that too
-            Ty::Struct(i) if self.p.structs[i].del && !(self.p.structs[i].own && self.dbg.is_none()) => {
-                let (n, off, ln) = (self.p.structs[i].name.clone(), self.p.mark_at(i, true).unwrap(), self.ln(x.sp.line));
-                self.tmp(&x.ty, format!("(S_{n} *)tn_live({v}, {off}, {ln})"))
-            }
-            _ => v,
-        }
+        let Ty::Struct(i) = x.ty else { return v };
+        let Some(off) = self.live_mark(i) else { return v };
+        let (n, ln) = (self.p.structs[i].name.clone(), self.ln(x.sp.line));
+        self.tmp(&x.ty, format!("(S_{n} *)tn_live({v}, {off}, {ln})"))
+    }
+    /// Where the mark of a struct is, when its uses are checked for `delete`
+    pub(crate) fn live_mark(&self, i: usize) -> Option<i64> {
+        // proven by src/linear.rs: only other builds check that too
+        self.p.mark_at(i, true).filter(|_| !(self.p.structs[i].own && self.dbg.is_none()))
     }
     /// A region that frees what it made begins, after its `tn_mark`: gives the code for its rounds and its end, for a
     /// program with `delete` (else empty).
