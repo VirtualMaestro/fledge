@@ -306,3 +306,5 @@ test "tags split" {
 		if i%10==0 { w.cur = node(i) }
 	}
 }
+
+fn main() {}

@@ -75,3 +75,5 @@ test "a struct" {
 test "a choice in the value" {
 	assert picked(2)&&picked(4)
 }
+
+fn main() {}

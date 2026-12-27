@@ -119,3 +119,5 @@ test "the index comes before the value" {
 		assert w.n==1-n&&sound(w.all[n], i)&&sound(w.all[1-n], i==0 ? 4 : i-1)
 	}
 }
+
+fn main() {}

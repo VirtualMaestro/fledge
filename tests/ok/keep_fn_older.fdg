@@ -45,3 +45,5 @@ test "the result is a module-level array" {
 	}
 	assert whole(kept)
 }
+
+fn main() {}

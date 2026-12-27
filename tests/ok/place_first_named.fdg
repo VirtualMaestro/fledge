@@ -37,3 +37,5 @@ test "in a loop over the list" {
 		assert at.k==-5&&w.tree.k==i&&w.two.k==i+50
 	}
 }
+
+fn main() {}

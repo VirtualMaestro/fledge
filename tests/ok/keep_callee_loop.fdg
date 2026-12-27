@@ -110,3 +110,5 @@ test "from a loop, with older data and with data of the round" {
 	}
 	assert text(map(s.log, b => b.item))=="500 item 500,501 item 501,502 item 502"
 }
+
+fn main() {}

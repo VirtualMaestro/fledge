@@ -183,3 +183,5 @@ test "through function values" {
 	rounds(from_call)
 	rounds(two_in_one)
 }
+
+fn main() {}

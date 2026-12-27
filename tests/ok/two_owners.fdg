@@ -128,3 +128,5 @@ test "an item of an array takes one of a map" {
 	let x = leaf(77)
 	assert w.all[0].k==3&&w.named[1].k==3&&x.k==77
 }
+
+fn main() {}

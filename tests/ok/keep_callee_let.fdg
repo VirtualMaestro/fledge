@@ -98,3 +98,5 @@ test "a value of the round that the function gets" {
 		keep_given(s, item(i), len(text))
 	}
 }
+
+fn main() {}

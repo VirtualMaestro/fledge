@@ -161,3 +161,5 @@ test "older data in each item" {
 	assert w.n==3000&&same(all[0].kids, [7])&&same(all[1].kids, [8])
 	for i in 0..500 { assert w.nodes[i].v==i&&same(w.nodes[i].kids, [i]) }
 }
+
+fn main() {}

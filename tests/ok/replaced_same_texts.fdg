@@ -356,3 +356,5 @@ test "names array" {
 		if i%10==0 { w.cur = node(i) }
 	}
 }
+
+fn main() {}

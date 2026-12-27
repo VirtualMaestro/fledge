@@ -134,3 +134,5 @@ test "values of every kind under a name" {
 		assert v.big==i128(i)*1000000000000&&sound(v.nodes["n"+str(i)], i)&&sound(v.nodes["m"+str(i)], i+1)&&sound(v.cur, i)
 	}
 }
+
+fn main() {}

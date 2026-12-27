@@ -197,3 +197,5 @@ test "a value from before goes into a new one under a name, and that into the da
 		assert sound(s.last.item)&&s.last.item.n==s.last.k-1&&sound(s.now)&&s.now.n==i
 	}
 }
+
+fn main() {}
