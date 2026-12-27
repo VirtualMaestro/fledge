@@ -90,30 +90,31 @@ class P:
         return o
 class Leave:
     '''Small programs: functions with loops move and drop what the round of the caller made and still holds.'''
-    def __init__(s,seed): s.r=random.Random(seed); s.k=0; s.nf=s.r.randint(1,3); s.big=s.r.choice([1,2,3,9,1500]); s.on=[x for x in range(14) if s.r.random()<.45] or [0]
+    def __init__(s,seed): s.r=random.Random(seed); s.k=0; s.nf=s.r.randint(1,3); s.big=s.r.choice([1,2,3,9,1500]); s.on=[x for x in range(18) if s.r.random()<.45] or [0]
     def c(s,*a): return s.r.choice(a)
     def new(s): return f'U {{ id: i, path: array({s.c(1,2,3,s.big)}, i) }}'
     def row(s): return s.c('[i]','[i, i+1]',f'array({s.big}, i)')
     def st(s,d,me):
-        s.k+=1; v=f'v{s.k}'; a,b=s.r.sample(['g.q','g.l'],2); x=s.r.choice(s.on+[14,15,16])
+        s.k+=1; v=f'v{s.k}'; a,b=s.r.sample(['g.q','g.l'],2); x=s.r.choice(s.on+[18,19,20])
         return [lambda: f'if len({b})>0 && len({a})>0 {{ {a}[0] = pop({b}) }}',lambda: f'if len({b})>0 {{ push({a}, {s.c("pop(%s)","remove(%s, 0)")%b}) }}',lambda: f'if len({b})>0 {{ {a} = [{s.new()}, pop({b})] }}',
           lambda: f'{a} = filter({a}, x => {s.c("x.id>=0","(x.id+i)%2==0","len(x.path)<3")})',lambda: f'if len({a})>1 {{ {a} = {a}[{s.c("1..","0..1","..len(%s)-1"%a)}] }}',lambda: f'if len({b})>0 {{ g.cur = pop({b}) }}',lambda: 'if len(g.rows)>0 { g.cur.path = pop(g.rows) }',
           lambda: 'if len(g.rows)>0 { g.cur = U { id: i, path: remove(g.rows, 0) } }',lambda: f'if len({a})>0 {{ push({a}[0].path, i) }}',lambda: 'push(g.cur.path, i)',lambda: f'if len({a})>0 {{ {a}[0].path = {s.row()} }}',lambda: f'if len({a})>0 {{ {a}[0] = {s.new()} }}',
           lambda: f'if len({a})>0 {{ let {v} = pop({a})\npush({v}.path, i)\n{s.c("g.cur = "+v,f"push({b}, {v})",f"g.h += {v}.path[0]")} }}',lambda: f'if len({a})>1 {{ {a}[0] = pop({a}) }}',
+          lambda: f'g.m = {{}}\ng.m["k"+str(i%{s.c(3,10,100)})] = {s.new()}\ng.t["q"+str(i)] = "v"+str(i)',lambda: f'if len({b})>0 {{ g.m["p"+str(i%3)] = pop({b}) }}',lambda: s.c('g.t = {}','g.t["k"+str(i%7)] = str(i*1001)','g.tags = [str(i), "a"+str(i*77)]\ng.t[g.tags[0]] = g.tags[1]'),lambda: s.c('if has(g.m, "p1") { g.cur = g.m["p1"]\nremove(g.m, "p1") }','if has(g.m, "p0") { push(g.m["p0"].path, i) }','if len(g.m)>4 { g.m = {} }'),
           lambda: f'{a} = [{s.c(s.new(),"")}]',lambda: f'push({a}, {s.new()})\nif len({a})>6 {{ {a} = [] }}',lambda: s.c(f'g.cur = {s.new()}',f'push(g.rows, {s.row()})\nif len(g.rows)>5 {{ g.rows = [] }}')][x]() if s.r.random()<.8 or d>2 else (f'for {v} in 0..{s.c(2,3)} {{\n{s.b(d+1,me)}\n}}' if not me or s.r.random()<.5 else f'f{s.r.randrange(me)}(g, i)')
     def b(s,d,me): return '\n'.join(s.st(d,me) for _ in range(s.r.randint(1,3)))
     def prog(s,n):
-        o='struct U { id: int, path: [int] }\nstruct G { q: [U], l: [U], cur: U, rows: [[int]], h: int }\nfn see(g: G, a: [int]) { g.h = (g.h*31+len(a)+a[0]*7+a[len(a)-1])%1000003 }\n'
+        o='struct U { id: int, path: [int] }\nstruct G { q: [U], l: [U], cur: U, rows: [[int]], m: {str: U}, t: {str: str}, tags: [str], h: int }\nfn see(g: G, a: [int]) { g.h = (g.h*31+len(a)+a[0]*7+a[len(a)-1])%1000003 }\n'
         for f in range(s.nf): o+=f'fn f{f}(g: G, i: int) {{\n{s.c("",s.b(1,f)+chr(10))}for k in 0..{s.c(2,3,4)} {{\n{s.b(1,f)}\n}}\n}}\n'
-        o+=f'fn main() {{\nlet g = G {{ q: [], l: [], cur: U {{ id: 0, path: [0] }}, rows: [], h: 1 }}\nfor i in 0..{n} {{\n'
+        o+=f'fn main() {{\nlet g = G {{ q: [], l: [], cur: U {{ id: 0, path: [0] }}, rows: [], m: {{}}, t: {{}}, tags: [], h: 1 }}\nfor i in 0..{n} {{\n'
         o+=s.c(f'g.q = [{s.new()}, {s.new()}]\n',f'push(g.q, {s.new()})\n')+s.c('',f'g.rows = [{s.row()}, {s.row()}]\n',f'g.cur = {s.new()}\n')+s.c('',s.b(0,0)+'\n')
         hs=[]
         for k in range(s.r.randint(1,3)):
-            e=s.c('g.q[len(g.q)-1].path','g.cur.path','(len(g.rows)>0 ? g.rows[0] : g.cur.path)','(len(g.l)>0 ? g.l[0].path : g.cur.path)','(len(g.q)>0 ? g.q[0].path : g.cur.path)') if k or s.r.random()<.5 else '(len(g.q)>0 ? g.q[0].path : g.cur.path)'
+            e=s.c('g.q[len(g.q)-1].path','g.cur.path','(len(g.rows)>0 ? g.rows[0] : g.cur.path)','(len(g.l)>0 ? g.l[0].path : g.cur.path)','(has(g.m, "p1") ? g.m["p1"].path : g.cur.path)','(len(g.q)>0 ? g.q[0].path : g.cur.path)') if k or s.r.random()<.5 else '(len(g.q)>0 ? g.q[0].path : g.cur.path)'
             if e.startswith('g.q'): e='(len(g.q)>0 ? g.q[len(g.q)-1].path : g.cur.path)'
             o+=f'let h{k} = {e}\n'; hs.append(f'h{k}')
         for _ in range(s.r.randint(1,3)): o+=s.c(f'f{s.nf-1}(g, i)',f'f{s.r.randrange(s.nf)}(g, i)')+'\n'+s.c('',''.join(f'push({h}, 7)\n' for h in hs)*s.c(1,3))+s.c('',f'let w{s.r.random():.9f} = map(range(0, 5), k => array({s.c(2,3,4,s.big)}, 77))\n'.replace('0.','',1))
-        o+=''.join(f'see(g, {h})\n' for h in hs)+'for u in g.q { see(g, u.path) }\nfor u in g.l { see(g, u.path) }\nsee(g, g.cur.path)\nfor r in g.rows { see(g, r) }\n'
+        o+=''.join(f'see(g, {h})\n' for h in hs)+'for k in keys(g.m) { g.h += len(k)\nsee(g, g.m[k].path) }\nfor k in keys(g.t) { g.h += len(k)*3+len(g.t[k]) }\nfor u in g.q { see(g, u.path) }\nfor u in g.l { see(g, u.path) }\nsee(g, g.cur.path)\nfor r in g.rows { see(g, r) }\n'
         return o+f'if len(g.q)>9 {{ g.q = [] }}\nif len(g.l)>9 {{ g.l = [] }}\nif len(g.cur.path)>50+{s.big} {{ g.cur.path = [i] }}\nif i%{max(1,n//8)}==0 {{ print(g.h) }}\n}}\nprint(g.h)\n}}\n'
 GEN={'refill':P,'leave':Leave}[os.environ.get('GEN','refill')]
 C,A,B=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]); MODE=sys.argv[4] if len(sys.argv)>4 else 'run'; N=int(os.environ.get('ROUNDS','80'))
