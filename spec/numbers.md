@@ -101,6 +101,7 @@ variables, parameters, results, fields, array items (an `[f32]` takes 4 bytes an
   `float(x)` and `double(x)` are the same as `f32(x)` and `f64(x)`.
 - An integer becomes an f32 in one rounding, also a long or i128: `f32(16777217)` is `16777216.0`.
 - `abs`, `min`, `max`, `sqrt`, `floor`, `sum`, `sort`, `contains` and `find` work on f32 and give f32.
+- `abs` takes every number type; of a u64 or u128 it gives the number itself.
   `sum` of an `[f32]` adds in f32.
 - `math.sin(x)` and the other functions of `math` call the C function for f32 (`sinf`) when the arguments
   are f32; `math.sinf(x)` is the same written out.

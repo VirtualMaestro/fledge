@@ -463,6 +463,15 @@ file 'struct P<A, B> {\n    a: A\n    b: B\n}\nfn f(p: P<int, List<str>>, m: Has
 file 'fn f(a: list[int], b: dict[str, list[f64]]) -> Optional[str] {\n    return none\n}\nfn main() {\n}\n' 'fn f(a: [int], b: {str: [f64]}) -> str? {\n    return none\n}\nfn main() {\n}\n'
 file 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f[int](1))\n}\n' 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f(1))\n}\n'
 bad_file 'fn f[T]() -> [T] {\n    let x: [T] = []\n    return x\n}\nfn main() {\n    let x = f()\n}' FDG0016 'the arguments do not tell what `T` of `f` is; write it: f[int](...)'
+# `[]`, `{}` and `none` wait for the other arguments and the result; where nothing tells, one error says what to write
+bad_file 'fn f[T](a: [T]) -> T? {\n    return none\n}\nfn main() {\n    let x = f([])\n}' FDG0016 'the arguments do not tell what `T` of `f` is; write it: f[int](...)'
+bad_file 'fn f[T, U](a: [T], g: fn(T) -> U) -> [U] {\n    return map(a, g)\n}\nfn main() {\n    let x: [str] = f([], x => "a")\n}' FDG0016 'the arguments do not tell what `T` of `f` is; write it: f[int, str](...)'
+bad_file 'struct S[T] {\n    a: [T]\n    n: int\n}\nfn main() {\n    let s = S { a: [], n: 1 }\n}' FDG0016 'the fields do not tell what `T` of `S` is; write it: S[int] { ... }'
+# the error of a T!E as a type parameter
+bad_file 'fn f[T, E](x: T) -> T!E {\n    return x\n}\nfn main() {\n    let x = f(3)\n}' FDG0016 'the arguments do not tell what `E` of `f` is; write it: f[int, str](...)'
+bad_file 'fn f[T, E](x: T!E, d: T) -> T {\n    return x ?? d\n}\nfn main() {\n    print(f[int, int](3, 4))\n}' FDG0016 '`E` of `f` is the error of a `T!E`, so it must be an enum or str; int is not'
+bad_file 'fn f[T, E](x: T, e: E) -> T!E {\n    fail(e)\n}\nfn main() {\n    print(f(3, 4) ?? 1)\n}' FDG0016 '`E` of `f` is the error of a `T!E`, so it must be an enum or str; int is not'
+bad_file 'fn f[T, E](x: T) -> T!E {\n    fail("no")\n}\nfn main() {\n}' FDG0006 'the error must be E, found str'
 # a wrong field in a literal that has to tell the type parameter
 bad_file 'struct Pair[A] {\n    first: A\n    b: int\n}\nfn main() {\n    let p = Pair { a: "x", b: 1 }\n}' FDG0005 'Pair has no field `a`'
 file 'struct Pair[A] {\n    first: A\n    b: int\n}\nfn main() {\n    let p = Pair { firstt: "x", b: 1 }\n}\n' 'struct Pair[A] {\n    first: A\n    b: int\n}\nfn main() {\n    let p = Pair { first: "x", b: 1 }\n}\n'
