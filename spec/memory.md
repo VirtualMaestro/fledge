@@ -109,19 +109,22 @@ Memory is given back by regions, never one value at a time:
     began, or by an earlier call, are never freed;
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
     next round, with the parts it has then; values of the round are gone then, and functions it
-    called keep nothing of it: a loop that calls a function storing into older data (`Keep::calls`) frees no
-    replaced values of its own, only those that the function replaces (below).
-- **Replaced in a called function.** A function that stores into its parameters' data and has no keep loop of its own
+    called keep nothing of it: they store only new values into older data (below).
+- **Replaced in a called function.** A function that stores into its parameters' data
   (`fn put(all: All, i: int) { all.cur = parse(i) }`) stores there what a call made, `push(all.q, parse(i))` too:
   it moves to the arena of the loop that called it. What such a store of a field or an array item replaces, and what
   `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function:
   nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
-  before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before. Maps,
-  stores with an operator and functions that call another one that stores into older data free nothing this way.
-  `let b = [..]` directly in the function's body, stored once after that, also directly (`all.cur = b`), and otherwise
-  only read, changed or filled with new values, is made in the loop's arena at once, so it counts like a value that a
-  call made. Nothing in it may come from elsewhere: `let b = Box { item: all.cur }` has a value that was there before, so
-  a loop that calls this function frees nothing. See tests/memory/callee.fdg and tests/ok/keep_callee_let.fdg.
+  before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before.
+  Stores with an operator outside the loops of the function free nothing this way.
+  The function may have loops, and may call others that store into the same data (`step` goes through the units, and calls
+  `think` for each). It passes the leave on, but not where the calls go round in a circle. What its own loop made in this
+  call is freed at the next round of that loop, what was there before at the next round of the caller's loop, which may
+  still hold it. See tests/memory/step_loops.fdg and tests/ok/step_frees.fdg.
+  `let b = [..]`, stored once after that in the same block (`all.cur = b`), and otherwise only read, changed or filled
+  with new values, is made in the loop's arena at once, so it counts like a value that a call made. Nothing in it may come
+  from elsewhere: `let b = Box { item: all.cur }` has a value that was there before, so a loop that calls this function
+  frees nothing. See tests/memory/callee.fdg and tests/ok/keep_callee_let.fdg.
   In compiled code a call of a function whose entire body stores one parameter into another one becomes that store:
   `w.item = v`, `w.items[i] = v`, `m[k] = v`, also deeper, as `w.map.tiles[y*w.wide+x] = v`. So it follows the same
   rules for sharing and freeing as the store written there. An index is made of parameters, their fields, literals,
@@ -150,13 +153,19 @@ Memory is given back by regions, never one value at a time:
     (items that are arrays or structs belong to the other array too); `map` with a function that makes each item;
   - `map` and `filter` of a stream (spec/streams.md): they count as the loop that pushes each value into a new array. See
     tests/memory/stream_values.fdg;
-  - a function of the program that cannot give back something older: no parameter, no module-level variable that it or
+  - a variable that nothing uses after the store, also when the store stands in an `if`: `let near = find(u)`, then
+    `if len(near)>0 { u.near = near }`. Only new values may have gone into it;
+  - a function of the program whose every `return` gives a new value or a variable of that kind;
+  - else a function of the program that cannot give back something older: no parameter, no module-level variable that it or
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
     have the same type, unless they are texts or plain values.
 
 For a shallow `copy(grid)` of an older array of scalar arrays, the outer array alone can move.
 Its rows are shared. Replacing the outer array reclaims its own storage, while replacements of
 individual rows of this type keep the rows alive.
+The same holds for `g.shots = filter(g.shots, f)` and a part of an array in its own place, also in a called function: only
+the new array is kept and the old one is freed. The items have two places for a moment, so no item of this type is freed,
+neither one that `filter` leaves out nor one that a store replaces.
 
 A literal may hold values from older data next to values that a call makes: `u.state = Chase(w.units[i], path(m))`. The
 new parts move and the older one stays where it is, as long as no new part, nor the literal itself, is or holds a value of
@@ -171,14 +180,13 @@ as before. What it made stays until an enclosing region ends or the program ends
 
 This matters for callbacks from C, and for functions that a loop calls each frame when the loop cannot let them free
 (see "Replaced in a called function"). `g.items = []` in such a function leaves the old array behind at every call:
-4 KB for 500 ints, about 0.8 GB an hour at 60 frames a second. So does a loop that replaces the array itself but also
-calls a function that stores into older data.
+4 KB for 500 ints, about 0.8 GB an hour at 60 frames a second.
 A function or callback that stores into older data also keeps what it makes for itself.
 
 These ways keep memory flat (tests/memory/frame_calls.fdg):
 - empty an array of numbers with `pop` and fill it again: it keeps its room (texts in it still add up);
 - let an array of the program grow in place;
-- replace values in the loop itself, when it calls nothing that stores into older data;
+- replace values in the loop itself or in functions that it calls, with new values (tests/memory/step_loops.fdg);
 - make what is only for the frame in a function that stores nothing, and grow a local array in the function that made it:
 
 ```
@@ -297,10 +305,9 @@ A node that is in an array or map when the whole array or map is replaced stays 
   A function that saves its arguments still retains them. Reload, tracing, profiling and coverage keep
   the original indirect call.
 - These loops still free nothing per round: one that calls an unknown function value (one that C gives, or of a type
-  that one function gives back data it got); one that calls a function which stores a struct or array from a variable
-  that it declares inside an `if` or a loop, or stores more than once, into data older than the loop, or a value made by
-  a call inside a loop of that function; one that calls a function which stores a value that already exists (a
-  parameter, `w.a[i]`, what `remove` gives) into data older than the loop. A function with keep loops of its own frees nothing that it replaces outside of them.
+  that one function gives back data it got); one that calls a function which stores a struct or array from a variable that it
+  stores more than once or uses after the store, into data older than the loop; one that calls a function which stores a
+  value that already exists (a parameter, `w.a[i]`, what `remove` gives) into data older than the loop.
 - A `T` stored into a place of type `T?` gets a small box of 16 bytes, which stays until the program ends or its arena
   goes: `u.target = t` in a function, or nodes that move between `p.free` and `p.used`. A value that is a `T?` already
   needs none: after `let top = p.free`, store `top` and not the `n` of `if let n = top`.
