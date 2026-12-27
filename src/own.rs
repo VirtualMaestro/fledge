@@ -82,77 +82,90 @@ pub fn text_updates(p: &mut Prog) {
     }
 }
 
-/// Expose a trivial setter on a local object to the loop planner. Both arguments
-/// occur exactly once, in order. A check inserted by contracts or any other
-/// statement in the setter keeps the call intact. The usual alias and escape
-/// checks for direct field stores still decide whether the old value can go.
-/// A setter of a map (`fn put(m: {K: T}, k: K, v: T) { m[k] = v }`, 22 Dec) becomes `m[k] = v` the same way, when its
-/// key is a variable, a literal or `+` and `str` of those, so that nothing between the arguments and the store can run.
+/// A call of a function whose whole body stores one of its parameters into another one becomes that store, so that the
+/// loop planner sees it: `w.item = v`, `w.items[i] = v`, `m[k] = v`, also deeper (`w.map.tiles[y*w.wide+x] = v`). A check
+/// inserted by contracts or any other statement in the function keeps the call. The usual alias and escape checks for a
+/// store still decide whether the old value can go. Each argument that is no variable or literal gets a `let` before the
+/// store, so the arguments run once, in their order, and before the place is found, as in the call. A last argument that
+/// is the value needs none where it cannot change the place, which is then the parameter itself: `w.item = v`, `m[k] = v`.
 pub fn direct_setters(p: &mut Prog) {
-    let setters: HashMap<usize, Expr> = p.funcs.iter().enumerate().filter_map(|(id, f)| {
-        if !(f.nparams == 2 || f.nparams == 3) || f.ret_ty != Ty::Void { return None; }
+    // the place, the parameter that goes there, and whether it can stay in the store
+    let setters: HashMap<usize, (Expr, usize, bool)> = p.funcs.iter().enumerate().filter_map(|(id, f)| {
+        if f.nparams < 2 || f.ret_ty != Ty::Void { return None; }
         let [Stmt { k: SK::Assign(l, None, r), .. }] = f.body.as_slice() else { return None };
-        let (x, map) = match &l.k {
-            EK::Field(x, ..) if f.nparams == 2 => (x, false),
-            EK::Index(x, k) if f.nparams == 3 && matches!(x.ty, Ty::Map(..)) && var(k) == Some(1) && !l.ty.is_128() => (x, true),
+        let param = |e: &Expr| var(e).filter(|v| *v < f.nparams);
+        // an index made of numbers that are parameters, literals or fields of parameters
+        fn number(e: &Expr, params: usize) -> bool {
+            matches!(e.ty, Ty::Int | Ty::Long) && match &e.k {
+                EK::Int(_) => true,
+                EK::Var(_, v) => *v < params,
+                EK::Field(x, ..) => var(x).is_some_and(|v| v < params),
+                EK::Widen(x) => number(x, params),
+                EK::Bin(Op::Add | Op::Sub | Op::Mul, a, b) => number(a, params) && number(b, params),
+                _ => false,
+            }
+        }
+        let mut of = match &l.k {
+            EK::Field(x, ..) => &**x,
+            EK::Index(x, i) if matches!(x.ty, Ty::Arr(_)) && number(i, f.nparams) => &**x,
+            EK::Index(x, k) if matches!(x.ty, Ty::Map(..)) && param(k).is_some_and(|k| k > 0) => &**x,
             _ => return None,
         };
-        if var(x) != Some(0) || var(r) != Some(if map { 2 } else { 1 }) || p.is_value(&x.ty) || p.is_value(&l.ty) ||
-            l.ty != r.ty || !matches!(l.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) {
+        let first = var(of).is_some();
+        while let EK::Field(x, ..) = &of.k {
+            if p.is_value(&of.ty) { return None; }
+            of = x;
+        }
+        let v = param(r)?;
+        if param(of) != Some(0) || v == 0 || p.is_value(&of.ty) || p.is_value(&l.ty) || l.ty != r.ty ||
+            !matches!(l.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) {
             return None;
         }
-        Some((id, l.clone()))
+        let stays = first && v == f.nparams - 1 && match &l.k {
+            EK::Index(x, k) => matches!(x.ty, Ty::Map(..)) && var(k) != Some(v),
+            _ => true,
+        };
+        Some((id, (l.clone(), v, stays)))
     }).collect();
-    fn simple(e: &Expr) -> bool {
-        match &e.k {
-            EK::Var(..) | EK::Int(_) | EK::Str(_) | EK::Bool(_) => true,
-            EK::Bin(_, a, b) => simple(a) && simple(b),
-            EK::Call(_, _, a, Callee::Builtin(B::Str)) => a.iter().all(simple),
-            _ => false,
-        }
-    }
     if setters.is_empty() { return; }
-    fn block(b: &mut [Stmt], setters: &HashMap<usize, Expr>, local: &Ids, looping: bool, has: &mut u8) {
-        for s in b {
+    fn block(b: &mut Vec<Stmt>, setters: &HashMap<usize, (Expr, usize, bool)>, tys: &[Vec<Ty>], locals: &mut Vec<Ty>, has: &mut u8) {
+        let mut at = 0;
+        while at < b.len() {
+            let s = &mut b[at];
+            at += 1;
             match &mut s.k {
-                SK::For(.., body, _) | SK::Each(.., body, _) | SK::While(_, body) => block(body, setters, local, true, has),
+                SK::For(.., body, _) | SK::Each(.., body, _) | SK::While(_, body) => block(body, setters, tys, locals, has),
                 SK::If(_, a, b) => {
-                    block(a, setters, local, looping, has);
-                    block(b, setters, local, looping, has);
+                    block(a, setters, tys, locals, has);
+                    block(b, setters, tys, locals, has);
                 }
-                SK::Match(m) => for arm in &mut m.arms { block(&mut arm.body, setters, local, looping, has); },
-                SK::Expr(Expr { k: EK::Call(_, _, a, Callee::User(id)), .. }) if looping && a.len() == 3 => {
-                    let Some(l) = setters.get(id) else { continue };
-                    if !var(&a[0]).is_some_and(|v| local.contains(&v)) || a[2].ty != l.ty || !simple(&a[1]) { continue; }
-                    let mut l = l.clone();
-                    let EK::Index(x, k) = &mut l.k else { unreachable!() };
-                    let r = a.pop().unwrap();
-                    **k = a.pop().unwrap();
-                    **x = a.pop().unwrap();
-                    l.sp = s.sp;
-                    s.k = SK::Assign(l, None, r);
-                    *has |= has::STORE;
-                }
-                SK::Expr(Expr { k: EK::Call(_, _, a, Callee::User(id)), .. }) if looping && a.len() == 2 => {
-                    let Some(l) = setters.get(id) else { continue };
-                    if !var(&a[0]).is_some_and(|v| local.contains(&v)) || a[1].ty != l.ty || !matches!(l.k, EK::Field(..)) { continue; }
-                    let mut l = l.clone();
-                    let EK::Field(x, _, field, _) = &mut l.k else { unreachable!() };
-                    let r = a.pop().unwrap();
-                    **x = a.pop().unwrap();
-                    *field = s.sp;
-                    l.sp = s.sp;
-                    s.k = SK::Assign(l, None, r);
-                    *has |= has::STORE;
+                SK::Match(m) => for arm in &mut m.arms { block(&mut arm.body, setters, tys, locals, has); },
+                SK::Expr(Expr { k: EK::Call(_, _, a, Callee::User(id)), .. }) => {
+                    let Some((l, v, stays)) = setters.get(id) else { continue };
+                    if a.iter().zip(&tys[*id]).any(|(a, t)| a.ty != *t) { continue; }
+                    let (sp, mut l, mut lets) = (s.sp, l.clone(), vec![]);
+                    for (i, x) in a.iter_mut().enumerate() {
+                        if !(*stays && i == *v) && !matches!(x.k, EK::Var(..) | EK::Int(_) | EK::Str(_)) {
+                            let (v, name) = (locals.len(), format!("arg{}", locals.len()));
+                            locals.push(x.ty.clone());
+                            let new = Expr { k: EK::Var(name.clone(), v), sp: x.sp, ty: x.ty.clone(), paren: false, height: 0, rg: x.rg };
+                            lets.push(Stmt { k: SK::Let(name, sp, sp, false, None, std::mem::replace(x, new), v), sp });
+                        }
+                    }
+                    // the place keeps its spans: an error in it is reported at the line of the function
+                    crate::lift::expr(&mut l, &mut |x| if let Some(v) = var(x) { *x = Expr { sp: x.sp, ..a[v].clone() } }, &mut |_| {});
+                    s.k = SK::Assign(l, None, a.swap_remove(*v));
+                    *has |= has::STORE | has::INDEX;
+                    let n = lets.len();
+                    b.splice(at - 1..at - 1, lets);
+                    at += n;
                 }
                 _ => {}
             }
         }
     }
-    for f in &mut p.funcs {
-        let local = own_vars(&f.body);
-        if !local.is_empty() { block(&mut f.body, &setters, &local, false, &mut f.has); }
-    }
+    let tys: Vec<Vec<Ty>> = p.funcs.iter().map(|f| f.locals[..f.nparams].to_vec()).collect();
+    for f in &mut p.funcs { block(&mut f.body, &setters, &tys, &mut f.locals, &mut f.has); }
 }
 
 /// Added to the address of an expression in `Keep::asked`, where it is asked for as a value that moves (`Keep::made`) or

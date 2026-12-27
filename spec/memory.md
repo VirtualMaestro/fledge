@@ -119,9 +119,13 @@ Memory is given back by regions, never one value at a time:
   `let b = [..]` directly in the function's body, stored once after that, also directly (`all.cur = b`), and otherwise
   only read, changed or filled with new values, is made in the loop's arena at once, so it counts like a value that a
   call made. See tests/memory/callee.fdg.
-  In compiled loops a two-argument call whose entire body is `w.field = value` can become a direct store
-  on a local object. This follows the same rules for sharing and freeing. Additional statements (including
-  invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
+  In compiled code a call of a function whose entire body stores one parameter into another one becomes that store:
+  `w.item = v`, `w.items[i] = v`, `m[k] = v`, also deeper, as `w.map.tiles[y*w.wide+x] = v`. So it follows the same
+  rules for sharing and freeing as the store written there. An index is made of parameters, their fields, literals,
+  `+`, `-` and `*`, a key only of a parameter. The arguments still run once, in order and before the place is found:
+  one that is a call stands in a `let` before the store. Additional statements
+  (including invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
+  See tests/memory/item_setter.fdg.
   A counted loop can also accumulate a number returned by a helper that first reads an element
   from an array field and replaces a text field on that element. The index must be the counter
   or its remainder by a positive constant. The compiler can lift this store into the loop.
