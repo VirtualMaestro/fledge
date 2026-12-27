@@ -55,6 +55,17 @@ fn mentions(te: &TyEx, tps: &[TParam]) -> bool {
         TyEx::Gen(_, _, a) => a.iter().any(|x| mentions(x, tps)),
     }
 }
+/// Is the type parameter `n` the error of a `T!E` in `te`?
+fn fails_with(te: &TyEx, n: &str) -> bool {
+    match te {
+        TyEx::Name(..) => false,
+        TyEx::Arr(x) | TyEx::Opt(x, _) => fails_with(x, n),
+        TyEx::Map(k, _, v) => fails_with(k, n) || fails_with(v, n),
+        TyEx::Res(v, e, _) => matches!(e.as_deref(), Some(TyEx::Name(m, _)) if m == n) || v.iter().any(|x| fails_with(x, n)),
+        TyEx::Fn(ps, r) => ps.iter().chain(r.iter().map(|r| &**r)).any(|x| fails_with(x, n)),
+        TyEx::Gen(_, _, a) => a.iter().any(|x| fails_with(x, n)),
+    }
+}
 /// Are all type parameters that `te` uses known?
 fn known(te: &TyEx, tps: &[TParam], b: &[Option<Ty>]) -> bool {
     tps.iter().zip(b).all(|(p, b)| b.is_some() || !mentions(te, std::slice::from_ref(p)))
@@ -82,7 +93,25 @@ fn bind(slot: &mut Option<Ty>, ty: &Ty) {
     }
 }
 
+/// Is all known that the check of an argument that waited needs? An inline function needs its parameters only.
+fn ready(a: &Expr, te: &TyEx, tps: &[TParam], b: &[Option<Ty>]) -> bool {
+    match te {
+        TyEx::Fn(ps, _) if matches!(a.k, EK::Fun(..)) => ps.iter().all(|x| known(x, tps, b)),
+        _ => known(te, tps, b),
+    }
+}
+
 impl<'a> Checker<'a> {
+    /// An argument that tells nothing about its type and needs to be told: `[]`, `{}`, `none`, or an array or map
+    /// whose first value is one of them.
+    fn waits(&self, e: &Expr) -> bool {
+        match &e.k {
+            EK::Array(v) => v.first().is_none_or(|x| self.waits(x)),
+            EK::Map(v) => v.first().is_none_or(|x| self.waits(&x.1)),
+            EK::Var(n, _) => is_none(e) && !self.is_local(n) && !self.consts.contains_key(n) && !self.variants.contains_key(n),
+            _ => false,
+        }
+    }
     /// Names of the generic functions and structs, before anything else is checked.
     pub(super) fn declare_generics(&mut self) {
         let g = self.gen.clone();
@@ -206,6 +235,13 @@ impl<'a> Checker<'a> {
             }
         }
     }
+    /// Type arguments to show in an error: those that are known, and for the others an int, or a str for the error
+    /// of a `T!E`. `tes`: the types that use them.
+    fn example<'t>(&self, tps: &[TParam], b: &[Option<Ty>], tes: impl Iterator<Item = &'t TyEx>) -> Vec<String> {
+        let tes: Vec<&TyEx> = tes.collect();
+        let other = |p: &TParam| if tes.iter().any(|t| fails_with(t, &p.name)) { "str" } else { "int" };
+        tps.iter().zip(b).map(|(p, t)| t.as_ref().map_or(other(p).to_string(), |t| self.name(t))).collect()
+    }
     /// The type `te` of the generic one in `home`, with what is known of its type parameters.
     fn bound_ty(&mut self, home: usize, tps: &[TParam], b: &[Option<Ty>], te: &TyEx) -> Ty {
         let env = tps.iter().zip(b).filter_map(|(p, t)| Some((p.name.clone(), t.clone()?))).collect();
@@ -246,6 +282,19 @@ impl<'a> Checker<'a> {
                     self.errs.push(d);
                     return false;
                 }
+            }
+        }
+        true
+    }
+    /// Report a type argument that is the error of a `T!E` in one of `tes` but no enum or str.
+    fn errors_fit<'t>(&mut self, tps: &[TParam], args: &[Ty], tes: impl Iterator<Item = &'t TyEx>, n: &str, sp: Span) -> bool {
+        let tes: Vec<&TyEx> = tes.collect();
+        for (p, t) in tps.iter().zip(args) {
+            let ok = matches!(t, Ty::Enum(..) | Ty::Str | Ty::Param(..) | Ty::Err) && self.wrap_of(t).is_none();
+            if !ok && tes.iter().any(|te| fails_with(te, &p.name)) {
+                let m = format!("`{}` of `{n}` is the error of a `T!{0}`, so it must be an enum or str; {} is not", p.name, self.name(t));
+                self.err("FDG0016", sp, m);
+                return false;
             }
         }
         true
@@ -378,7 +427,7 @@ impl<'a> Checker<'a> {
             self.err("FDG0016", sp, format!("`{n}` takes {} type argument(s): {n}{}, got {}", tps.len(), crate::parser::show_params(tps), tys.len()));
             return Ty::Err;
         }
-        if tys.iter().any(has_err) || !self.fits(tps, &tys, n, sp) {
+        if tys.iter().any(has_err) || !self.fits(tps, &tys, n, sp) || !self.errors_fit(tps, &tys, g.structs[t].1.fields.iter().map(|f| &f.2), n, sp) {
             return Ty::Err;
         }
         self.inst_struct(t, tys, sp)
@@ -403,6 +452,7 @@ impl<'a> Checker<'a> {
         }
         let mut b: Vec<Option<Ty>> = vec![None; tps.len()];
         let mut done = vec![false; args.len()];
+        let mut unknown = false;
         if let Some(x) = explicit {
             if x.len() != tps.len() {
                 self.err("FDG0016", nsp, format!("`{n}` takes {} type argument(s): {n}{}, got {}", tps.len(), crate::parser::show_params(tps), x.len()));
@@ -411,13 +461,19 @@ impl<'a> Checker<'a> {
             for (k, te) in x.iter().enumerate() {
                 b[k] = Some(self.stored(te));
             }
+            let tys: Vec<Ty> = b.iter().flatten().cloned().collect();
+            if !self.errors_fit(tps, &tys, f.params.iter().map(|p| &p.2).chain(&f.ret), n, nsp) {
+                return fail(self, args);
+            }
             for (k, a) in args.iter_mut().enumerate() {
                 let ty = self.bound_ty(home, tps, &b, &f.params[k].2);
                 self.want(a, &ty, &format!("argument {} of `{n}`", k + 1));
                 done[k] = true;
             }
         } else {
-            // first the arguments whose type does not depend on where they go, inline functions last
+            // first the arguments whose type does not depend on where they go, inline functions last. An `[]`, `{}`
+            // or `none`, and an inline function whose parameters nothing tells yet, wait for all the others
+            let mut late = vec![];
             for pass in 0..3 {
                 for (k, a) in args.iter_mut().enumerate() {
                     let kind = if matches!(a.k, EK::Fun(..)) { 2 } else { flexible(a) as usize };
@@ -429,16 +485,8 @@ impl<'a> Checker<'a> {
                         let ty = self.bound_ty(home, tps, &b, pt);
                         self.want(a, &ty, &format!("argument {} of `{n}`", k + 1));
                         done[k] = true;
-                    } else if let (EK::Fun(..), TyEx::Fn(fps, _)) = (&a.k, pt) {
-                        if fps.iter().all(|x| known(x, tps, &b)) {
-                            let ps: Vec<Ty> = fps.iter().map(|x| self.bound_ty(home, tps, &b, x)).collect();
-                            let ty = self.lambda(a, &ps, None);
-                            a.ty = ty.clone();
-                            self.unify(home, pt, &ty, tps, &mut b);
-                            done[k] = true;
-                        } else {
-                            self.expr(a, None);
-                        }
+                    } else if self.waits(a) || matches!((&a.k, pt), (EK::Fun(..), TyEx::Fn(..))) {
+                        late.push(k);
                     } else {
                         self.expr(a, None);
                         let ty = a.ty.clone();
@@ -446,25 +494,50 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            // the type that the result should have, for what is still unknown
-            if let (Some(h), Some(r)) = (hint, &f.ret) {
-                let mut more = vec![None; tps.len()];
-                self.unify(home, r, h, tps, &mut more);
-                b.iter_mut().zip(more).filter(|x| x.0.is_none()).for_each(|(x, m)| *x = m);
+            for with_result in [false, true] {
+                // the type that the result should have, for what is still unknown
+                if let (true, Some(h), Some(r)) = (with_result, hint, &f.ret) {
+                    let mut more = vec![None; tps.len()];
+                    self.unify(home, r, h, tps, &mut more);
+                    b.iter_mut().zip(more).filter(|x| x.0.is_none()).for_each(|(x, m)| *x = m);
+                }
+                // each one that is checked may tell what another waits for
+                while let Some(i) = late.iter().position(|&k| ready(&args[k], &f.params[k].2, tps, &b)) {
+                    let k = late.remove(i);
+                    let (a, pt) = (&mut args[k], &f.params[k].2);
+                    match pt {
+                        TyEx::Fn(fps, _) if matches!(a.k, EK::Fun(..)) && !known(pt, tps, &b) => {
+                            let ps: Vec<Ty> = fps.iter().map(|x| self.bound_ty(home, tps, &b, x)).collect();
+                            let ty = self.lambda(a, &ps, None);
+                            a.ty = ty.clone();
+                            self.unify(home, pt, &ty, tps, &mut b);
+                        }
+                        _ => {
+                            let ty = self.bound_ty(home, tps, &b, pt);
+                            self.want(a, &ty, &format!("argument {} of `{n}`", k + 1));
+                        }
+                    }
+                    done[k] = true;
+                }
             }
+            // nothing tells the types of these. Where an `[]` is the reason, the error below says what to write
+            unknown = late.iter().any(|&k| !matches!(args[k].k, EK::Fun(..)));
+            if !unknown {
+                late.iter().for_each(|&k| self.expr(&mut args[k], None));
+            }
+            late.iter().for_each(|&k| done[k] = true);
         }
         if let Some(k) = b.iter().position(|x| x.is_none()) {
-            if !args.iter().any(|a| has_err(&a.ty)) {
+            if !args.iter().zip(&done).any(|(a, done)| has_err(&a.ty) && !(unknown && *done)) {
                 let p = &tps[k].name;
-                let mut list: Vec<String> = tps.iter().map(|p| p.name.clone()).collect();
-                list[k] = "int".into();
+                let list = self.example(tps, &b, f.params.iter().map(|p| &p.2).chain(&f.ret));
                 let m = format!("the arguments do not tell what `{p}` of `{n}` is; write it: {n}[{}](...)", list.join(", "));
                 self.err("FDG0016", nsp, m);
             }
             return (None, Ty::Err);
         }
         let b: Vec<Ty> = b.into_iter().map(Option::unwrap).collect();
-        if b.iter().any(has_err) || !self.fits(tps, &b, n, nsp) {
+        if b.iter().any(has_err) || !self.fits(tps, &b, n, nsp) || !self.errors_fit(tps, &b, f.params.iter().map(|p| &p.2).chain(&f.ret), n, nsp) {
             return (None, Ty::Err);
         }
         let Some(inst) = self.inst_func(t, b, nsp) else { return (None, Ty::Err) };
@@ -490,13 +563,19 @@ impl<'a> Checker<'a> {
             }
         }
         let mut b: Vec<Option<Ty>> = vec![None; tps.len()];
-        for pass in [false, true] {
+        // as for a call: an `[]`, `{}` or `none` waits for the other fields
+        for pass in 0..3 {
             for (k, i) in inits.iter_mut().enumerate() {
                 let Some(f) = s.fields.iter().find(|f| f.0 == i.name) else { continue };
-                if flexible(&i.val) != pass {
+                let kind = if self.waits(&i.val) { 2 } else { flexible(&i.val) as usize };
+                if kind != pass {
                     continue;
                 }
-                if pass && known(&f.2, tps, &b) {
+                if pass == 2 && !known(&f.2, tps, &b) {
+                    done[k] = true; // the error below says what to write
+                    continue;
+                }
+                if pass > 0 && known(&f.2, tps, &b) {
                     let env = tps.iter().zip(&b).filter_map(|(p, t)| Some((p.name.clone(), t.clone()?))).collect();
                     let ty = self.within(home, env, |c| c.stored(&f.2));
                     self.want(&mut i.val, &ty, &format!("field `{}`", i.name));
@@ -512,16 +591,15 @@ impl<'a> Checker<'a> {
             // a wrong name says why a type is unknown
             let wrong: Vec<&Init> = inits.iter().filter(|i| !s.fields.iter().any(|f| f.0 == i.name)).collect();
             wrong.iter().for_each(|i| self.no_field(n, i, s.fields.iter().map(|f| f.0.as_str())));
-            if wrong.is_empty() && !inits.iter().any(|i| has_err(&i.val.ty)) {
-                let mut list: Vec<String> = tps.iter().map(|p| p.name.clone()).collect();
-                list[k] = "int".into();
+            if wrong.is_empty() && !inits.iter().any(|i| has_err(&i.val.ty) && !self.waits(&i.val)) {
+                let list = self.example(tps, &b, s.fields.iter().map(|f| &f.2));
                 let m = format!("the fields do not tell what `{}` of `{n}` is; write it: {n}[{}] {{ ... }}, or give the variable a type", tps[k].name, list.join(", "));
                 self.err("FDG0016", sp, m);
             }
             return Ty::Err;
         }
         let b: Vec<Ty> = b.into_iter().map(Option::unwrap).collect();
-        if b.iter().any(has_err) || !self.fits(tps, &b, n, sp) {
+        if b.iter().any(has_err) || !self.fits(tps, &b, n, sp) || !self.errors_fit(tps, &b, s.fields.iter().map(|f| &f.2), n, sp) {
             return Ty::Err;
         }
         self.inst_struct(t, b, sp)
@@ -553,7 +631,7 @@ impl<'a> Checker<'a> {
             return Some((usize::MAX, vec![], Ty::Err));
         }
         let b: Vec<Ty> = b.into_iter().map(Option::unwrap).collect();
-        if !self.fits(tps, &b, n, sp) {
+        if !self.fits(tps, &b, n, sp) || !self.errors_fit(tps, &b, f.params.iter().map(|p| &p.2).chain(&f.ret), n, sp) {
             return Some((usize::MAX, vec![], Ty::Err));
         }
         let i = self.inst_func(t, b, sp)?;

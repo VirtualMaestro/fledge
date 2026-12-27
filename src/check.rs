@@ -1504,7 +1504,7 @@ impl<'a> Checker<'a> {
             }
         };
         let bad = |t: &Ty| has_err(t) || self.wrap_of(t).is_some();
-        if bad(&w.val) || w.err.as_ref().is_some_and(|e| bad(e) || !matches!(e, Ty::Str | Ty::Enum(..))) || self.wraps.contains(&Some(w.clone())) {
+        if bad(&w.val) || w.err.as_ref().is_some_and(|e| bad(e) || !matches!(e, Ty::Str | Ty::Enum(..) | Ty::Param(..))) || self.wraps.contains(&Some(w.clone())) {
             return;
         }
         self.new_wrap(w);
@@ -1747,7 +1747,7 @@ impl<'a> Checker<'a> {
                     None => Ty::Str,
                     Some(e) => {
                         let t = self.stored(e);
-                        if !matches!(t, Ty::Enum(..) | Ty::Str | Ty::Err) || self.wrap_of(&t).is_some() {
+                        if !matches!(t, Ty::Enum(..) | Ty::Str | Ty::Param(..) | Ty::Err) || self.wrap_of(&t).is_some() {
                             self.err("FDG0006", *sp, format!("the error after `!` is an enum, found {}; `T!` alone holds a str", self.name(&t)));
                             return Ty::Err;
                         }
@@ -2018,11 +2018,16 @@ impl<'a> Checker<'a> {
     fn want(&mut self, e: &mut Expr, want: &Ty, what: &str) {
         // a value for a `T?` is mostly a T
         let hint = match self.wrap_of(want) {
-            Some((_, w)) if w.val != Ty::Void && !is_none(e) && !matches!(e.k, EK::Match(_)) => w.val,
+            Some((_, w)) if w.val != Ty::Void && !is_none(e) && !matches!(e.k, EK::Match(_)) && !(w.err.is_some() && self.gives_error(e)) => w.val,
             _ => want.val(),
         };
         self.expr(e, Some(&hint));
         self.same(e, want, what);
+    }
+    /// A call of a generic function that returns a `T!E`: what is wanted may tell its E too.
+    fn gives_error(&self, e: &Expr) -> bool {
+        let EK::Call(n, _, _, Callee::Unresolved) = &e.k else { return false };
+        self.gfuncs.get(n.as_str()).is_some_and(|&t| matches!(self.gen.funcs[t].1.ret, Some(TyEx::Res(..))))
     }
     /// Require that `e` can be stored as a `want`, and widen it if needed.
     fn same(&mut self, e: &mut Expr, want: &Ty, what: &str) {
@@ -3613,6 +3618,11 @@ impl<'a> Checker<'a> {
                         return self.snap(args, sp);
                     }
                     let ty = self.builtin(b, n, *nsp, args, hint);
+                    if b == B::Abs && matches!(ty, Ty::U64 | Ty::U128) {
+                        // never negative: the number itself, so no backend has an `abs` of these
+                        *e = args.pop().unwrap();
+                        return ty;
+                    }
                     if let Some((b, item)) = self.fold.take() {
                         let n = n.to_string();
                         let a = std::mem::take(args);
@@ -4897,8 +4907,8 @@ impl<'a> Checker<'a> {
                     let t = a[0].ty.clone();
                     return if self.need(&t, "num", "`abs`", a[0].sp) { t } else { Ty::Err };
                 }
-                if !matches!(a[0].ty, Ty::Int | Ty::Long | Ty::I128 | Ty::Float | Ty::F32 | Ty::Err) {
-                    self.err("FDG0006", a[0].sp, format!("`abs` takes int, long, i128, f64 or f32, found {}", self.name(&a[0].ty)));
+                if !a[0].ty.is_integer() && !a[0].ty.is_float() && a[0].ty != Ty::Err {
+                    self.err("FDG0006", a[0].sp, format!("`abs` takes a number, found {}", self.name(&a[0].ty)));
                     return Ty::Err;
                 }
                 a[0].ty.clone()
