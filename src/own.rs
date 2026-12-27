@@ -648,7 +648,8 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
             }
             // the arena of the caller takes only what is new (see `dyn_ok`)
             let ok = |e: &Expr| if matches!(to, Target::Loop(_)) { w.keepable(e, keep[t]) } else { w.keeps_as_is(e, keep[t]) || w.made(e) };
-            if site.boxed || !ok(site.value) || site.key.is_some_and(|k| !ok(k)) {
+            let refilled = site.place.is_some_and(|(l, op)| refilled(l, op, site.value).is_some());
+            if site.boxed || !(refilled || ok(site.value)) || site.key.is_some_and(|k| !ok(k)) {
                 drop = Some(t);
                 break;
             }
@@ -684,8 +685,9 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
             // or made there (`strict`)
             // in a function that takes the caller's arena, a value that is not made there by its literal was made by a call
             if let (None, Target::Outer | Target::OuterOr(_)) = (site.call, t) {
-                if !strict(site.value, &facts.values) && w.made(site.value) {
-                    k.made.insert(site.value, moved(p, &site.value.ty, &HashSet::new()));
+                let row = site.place.and_then(|(l, op)| refilled(l, op, site.value)).map(|t| format!("{t:?}"));
+                if !strict(site.value, &facts.values) && (row.is_some() || w.made(site.value)) {
+                    k.made.insert(site.value, moved(p, &site.value.ty, &row.into_iter().collect()));
                 }
             }
             if let (None, Target::Loop(n)) = (site.call, t) {
@@ -743,7 +745,8 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
         let born = root(place).is_some_and(|v| tops.contains(&v));
         let mine = !born && (*whole || var(place).is_some_and(|v| own.contains(&v)) || young(place));
         // a value that a call made new (`made`), or a variable that ends here, moves to the caller's arena (tn_keep_made)
-        let ok = |e: &Expr| strict(e, values) || ends(p, values, f, e, s) || new_value(p, values, e, 0) && movable(p, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
+        let refilled = matches!(&s.k, SK::Assign(l, op, r) if refilled(l, *op, r).is_some());
+        let ok = |e: &Expr| strict(e, values) || refilled || ends(p, values, f, e, s) || new_value(p, values, e, 0) && movable(p, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
         mine || !*boxed && ok(value) && key.is_none_or(|k| strict(k, values))
     })
 }
@@ -1109,6 +1112,7 @@ struct Puts {
     unknown: Vec<Ty>,
     /// the functions that it calls or makes a function value of
     calls: Vec<usize>,
+    rows: Vec<String>,
 }
 /// `Puts` of the whole program (`Facts::seconds`)
 #[derive(Default)]
@@ -1117,20 +1121,29 @@ pub struct Seconds {
     into: HashMap<String, Vec<(usize, Ty)>>,
     unknown: Vec<(usize, Ty)>,
     calls: Vec<Vec<usize>>,
+    /// the types of the items that each function puts into a second array (`refilled`)
+    rows: Vec<Vec<String>>,
 }
 impl Seconds {
     /// May a call of function `from` end up in a call of `to`?
     fn reaches(&self, from: usize, to: usize) -> bool {
+        self.reached(from)[to]
+    }
+    fn reached(&self, from: usize) -> Vec<bool> {
         let (mut seen, mut todo) = (vec![false; self.calls.len()], vec![from]);
         while let Some(g) = todo.pop() {
-            if g == to {
-                return true;
-            }
             if !std::mem::replace(&mut seen[g], true) {
                 todo.extend(&self.calls[g]);
             }
         }
-        false
+        seen
+    }
+    /// The types of the items that `g` and the functions it calls put into a second array
+    fn refills(&self, g: usize) -> Vec<String> {
+        if self.rows.iter().all(|r| r.is_empty()) {
+            return vec![];
+        }
+        self.reached(g).iter().zip(&self.rows).filter(|(r, _)| **r).flat_map(|(_, r)| r.clone()).collect()
     }
     pub fn new(p: &Prog, values: &Vals) -> Seconds {
         let mut all = Seconds::default();
@@ -1150,6 +1163,7 @@ impl Seconds {
             puts.calls.sort_unstable();
             puts.calls.dedup();
             all.calls.push(puts.calls);
+            all.rows.push(puts.rows);
         }
         all
     }
@@ -1157,6 +1171,9 @@ impl Seconds {
 impl Puts {
     fn block(&mut self, p: &Prog, values: &Vals, b: &[Stmt]) {
         for s in b {
+            if let SK::Assign(l, op, r) = &s.k {
+                self.rows.extend(refilled(l, *op, r).map(|t| format!("{t:?}")));
+            }
             if let SK::Assign(Expr { k: EK::Field(x, ..) | EK::Index(x, _), .. }, _, r) = &s.k {
                 self.put(p, values, &x.ty, r);
                 if let (Ty::Map(..), SK::Assign(Expr { k: EK::Index(_, key), .. }, ..)) = (&x.ty, &s.k) {
@@ -1329,6 +1346,14 @@ fn gone(p: &Prog, t: &Ty, shared: &HashSet<String>) -> HashSet<String> {
 }
 fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> HashSet<String> {
     let mut shared = HashSet::new();
+    // what a function that is called here gives a second place
+    if w.sites.iter().any(|s| s.call.is_some()) {
+        let all = w.facts.seconds.get_or_init(|| Seconds::new(p, w.facts.values()));
+        for site in w.sites.iter().filter(|s| s.call.is_some()) {
+            let EK::Call(_, _, _, Callee::User(g)) = &site.value.k else { continue };
+            shared.extend(all.refills(*g));
+        }
+    }
     for site in w.sites.iter().filter(|s| k.stores.contains_key(&s.stmt) || s.push.is_some_and(|e| k.pushes.contains_key(&e))) {
         // what a call made for this store, and a variable born for it, has no other place
         if !k.made.contains_key(&(site.value as *const Expr)) {
@@ -1483,13 +1508,34 @@ fn aliases(e: &Expr, born: &HashSet<usize>, shared: &mut HashSet<String>) {
     }
 }
 
-/// A copy of a grid of numbers shares only the row pointers. Restrict
-/// the rows to scalars so there are no other reachable heap types.
+/// `copy(a)`, `filter(a, f)` or a part of an array of arrays or structs: the new array alone is new, its items are those of
+/// a. Gives a and the type of the items.
 fn shallow_copy(e: &Expr) -> Option<(&Expr, &Ty)> {
-    let EK::Call(_, _, a, Callee::Builtin(B::Copy)) = &e.k else { return None };
+    let EK::Call(_, _, a, Callee::Builtin(b)) = &e.k else { return None };
     let Ty::Arr(row) = &e.ty else { return None };
-    if !matches!(&**row, Ty::Arr(t) if scalar(t)) { return None; }
-    Some((&a[0], row))
+    let good = match b {
+        B::Copy => matches!(&**row, Ty::Arr(t) if scalar(t)),
+        B::Filter | B::Slice => matches!(&**row, Ty::Arr(_) | Ty::Struct(_)) && a[0].ty == e.ty,
+        _ => false,
+    };
+    good.then(|| (&a[0], &**row))
+}
+/// `w.items = filter(w.items, f)`: the type of the items. They are as old as the place says, so the new array may go into
+/// any arena that is older than w, also from a function that stores into the data of its parameters.
+fn refilled<'a>(l: &Expr, op: Option<Op>, r: &'a Expr) -> Option<&'a Ty> {
+    fn same(a: &Expr, b: &Expr) -> bool {
+        match (&a.k, &b.k) {
+            (EK::Var(_, x), EK::Var(_, y)) => x == y,
+            (EK::Field(x, _, _, i), EK::Field(y, _, _, j)) => i == j && x.ty == y.ty && same(x, y),
+            (EK::Index(x, i), EK::Index(y, j)) => matches!(x.ty, Ty::Arr(_)) && same(x, y) && match (&i.k, &j.k) {
+                (EK::Int(i), EK::Int(j)) => i == j,
+                _ => var(i).is_some() && var(i) == var(j),
+            },
+            _ => false,
+        }
+    }
+    let (from, row) = shallow_copy(r)?;
+    (op.is_none() && !matches!(l.k, EK::Var(..)) && same(l, from)).then_some(row)
 }
 
 /// Kinds of shapes, as in tn_drop_v of src/runtime.c
