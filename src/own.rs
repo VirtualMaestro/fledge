@@ -510,7 +510,7 @@ struct Walk<'a> {
     /// loops around the declaration of each variable, outermost first
     decl: HashMap<usize, Vec<*const Stmt>, Quickly>,
     sites: Vec<Site<'a>>,
-    /// every `let` with its value and the loops around it
+    /// every `let` with its value and the loops around it, also a `var` that is never set
     lets: Vec<(&'a Stmt, usize, &'a Expr, Vec<*const Stmt>)>,
     /// the variable of each `for x in a` with a (not one that makes its items, see `lazy_split`), and each `let` that never
     /// changes with its value
@@ -530,6 +530,16 @@ struct Walk<'a> {
     takes: Vec<Site<'a>>,
     /// the loops of regions of calls (regions.rs)
     regions: HashSet<*const Stmt>,
+    /// variables that an assignment sets; a `var` that is not among them is a `let`
+    set: HashSet<usize>,
+}
+
+/// The variables that a body sets after their `let` or `var`
+fn set_later(b: &[Stmt], out: &mut HashSet<usize>) {
+    for s in b {
+        if let SK::Assign(l, ..) = &s.k { out.extend(var(l)); }
+        blocks(s).into_iter().for_each(|b| set_later(b, out));
+    }
 }
 
 /// The loops of regions of calls in a body (regions.rs)
@@ -578,7 +588,8 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     if loops.is_empty() && !takes {
         return Keep::default();
     }
-    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body) };
+    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new() };
+    set_later(&f.body, &mut w.set);
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
     let own = own_vars(&f.body);
@@ -1622,7 +1633,7 @@ impl<'a> Walk<'a> {
             self.take(e, s, around);
         }
         match &s.k {
-            SK::Let(_, _, _, false, _, e, id) => {
+            SK::Let(_, _, _, changes, _, e, id) if !changes || !self.set.contains(id) && !scalar(&e.ty) && !self.p.is_value(&e.ty) => {
                 self.lets.push((s, *id, e, around.clone()));
                 self.names.push((*id, e));
             }

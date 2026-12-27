@@ -42,6 +42,7 @@ Memory is given back by regions, never one value at a time:
   - a push, an `insert`, a map store or a text that grows with `+=` takes its new memory from that arena;
   - a str variable set in such a loop keeps one buffer, which the next value overwrites as long as nothing has
     read the old one.
+  - a `var` that nothing sets again counts as a `let`.
 - **Large data.** Items of arrays and tables of maps of more than 4 KB come from `malloc` or `mmap`. They are
   listed in their region and freed with it. The region is always that of the array or map they belong to. Builds
   with `--emit-c` and `-fsanitize=address` stop with a message where that is not so; tests/memory.sh makes them.
