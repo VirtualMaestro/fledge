@@ -1,0 +1,26 @@
+for u in g.units { u.state = Walk([i, u.id]) }
+for u in g.units { u.state = Fight(i, 1) }
+for u in g.units { u.target = g.units[(u.id+i)%10] }
+for u in g.units { push(g.evs, Ev { kind: "hit", who: u.id, at: [i] }) }; for e in g.evs { g.units[e.who].s += len(e.at) }; g.evs = []
+for u in g.units { push(g.evs, Ev { kind: "hit", who: u.id, at: [i] }) }; while len(g.evs)>0 { let e = pop(g.evs); g.units[e.who].s += len(e.at) }
+g.grid = {}; for u in g.units { if !has(g.grid, u.id%4) { g.grid[u.id%4] = [] }; push(g.grid[u.id%4], u.id) }
+for u in g.units { g.seen["u"+str(u.id)] = Ev { kind: "s"+str(i), who: i, at: [] } }
+for u in g.units { u.buff["b"+str(i%50)] = i; if len(u.buff)>5 { u.buff = {} } }
+for u in g.units { u.buff["b"+str(i%50)] = i; if has(u.buff, "b"+str((i+45)%50)) { remove(u.buff, "b"+str((i+45)%50)) } }
+for u in g.units { u.note = "n"+str(i) }
+for u in g.units { u.f = x => x+i }
+for u in g.units { push(u.items, Item { name: "i"+str(i), n: 1 }); if len(u.items)>5 { remove(u.items, 0) } }
+for u in g.units { push(u.items, Item { name: "i"+str(i), n: 1 }) ; sort_by(u.items, x => x.n); if len(u.items)>5 { pop(u.items) } }
+for u in g.units { u.items = sorted_by(u.items, x => x.n); if len(u.items)<3 { push(u.items, Item { name: "x", n: i }) } }
+for c in 0..4 { g.cells[c] = [] }; for u in g.units { push(g.cells[u.id%4], u.id) }
+g.cells = map(range(0, 4), c => [c, i])
+for u in g.units { u.path = map(u.path, x => x+1); if len(u.path)<4 { push(u.path, i) } }
+for u in g.units { u.path = u.path[1..]; push(u.path, i) }
+push(g.undo, [i, 1, 2]); if len(g.undo)>20 { remove(g.undo, 0) }
+push(g.log, "tick "+str(i)); if len(g.log)>20 { g.log = g.log[10..] }
+g.best = none; for u in g.units { if u.s>=0 { g.best = u } }
+push(g.pool, pop(g.units)); push(g.units, pop(g.pool))
+pop(g.units); push(g.units, unit(i%10))
+g.units[i%10] = unit(i%10)
+for u in g.units { match u.state { Idle => { u.state = Walk([i]) } Walk(p) => { u.state = Fight(len(p), i) } Fight(a, b) => { u.state = Idle } } }
+for u in g.units { let c = copy(u.path); push(c, i); u.path = c; if len(c)>9 { u.path = [] } }

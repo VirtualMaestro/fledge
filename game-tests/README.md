@@ -5,7 +5,7 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 
 ## What was sent to the author
 
-24 pull requests and 8 issues, all open on 26 December 2026. The texts are in `outbox/`.
+39 pull requests and 8 issues. On 27 December 2026 all pull requests but #54 are in main, issue #4 is closed. The texts are in `outbox/`.
 
 | Pull request | In short |
 |---|---|

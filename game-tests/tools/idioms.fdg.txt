@@ -1,0 +1,19 @@
+enum State { Idle, Walk([int]), Fight(int, int) }
+struct Ev { kind: str, who: int, at: [int] }
+struct Item { name: str, n: int }
+struct Unit { id: int, path: [int], s: int, state: State, target: Unit?, items: [Item], buff: {str: int}, note: str?, f: fn(int) -> int }
+struct Game { units: [Unit], evs: [Ev], pool: [Unit], grid: {int: [int]}, seen: {str: Ev}, log: [str], cells: [[int]], n: int, best: Unit?, undo: [[int]] }
+
+fn unit(i: int) -> Unit = Unit { id: i, path: [], s: 0, state: Idle, target: none, items: [], buff: {}, note: none, f: x => x }
+
+fn step(g: Game, i: int) {
+	@
+}
+
+fn main() {
+	let g = Game { units: map(range(0, 10), i => unit(i)), evs: [], pool: [], grid: {}, seen: {}, log: [], cells: [[], [], [], []], n: 0, best: none, undo: [] }
+	for i in 0..int(args()[0]) {
+		step(g, i)
+	}
+	print(g.units[3].s+len(g.units[3].path)+len(g.evs)+g.n)
+}
