@@ -68,6 +68,12 @@ python3 "$here/net/waits.py" "$dir/waits" || { echo "FAIL handlers that wait"; b
 python3 "$here/net/client.py" "$dir/client" || { echo "FAIL client"; bad=1; }
 python3 "$here/net/client.py" "$dir/client" FLEDGE_HTTP_LIBCURL=1 || { echo "FAIL client through libcurl"; bad=1; }
 FLEDGE_HTTP_LIBCURL=1 "$fledge" test "$here/net/ok/http_test.fdg" > "$dir/log" 2>/dev/null || { echo "FAIL http_test through libcurl: $(cat "$dir/log")"; bad=1; }
+# websocket server against frames that no good client sends
+p=$(port)
+"$fledge" run "$here/net/ws_server.fdg" $p 2> "$dir/err" &
+pid=$!
+wait_port $p && python3 "$here/net/ws_frames.py" $p || { echo "FAIL websocket frames: $(cat "$dir/err")"; bad=1; }
+kill $pid; wait $pid 2>/dev/null; pid=
 # websocket server against Node's WebSocket client, when Node 22 or newer is there
 if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
     p=$(port)
@@ -142,5 +148,16 @@ m="$dir/mails/1.eml"
 # -U: grep on Windows would take the CR of each line away first
 grep -qU 'RCPT <you@example.com>,<them@example.com>' "$m" && grep -qU 'Subject: =?UTF-8?B?R3LDvMOfZQ==?=' "$m" &&
     grep -qU '^\.\.dot line' "$m" && grep -qU $'^line one\r$' "$m" || { echo "FAIL mail text: $(cat "$m")"; bad=1; }
+# names, long lines, many recipients: a server of its own, so that the files count from 1
+kill $pid; wait $pid 2>/dev/null; pid=
+p=$(port)
+mkdir -p "$dir/forms"
+python3 "$here/net/smtp.py" $p "$dir/forms" &
+pid=$!
+wait_port $p || { echo "FAIL smtp server did not start"; bad=1; }
+no='write an address as a@example.com or Name <a@example.com>'
+want=$'ok\nok\nok\nok\nthe message has a zero byte, which mail cannot carry\n'"$no"$'\n'"$no"
+got=$("$fledge" run "$here/net/mail_forms.fdg" $p 2>&1); [ "$got" = "$want" ] || { echo "FAIL mail forms: $got"; bad=1; }
+python3 "$here/net/mail_forms.py" "$dir"/forms/*.eml || bad=1
 kill $pid; wait $pid 2>/dev/null; pid=
 exit $bad
