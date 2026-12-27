@@ -2557,10 +2557,12 @@ TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
     return a;
 }
 TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) {
-    if (s && s->f && n >= 0 && n * size <= TN_SMALL) { // one block, maybe a freed one
-        tn_arr *a = tn_alloc_in(s, (int64_t)sizeof(tn_arr) + n * size);
+    // Header and items are two blocks, maybe freed ones: a push leaves the items behind and keeps the header, and freed
+    // blocks are not joined again. As one block, `let x = [i]`, `push(x, i)`, `w.xs = x` would need a new one each round.
+    if (s && s->f && n >= 0 && n * size <= TN_SMALL) {
+        tn_arr *a = tn_alloc_in(s, (int64_t)sizeof(tn_arr));
         a->len = a->cap = (int32_t)n;
-        a->p = n ? a + 1 : 0;
+        a->p = n ? tn_alloc_in(s, n * size) : 0;
         return a;
     }
     tn_use(s); tn_arr *a = tn_arr_new(n, size, line); tn_unuse(s); return a;
@@ -4685,6 +4687,19 @@ TN void tn_side_enter_ks(tn_side *s, tn_side *ks) {
     ks->cur0 = ks->cur; ks->chunk0 = ks->chunk; ks->f = TN_FREES_ON; ks->np = 0; ks->by = s;
     s->over = ks;
 }
+// a block of 8 * k bytes is free now
+static inline __attribute__((always_inline)) void tn_freed(tn_frees *f, void *p, int64_t k) {
+    tn_fstack *l = &f->free[k];
+    if (l->n == l->cap) {
+        int32_t cap = l->cap ? l->cap * 2 : 16;
+        void **v = realloc(l->v, (size_t)cap * sizeof(void *));
+        if (!v) return;
+        l->v = v; l->cap = cap;
+    }
+    if (!f->listed[k]) { f->listed[k] = 1; f->used[f->nused++] = (int16_t)k; }
+    l->v[l->n++] = p;
+    TN_POISON(p, k << 3); // values of this round may read it until now
+}
 // at the start of each round: what earlier rounds freed can be used again
 TN_COLD TN_FAR void tn_side_round_slow(tn_side *s) {
     tn_frees *f = s->f;
@@ -4693,17 +4708,8 @@ TN_COLD TN_FAR void tn_side_round_slow(tn_side *s) {
     if (f <= TN_FREES_ON || !f->np) return;
     for (int64_t i = 0; i < f->np; i += 2) { // a value appends its blocks
         intptr_t what = (intptr_t)f->pend[i + 1];
-        if (what & TN_NOTE_VALUE) { tn_drop_v(s, f->pend[i], (const int32_t *)(what - TN_NOTE_VALUE), 1, 0); continue; }
-        tn_fstack *l = &f->free[what >> 1];
-        if (l->n == l->cap) {
-            int32_t cap = l->cap ? l->cap * 2 : 16;
-            void **v = realloc(l->v, (size_t)cap * sizeof(void *));
-            if (!v) continue;
-            l->v = v; l->cap = cap;
-        }
-        if (!f->listed[l - f->free]) { f->listed[l - f->free] = 1; f->used[f->nused++] = (int16_t)(l - f->free); }
-        l->v[l->n++] = f->pend[i];
-        TN_POISON(f->pend[i], what << 2); // values of this round may read it until now
+        if (what & TN_NOTE_VALUE) tn_drop_v(s, f->pend[i], (const int32_t *)(what - TN_NOTE_VALUE), 1, 0);
+        else tn_freed(f, f->pend[i], what >> 1);
     }
     f->np = 0; s->np = 0;
 }
@@ -4733,10 +4739,12 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
         int64_t size = d[i + 1], b = (int64_t)a->cap * size;
         if (d[i + 2]) for (int32_t j = 0; j < a->len; j++) tn_drop_v(s, ((void **)a->p)[j], d, d[i + 2], depth + 1);
         if (b <= TN_SMALL && __builtin_expect(__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED) != 0, 0)) tn_loose_forget(a);
-        if (a->p == (void *)(a + 1)) { tn_pend(s, a, (int64_t)sizeof(tn_arr) + b); return; } // one block
+        // one block, or two that lie side by side (tn_arr_new_in): freed as two. In wasm32 the header has 12 bytes, so that
+        // only the items of one block begin right after it, and not at a multiple of 8
+        if (sizeof(tn_arr) % 8 && a->p == (void *)(a + 1)) { tn_pend(s, a, (int64_t)sizeof(tn_arr) + b); return; }
         if (b > TN_SMALL && !tn_unbig(s, a) && !tn_loose_drop(a, size)) return;
-        if (a->p && b <= TN_SMALL && tn_young_in(a->p, s)) tn_pend(s, a->p, b);
-        tn_pend(s, a, sizeof(tn_arr));
+        if (a->p && b > 0 && b <= TN_SMALL && (a->p == (void *)(a + 1) || tn_young_in(a->p, s))) tn_freed(s->f, a->p, (b + 7) >> 3);
+        tn_freed(s->f, a, (int64_t)(sizeof(tn_arr) + 7) >> 3);
         return;
     }
     case 3: {
