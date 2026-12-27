@@ -1,0 +1,23 @@
+const fs = require("fs"), path = require("path"), vscode = require("vscode");
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+exports.run = async () => {
+  const log = (...a) => console.log("DIAG", vscode.version, ...a.map((x) => JSON.stringify(x)));
+  await vscode.workspace.getConfiguration("fledge").update("path", process.env.FLEDGE_UNDER_TEST, vscode.ConfigurationTarget.Global);
+  const file = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, "p.fdg");
+  fs.writeFileSync(file, "fn main() {\n\tprint(1)\n}\n");
+  const doc = await vscode.workspace.openTextDocument(file);
+  const ed = await vscode.window.showTextDocument(doc);
+  await wait(4000);
+  const c = vscode.workspace.getConfiguration("editor", doc);
+  log("config", c.get("formatOnSave"), c.get("formatOnSaveMode"), c.get("defaultFormatter"), c.inspect("formatOnSave"));
+  const dirty = (n) => ed.edit((e) => e.replace(new vscode.Range(1, 0, 1, doc.lineAt(1).text.length), `    print( ${n} )`));
+  const line = () => fs.readFileSync(file, "utf8").split("\n")[1];
+  await dirty(1);
+  log("provider", ((await vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", doc.uri, { tabSize: 4, insertSpaces: false })) || []).length);
+  await doc.save(); log("doc.save at once", line());
+  await wait(1500); log("later", line(), doc.isDirty, doc.lineAt(1).text);
+  await dirty(2); await wait(1500); await doc.save(); log("doc.save after a wait", line());
+  await dirty(3); await vscode.commands.executeCommand("workbench.action.files.save"); log("save command", line());
+  await dirty(4); await vscode.commands.executeCommand("editor.action.formatDocument"); log("format command", doc.lineAt(1).text);
+  log("active", vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.fileName === file, vscode.window.state.focused);
+};
