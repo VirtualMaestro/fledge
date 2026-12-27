@@ -31,9 +31,10 @@ fn has_ext(props: ptr, n: long, name: str) -> bool {
 	return false
 }
 
-// keeps the warnings and errors of the debug messenger
-fn note(msgs: [str], severity: int, data: ptr) -> bool {
-	if severity>=vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT {
+// keeps the warnings and errors of the debug messenger. Not the general ones: the loader warns about the layers and
+// drivers of the machine, as on Windows about a registry key without layers
+fn note(msgs: [str], severity: int, types: long, data: ptr) -> bool {
+	if severity>=vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT&&types!=vk.DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT {
 		push(msgs, vk.text(vk.get_DebugUtilsMessengerCallbackDataEXT_pMessage(data)))
 	}
 	return false
@@ -82,7 +83,7 @@ fn instance(m: ptr, msgs: [str], cb: fn(int, long, ptr) -> bool) -> [ptr]! {
 	// the callback, through the loader: a message of our own
 	let data = vk.new_DebugUtilsMessengerCallbackDataEXT(m)
 	vk.DebugUtilsMessengerCallbackDataEXT_pMessage(data, vk.cstr(m, "hello from Fledge"))
-	vk.SubmitDebugUtilsMessageEXT(inst, vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT, vk.DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, data)
+	vk.SubmitDebugUtilsMessageEXT(inst, vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT, vk.DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT, data)
 	assert len(msgs)==1&&msgs[0]=="hello from Fledge"
 	pop(msgs)
 	print("debug messenger ok")
@@ -451,7 +452,7 @@ fn run(spirv: str) -> ! {
 	let m = vk.arena()
 	let msgs: [str] = []
 	// the callback lives as long as the messenger: made here, in the outermost function
-	let cb: fn(int, long, ptr) -> bool = (s, t, d) => note(msgs, s, d)
+	let cb: fn(int, long, ptr) -> bool = (s, t, d) => note(msgs, s, t, d)
 	let im = instance(m, msgs, cb)?
 	let inst = im[0]
 	let g = device(m, inst)?

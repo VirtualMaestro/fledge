@@ -478,7 +478,7 @@ fn draw(g: triangle.Gpu, module: ptr, s: scene.Scene) -> [u8]! {
 fn run(spirv: str, dir: str) -> ! {
 	let m = vk.arena()
 	let msgs: [str] = []
-	let note: fn(int, long, ptr) -> bool = (a, b, d) => triangle.note(msgs, a, d)
+	let note: fn(int, long, ptr) -> bool = (a, b, d) => triangle.note(msgs, a, b, d)
 	let inst = triangle.instance(m, msgs, note)?
 	let g = triangle.device(m, inst[0])?
 	let module = triangle.shader(g, spirv)?

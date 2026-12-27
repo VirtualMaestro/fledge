@@ -1,6 +1,10 @@
 // Many runtime errors in calls of geo.fdg (tests/export_langs.sh): 1000 in a row, on 8 threads at once, with floating
 // point values and the rounding mode held across them, and one in a callback inside a call. On Windows the test also builds
 // it with Control Flow Guard and, where the processor has them, shadow stacks: both watch the jump out of a failed call.
+#ifdef _WIN32 // GetProcessMitigationPolicy came with Windows 8, and some MinGW-w64 take an older one
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
 #include <fenv.h>
 #include <stdint.h>
 #include <stdio.h>

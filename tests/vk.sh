@@ -12,7 +12,7 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP vk: no Vulkan driver on the Windows runner"; exit 0 ;; esac
+[ -n "$CI" ] && case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP vk: no Vulkan driver on the Windows runner"; exit 0 ;; esac
 
 # Linux CI (or no /dev/dri): lavapipe only; other ICDs that fail to open a device warn through the loader, which
 # the triangle test counts as a validation message
