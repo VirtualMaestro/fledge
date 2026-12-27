@@ -30,6 +30,12 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#38](https://github.com/chromealex/fledge/pull/38) [text](outbox/pull-request-place-first.md) | the compiler panicked on `f(node, c ? 1 : 2)`; `w.tree.k = turn(w)` wrote into freed memory |
 | [#39](https://github.com/chromealex/fledge/pull/39) [text](outbox/pull-request-deleted-in-loop.md) | a release build missed FDG1035 in a loop over an array field of a deleted struct |
 | [#40](https://github.com/chromealex/fledge/pull/40), on #36 [text](outbox/pull-request-item-setters.md) | a function that only sets an array item kept every value that it replaced |
+| [#41](https://github.com/chromealex/fledge/pull/41) [text](outbox/pull-request-array-blocks.md) | an array that grew after it was made left 60 bytes a round in a loop that frees |
+| [#42](https://github.com/chromealex/fledge/pull/42) [text](outbox/pull-request-stream-values.md) | `w.rows = map(stream, f)` in a loop kept every array and freed nothing |
+| [#43](https://github.com/chromealex/fledge/pull/43) [text](outbox/pull-request-insert-older.md) | a loop with `insert` into an older array freed nothing |
+| [#44](https://github.com/chromealex/fledge/pull/44) [text](outbox/pull-request-store-in-branch.md) | a list made and stored in a branch of `if` or `match`: the loop freed nothing |
+| `fix-text-in-round` [text](outbox/pull-request-text-in-round.md) | a loop that only builds a text with `+=` and stores it freed nothing |
+| `fix-var-never-set` [text](outbox/pull-request-var-never-set.md) | `var a = []` that is never set again was not planned like `let` |
 | **Standard modules** | |
 | [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
 | [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |
@@ -177,3 +183,8 @@ first long run found a bug in #16: `push(w.a, wrap(node(i)).opt??w.a[0])` kept a
 `tools/setter_fuzz.py` calls many functions that only store into their parameter; `tools/growth_fuzz.sh COMPILER SEED` prints how many
 bytes a round such a program keeps while its live data stays as large, and `tools/reduce_growth.py` makes the program smaller.
 They found `fix-item-setters` (`outbox/pull-request-item-setters.md`).
+
+`tools/fresh_growth.py COMPILER SEED` writes loops of some 100 kinds of statements that store only new values, each into one
+place, so memory must stay flat; any growth is a find. It leaves out the limits that spec/memory.md names. With all open
+branches 265 programs were run: two grew, both by such a limit (an older value that moves to another place).
+Measure peaks with `tools/peak.c`, not from a Python program: a child never shows less than its parent used.

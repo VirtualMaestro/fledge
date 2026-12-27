@@ -100,8 +100,9 @@ C, seed = sys.argv[1], int(sys.argv[2]); r = random.Random(seed)
 if 'SOLO' in os.environ: ids = [int(os.environ['SOLO'])]; seed = 'solo'; b = '\t\t'+'\n\t\t'.join(re.sub(r'\bB\b', 'u', re.sub(r'\bA\b', 'v', ST[ids[0]])).split('; '))+'\n'
 else:
     # known limits (spec/memory.md): a value that a function put together with pushes, and a function that stores next to
-    # a store in the loop, a stored closure, `filter` of a list whose items stay
-    known = () if 'ALL' in os.environ else [i for i, t in enumerate(ST) if re.search(r'= nodes\((i|3|2)|^(upd|updbox|grow|setcur)\(|renew|updbox|w\.f = |filter\(w\.list', t)]
+    # a store in the loop, a stored closure, `filter` of a list whose items stay,
+    # and values that move from one older place to another
+    known = () if 'ALL' in os.environ else [i for i, t in enumerate(ST) if re.search(r'= nodes\((i|3|2)|^(upd|updbox|grow|setcur)\(|renew|updbox|w\.f = |filter\(w\.list|w\.boxes\[1\] = A|pop\(w\.boxes|remove\(w\.lists\[0\], 0\); push', t)]
     ids = [r.choice([i for i in range(len(ST)) if i not in known]) for _ in range(r.randint(2, 7))]; b = body(ids, r)
     if len(sys.argv) > 3: b = body([ids[int(x)] for x in sys.argv[3:]], random.Random(0))
 if os.environ.get('SHOW'): print((HEAD+b+TAIL).replace('ROUNDS', os.environ['SHOW'])); sys.exit()
