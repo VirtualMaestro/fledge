@@ -11,7 +11,7 @@ Colours are ANSI codes. They are left out when stdout is no terminal, or NO_COLO
 | `color(s, name)`, `background(s, name)` | s in a colour: black, red, green, yellow, blue, magenta, cyan, white, gray, "bright red" ... "bright white" |
 | `rgb(s, r, g, b)` | s in any colour |
 | `bold(s)`, `dim(s)`, `underline(s)` | |
-| `strip(s)` | s without escape codes |
+| `strip(s)` | s without escape codes: colours, cursor, titles, links |
 | `set_color(on)` | colours on or off, whatever the environment says |
 | `is_terminal()` | whether stdout is a terminal |
 | `width()`, `height()` | size in cells; 80 x 24 when unknown |
@@ -25,7 +25,9 @@ Colours are ANSI codes. They are left out when stdout is no terminal, or NO_COLO
 
 Keys are the character typed ("a", "A", "é", "?") or a name: "enter", "tab", "backspace", "escape", "space",
 "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "insert", "delete", "f1" to "f12",
-"shift+tab", "ctrl+a" to "ctrl+z". Without raw mode keys come after Enter.
+"shift+tab", "ctrl+a" to "ctrl+z"; with Alt "alt+a", "alt+enter", "alt+ctrl+a". A key without a name here gives
+"unknown". Terminals send Alt and a key as Escape and the key at once, so Escape and a key within 30 ms count as Alt.
+Without raw mode keys come after Enter.
 
 ```
 use terminal
