@@ -320,9 +320,11 @@ A node that is in an array or map when the whole array or map is replaced stays 
   callbacks, concurrency, exports or active struct invariants keep each store in the loop.
   Other field appends and appends to individual array or map items can copy every prefix and use quadratic
   space. For those, build the text in a local variable or collect an array and `join` it at the end.
-- Texts of more than 64 KB come from `malloc` and are freed only at exit. A loop that reads a large file in each round and stores the whole
-  text into older data (a map or array made before the loop, also inside a struct) keeps every copy, also the replaced ones.
-  Read the file once before the loop, or store only what you need from it (numbers, short pieces), not the whole text.
+- Texts of more than 4 KB that a loop replaces in older data (a field, an array item, a map entry) are freed only with that
+  data: 3000 rounds of `d.t = base+str(i)` with 10 KB texts take 31 MB, with 4 KB texts nothing. A text in a variable of the
+  round or of the function has no such limit: `let t = read_file(p)` and `t = base+str(i)` stay flat at any size. So work on a
+  large text in a variable, and store only what you need from it (numbers, short pieces), or let the data end with the
+  function that made it. `run --interpret` frees replaced texts of any size in fields, but not in items and entries.
 - In both interpreter modes, a counted loop containing only a plain assignment to a local can reclaim
   the previous round before the next one begins. The right side must be independent of that local and
   must not keep memory elsewhere or take Objective-C objects. The final round stays live, so the last

@@ -295,6 +295,14 @@ Measurements are in README.md and bench/*/README.md.
   takes an instance of a generic struct, and `fn f() -> Box[int]!` can be written.
 - A `match` on an interface value may name every type and have its `_`. Two types of one name from
   several files get the file name in front in the C header of a library (`ma_Vec3`, `mb_Vec3`).
+- `json.write`, `json.pretty` and `json.quote` write each byte that is no UTF-8 as `U+FFFD`, so that other programs read the text.
+- `reflect.decode` gives an error for values of a type nested deeper than 10000, where the stack overflowed (FDG1009).
+- `terminal.strip` takes away titles, links and character sets too. `terminal.key` gives "alt+a" for Alt and a key, which was
+  "escape" without the key, knows F1 to F4 of PuTTY and rxvt, and F1 to F5 of the Linux console.
+- `fs.rename` of a link onto the file that it leads to is an error; the file was lost.
+- `process.set_env` refuses a zero byte, which cut the value off. `image.new` with a size below 0, and `image.get` and
+  `image.set` outside the picture, stop with FDG1008. A count such as `{2}` with nothing before it is an error in `regex`.
+- `fledge eval` prints texts inside arrays, maps and structs with their escapes.
 
 ### Upgrading from 0.5
 
