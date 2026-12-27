@@ -22,7 +22,7 @@ fn main() {
 }
 ```
 
-On main this takes 81 MB, and more with more rounds. With the fix it is 2 MB, with `run` and with `build --release`.
+On main this takes 81 MB, and more with more rounds. With the fix it is 2 MB, with `build` and with `build --release`.
 
 `tn_arr_new_in` makes the header and the items as one block. When such an array grows, the items move and `tn_grow_in` gives the old items back, while the header stays where it is. When the array is replaced, the header goes back as a block of 16 bytes. These two blocks are never joined again, so the next `[i]` finds no block of its size and takes new memory. The same happened with `let a: [int] = []` and one `push`: header and items were made as two blocks, but when they lay side by side they were freed as one.
 

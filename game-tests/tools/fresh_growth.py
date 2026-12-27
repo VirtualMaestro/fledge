@@ -8,7 +8,8 @@ struct Node { n: int, leaf: Leaf }
 enum Slot { Empty, One(Node), Many([Node]) }
 struct Box { item: Node, list: [Node], opt: Node?, slot: Slot, k: int }
 struct V2 { x: f64, y: f64 }
-struct W { cur: Node, box: Box, list: [Node], m: {int: Node}, ms: {str: [int]}, grid: [[int]], boxes: [Box], names: [str], t: str, pos: [V2], lists: [[Node]] }
+struct W { cur: Node, box: Box, list: [Node], m: {int: Node}, ms: {str: [int]}, grid: [[int]], boxes: [Box], names: [str], t: str, pos: [V2], lists: [[Node]], mm: {int: {str: int}}, f: fn(int) -> int, bytes: [bool], pair: [Two], deep: [[[int]]], arr2: [f64], big: [int] }
+struct Two { a: str, b: [int] }
 fn next(s: Src) -> int? {
 	if s.at>=s.end { return none }
 	s.at += 1
@@ -48,7 +49,7 @@ fn grow(w: W, i: int) {
 	if len(w.names)>8 { remove(w.names, 0) }
 }
 fn main() {
-	let w = W { cur: node(1), box: box(2), list: nodes(3), m: {1: node(4)}, ms: {}, grid: [[1], [2]], boxes: [box(1), box(2)], names: ["a"], t: "", pos: [], lists: [nodes(1), nodes(2)] }
+	let w = W { cur: node(1), box: box(2), list: nodes(3), m: {1: node(4)}, ms: {}, grid: [[1], [2]], boxes: [box(1), box(2)], names: ["a"], t: "", pos: [], lists: [nodes(1), nodes(2)], mm: {}, f: q => q, bytes: [], pair: [Two { a: "", b: [] }], deep: [[[1], [2]], [[3]]], arr2: [], big: [] }
 	var s = 0
 	for i in 0..ROUNDS {
 '''
@@ -70,11 +71,24 @@ ST = [
  'let A: [Node] = []; push(A, node(i)); w.lists[0] = A', 'let A = nodes(2); w.lists[1] = A', 'var A = w.cur; A = w.list[0]; s += A.n%2', 'if let q = w.box.opt { s += q.n%2 }',
  'match w.box.slot { One(q) => { s += q.n%2 } _ => { s += 1 } }', 'for q in w.list { s += q.leaf.n%2 }', 'for q in w.list { q.leaf = leaf(i) }', 'for q in w.boxes { q.item = node(i) }',
  'w.m = {}; for q in 0..4 { w.m[q] = node(i) }', 'w.ms["a"] = range(0, 4); sort(w.ms["a"])', 'let A = keys(w.m); s += len(A)', 'w.t = "k"+str(i); w.t = w.t[0..1]+str(i)', 'w.t = $"v {i} {s}"', 's += len(str(i%9))',
+ # more kinds
+ 'w.names = ["a", "b"+str(i)]; w.names = w.names[1..]', 'push(w.names, "c"+str(i)); w.names = w.names[len(w.names)/2..]', 'w.names = reverse(w.names)', 'w.names = unique(["a", "b", str(i)])',
+ 'w.names = map([i, 2], q => "n"+str(q))', 'sort_by(w.list, q => q.n%5)', 'reverse(w.list)', 'w.list = filter(w.list, q => q.n>=0)', 'w.list = map(w.list, q => node(q.n%9))',
+ 'w.mm = {1: {"a": i}}; w.mm[2] = {"b": i, "c": 1}', 'w.mm[i%4] = {}; w.mm[i%4]["x"+str(i%3)] = i', 'if !has(w.mm, i%4) { w.mm[i%4] = {} }; w.mm[i%4]["y"] = i',
+ 'push(w.lists[0], node(i)); let A = remove(w.lists[0], 0); push(w.lists[1], A); if len(w.lists[1])>3 { remove(w.lists[1], 0) }',
+ 'let A = pop(w.boxes); push(w.boxes, A); s += A.k%2', 'let A = w.boxes[0]; w.boxes[0] = w.boxes[1]; w.boxes[1] = A', 'w.f = q => q+i', 's += w.f(3)%5', 'let A = i; let B = [i, 2]; w.f = q => q+B[1]+A',
+ 'w.t = replace("a-b-"+str(i), "-", "+")', 'w.t = ""; for q in 0..5 { w.t += str(q) }', 'let A = split("x y "+str(i), " "); w.t = A[2]', 'let A = split("x y "+str(i), " "); w.names = A',
+ 'w.bytes = array(8, false); w.bytes[i%8] = true', 'push(w.bytes, true); if len(w.bytes)>20 { w.bytes = [] }', 'w.pair = [Two { a: "a"+str(i), b: [i] }]', 'w.pair[0].a = "z"+str(i)', 'w.pair[0].b = [i, 1]; push(w.pair[0].b, i)',
+ 'w.box.slot = Empty', 'w.box.slot = i%2==0 ? One(node(i)) : Empty', 'w.cur = i%3==0 ? node(i) : node(i+1)', 'w.deep = [[[i], [1]], [[2, i]]]', 'w.deep[0][1] = [i, 5]', 'w.deep[1] = [[i], [i, i]]; push(w.deep[1], [7])',
+ 'while len(w.list)<4 { push(w.list, node(i)) }; pop(w.list)', 'let A: [Box] = []; for q in 0..2 { push(A, box(q)) }; w.boxes = A', 'let A = Node { n: i, leaf: leaf(i) }; A.leaf.xs = [i]; w.cur = A',
+ 'let A: {int: Node} = {}; A[1] = node(i); A[2] = node(1); w.m = A', 'if i%4==0 { let B = [node(i)]; push(B, node(2)); w.lists[1] = B }', 'if i%2==0 { w.names = ["e"] } else { w.names = ["o", str(i)] }',
+ 'for q in 0..3 { if q==i%3 { w.m[q] = node(i) } }', 'let A = $"{i}:{s%7}"; w.t = A; push(w.names, A); if len(w.names)>6 { remove(w.names, 0) }', 'let A = node(i); w.box.opt = A',
+ 'let A = "k"+str(i%7); w.ms[A] = [i, 2]; if len(w.ms)>5 { w.ms = {} }', 'clear(w.ms)', 'w.arr2 = array(4, 0.0); w.arr2[i%4] = f64(i)', 'w.big = array(900+i%200, i)', 'w.big = array(3000, 1); push(w.big, 2)',
 ]
 def body(ids, r):
     out, pad, n = [], '\t\t', 0
     for j in ids:
-        n += 1; t = re.sub(r'\bA\b', f'v{n}', ST[j]); pre = post = ''
+        n += 1; t = re.sub(r'\bB\b', f'u{n}', re.sub(r'\bA\b', f'v{n}', ST[j])); pre = post = ''
         k = r.random()
         if k < .12: pre, post = f'if i%{r.randint(2,4)}==0 {{', '}'
         elif k < .22: pre, post = f'for z{n} in 0..{r.randint(1,3)} {{', '}'
@@ -82,7 +96,7 @@ def body(ids, r):
         out += ([pad+pre] if pre else [])+[p+x for x in t.split('; ')]+([pad+post] if post else [])
     return '\n'.join(out)+'\n'
 C, seed = sys.argv[1], int(sys.argv[2]); r = random.Random(seed)
-if 'SOLO' in os.environ: ids = [int(os.environ['SOLO'])]; seed = 'solo'; b = '\t\t'+'\n\t\t'.join(re.sub(r'\bA\b', 'v', ST[ids[0]]).split('; '))+'\n'
+if 'SOLO' in os.environ: ids = [int(os.environ['SOLO'])]; seed = 'solo'; b = '\t\t'+'\n\t\t'.join(re.sub(r'\bB\b', 'u', re.sub(r'\bA\b', 'v', ST[ids[0]])).split('; '))+'\n'
 else:
     # known limits (spec/memory.md): a value that a function put together with pushes, and a function that stores next to
     # a store in the loop

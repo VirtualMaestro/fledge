@@ -19,7 +19,7 @@ fn main() {
 }
 ```
 
-On main this takes 13 MB with `build --release` and 15 MB with `run`, and more with more rounds, while ten lines are alive. The same with `push(g.log, ..)` and `remove(g.log, 0)` is 2 MB. spec/memory.md names a push, a map store and a growing text, and says nothing about `insert`.
+On main this takes 13 MB with `build --release` and 15 MB with `build`, and more with more rounds, while ten lines are alive. The same with `push(g.log, ..)` and `remove(g.log, 0)` is 2 MB. spec/memory.md names a push, a map store and a growing text, and says nothing about `insert`.
 
 The planner in own.rs only knew `push` as a store into an array. The fix treats `insert(a, i, x)` as the same store:
 - `own::pushed` gives the array and the value of both calls, and is used wherever the planner asked for `push`.
