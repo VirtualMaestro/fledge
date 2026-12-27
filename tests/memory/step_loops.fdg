@@ -7,9 +7,14 @@ struct Unit {
 	name: str
 }
 
+struct Shot {
+	x: int
+	left: int
+}
+
 struct Game {
 	units: [Unit]
-	free: [Unit]
+	shots: [Shot]
 	kills: int
 }
 
@@ -49,18 +54,19 @@ fn move(g: Game, tick: int) {
 			g.units[i] = Unit { id: i, path: [tick], near: [], name: "new" }
 		}
 	}
-	g.free = filter(g.free, u => u.id>=0)
+	for s in g.shots { s.x += 1 }
+	g.shots = filter(g.shots, s => s.left>0)
 }
 
 fn main() {
-	let g = Game { units: [], free: [], kills: 0 }
+	let g = Game { units: [], shots: [], kills: 0 }
 	for i in 0..8 {
 		push(g.units, Unit { id: i, path: [], near: [], name: "" })
-		push(g.free, Unit { id: i, path: [], near: [], name: "" })
+		push(g.shots, Shot { x: 0, left: 1 })
 	}
 	for tick in 0..300000 {
 		think(g, tick)
 		move(g, tick)
 	}
-	print(str(g.kills)+" "+str(len(g.units[3].path))+" "+g.units[1].name+" "+str(len(g.free)))
+	print(str(g.kills)+" "+str(len(g.units[3].path))+" "+g.units[1].name+" "+str(g.shots[7].x))
 }

@@ -1754,8 +1754,8 @@ TN tn_side *tn_ks_take(void) { tn_side *s = tn_ks; tn_ks = 0; return s; }
 TN int64_t tn_ksd_take(void) { int64_t d = tn_ksd; tn_ksd = 0; return d; }
 TN void tn_ks_set(tn_side *s) { if (s) TN_LENT(s, "at a call"); tn_ks = s; tn_ksd = 0; }
 TN void tn_ks_set_d(tn_side *s) { tn_ks_set(s); tn_ksd = s != 0; }
-// the same from a function that got ks and ksd itself: s is ks, or without it the arena of its own loop
-TN void tn_ks_pass(tn_side *s, tn_side *ks, int64_t ksd) { tn_ks_set(s); tn_ksd = ks ? ksd : s != 0; }
+// the same when the function that calls may let it do so or not
+TN void tn_ks_pass(tn_side *s, int64_t ksd) { tn_ks_set(s); tn_ksd = s && ksd; }
 TN void tn_side_enter(tn_side *s) {
     if (!tn_sides && tn_ar.text_lo) tn_text_none();
     s->up = tn_sides; tn_sides = s;

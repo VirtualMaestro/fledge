@@ -455,6 +455,14 @@ impl Keep {
         }
         self
     }
+    /// Does a store into arena `t` free what it replaces only with the leave of the caller (`tn_ksd`), when that gave one?
+    pub fn asks_leave(&self, t: Target) -> bool {
+        match t {
+            Target::Loop(_) => false,
+            Target::Outer => true,
+            Target::OuterOr(n) => !self.over.contains(&n),
+        }
+    }
     /// Does the call let its function free what it replaces in the arena it gets?
     pub fn lets_drop(&self, e: &Expr) -> bool {
         self.dcalls.contains(&(e as *const Expr))
@@ -846,8 +854,11 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
     // per keep loop: the types it frees; and the loops inside it that replace something
     let mut frees: HashMap<usize, HashSet<String>> = HashMap::new();
     let mut want: HashMap<*const Stmt, Vec<usize>> = HashMap::new();
+    // what a called function frees in such a loop waits in the same lists, and is of other types
+    let calls: HashSet<usize> = w.sites.iter().filter(|s| s.call.is_some_and(|c| k.calls.contains_key(&c))).flat_map(|s| s.around.iter().filter_map(|l| k.loops.get(l).copied())).collect();
     for site in w.sites.iter().filter(|s| k.drops.contains_key(&s.stmt)) {
         let (Target::Loop(t) | Target::OuterOr(t)) = k.stores[&site.stmt] else { continue };
+        if calls.contains(&t) { continue; }
         let Some((l, _)) = site.place else { continue };
         let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
         s.node(p.place(l));
@@ -864,6 +875,7 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
         let e = site.value as *const Expr;
         let to = k.outs.get(&e).map(|d| &d.0).or_else(|| w.conditional.get(&e).and_then(|(b, _)| k.discard.get(b)).map(|d| &d.1));
         let (Some(Target::Loop(t) | Target::OuterOr(t)), Some((ty, key))) = (to, taken(site.value)) else { continue };
+        if calls.contains(t) { continue; }
         let mut s = Shape { p, shared, moves: false, v: vec![0], at: HashMap::new() };
         s.node(ty);
         if key {
@@ -1369,14 +1381,14 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
             aliases(key, &k.born, &mut shared);
         }
     }
-    // a loop that calls a function storing into older data (`Keep::calls`) frees nothing: what the function
-    // stores may share a value of the loop
+    // a loop that calls a function storing into older data (`Keep::calls`) cannot borrow the arena of the caller
+    // (`Keep::over`). It frees what it replaces all the same: such a function stores only new values there (`dyn_ok`)
     let calls: HashSet<usize> = w.sites.iter().filter(|s| s.call.is_some_and(|c| k.calls.contains_key(&c))).flat_map(|s| s.around.iter().filter_map(|l| k.loops.get(l).copied())).collect();
     let before = |t: usize| move |v: usize| !w.decl.get(&v).is_some_and(|d| d.contains(&keep[t]));
     for site in &w.sites {
         // only in a loop of this function
         let Some(&(Target::Loop(t) | Target::OuterOr(t))) = k.stores.get(&site.stmt) else { continue };
-        if calls.contains(&t) || site.push.is_some() || site.text || site.once_in(&k.loops, t) {
+        if site.push.is_some() || site.text || site.once_in(&k.loops, t) {
             continue;
         }
         let Some((l, op)) = site.place else { continue };
@@ -1415,9 +1427,6 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
             continue;
         }
         let (Some(to @ (Target::Loop(t) | Target::OuterOr(t))), Some((ty, key))) = (w.target(site, keep, own, k.takes), taken(site.value)) else { continue };
-        if calls.contains(&t) {
-            continue;
-        }
         let mut out = gone(p, ty, &shared);
         if key {
             out.insert(format!("{:?}", Ty::Str));
@@ -1442,7 +1451,7 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
     }
     // every store of such a loop into the arena of the caller, also one that frees nothing, must find the lists there
     k.over = k.stores.values().chain(k.pushes.values()).chain(k.outs.values().map(|o| &o.0)).chain(k.discard.values().map(|d| &d.1)).filter_map(|t| match t {
-        Target::OuterOr(n) if k.reuse.contains(n) => Some(*n),
+        Target::OuterOr(n) if k.reuse.contains(n) && !calls.contains(n) => Some(*n),
         _ => None,
     }).collect();
     shared

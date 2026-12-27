@@ -1127,6 +1127,11 @@ pub fn c_str(s: &str) -> String {
     b
 }
 
+/// In C: may a store into the arena `t` that a function took from its caller free there? (`Keep::asks_leave`)
+fn leave(t: Target) -> &'static str {
+    if t == Target::Outer { "ksd" } else { "ks ? ksd : 1" }
+}
+
 impl<'a> C<'a> {
     /// Front of every unit: the runtime, helpers, types and C functions of `extern fn`.
     /// The start of each unit: `mode`, the runtime, and then the types and C names of the program as pieces,
@@ -2070,7 +2075,7 @@ impl<'a> C<'a> {
             let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
             let call = match t {
                 // in a function that took the caller's arena: only when the caller lets it
-                Target::Outer => format!("tn_drop_ks(ks, ksd, (void *)({old}), D)"),
+                t if self.keep.asks_leave(t) => format!("tn_drop_ks({t}, {}, (void *)({old}), D)", leave(t)),
                 _ => format!("tn_drop_in({t}, (void *)({old}), D)"),
             };
             self.line(format!("{{ static const int32_t D[] = {{ {} }}; {call}; }}", d.join(", ")));
@@ -2213,14 +2218,14 @@ impl<'a> C<'a> {
                                 (Some(m), Some(k)) if r.is_simple() && !pt.small() && !pt.is_128() && (keep.is_none() || scalar(pt)) => self.value_of_get(r, m, k),
                                 _ => self.value(r, pt, keep),
                             };
-                            let drops = (keep == Some(Target::Outer)).then(|| self.keep.of_drop(s)).flatten();
-                            if let Some(d) = drops {
+                            let drops = keep.filter(|t| self.keep.asks_leave(*t)).zip(self.keep.of_drop(s));
+                            if let Some((t, d)) = drops {
                                 let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
                                 // the value it replaces, freed when the caller lets it (`drop_old`): never through `get`'s place
                                 self.found = None;
                                 let ty = self.map_ty(pt);
                                 let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, keep) } else { rv };
-                                self.line(format!("{{ static const int32_t D[] = {{ {} }}; *({ty} *)tn_map_put_ks({m}, {key}, ks, ksd, D) = {rv}; }}", d.join(", ")));
+                                self.line(format!("{{ static const int32_t D[] = {{ {} }}; *({ty} *)tn_map_put_ks({m}, {key}, {t}, {}, D) = {rv}; }}", d.join(", "), leave(t)));
                                 return;
                             }
                             if let Some((_, _, p)) = self.found.take() {
@@ -2229,7 +2234,7 @@ impl<'a> C<'a> {
                             }
                             match keep {
                                 // the arena of the caller frees only when the caller lets it: tn_drop_ks above
-                                Some(t) if self.keep.frees(t) && t != Target::Outer => {
+                                Some(t) if self.keep.frees(t) && !self.keep.asks_leave(t) => {
                                     let ty = self.map_ty(pt);
                                     let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, Some(t)) } else { rv };
                                     let d = self.drop_shape(s);
@@ -3061,8 +3066,7 @@ impl<'a> C<'a> {
                         let d = match (self.keep.lets_drop(e), t) {
                             (false, _) => "0",
                             (_, Target::Loop(_)) => "1",
-                            (_, Target::Outer) => "ksd",
-                            (_, Target::OuterOr(_)) => "ks ? ksd : 1",
+                            _ => leave(t),
                         };
                         self.line(format!("tn_ks = {t}; tn_ksd = {d};"));
                     }
@@ -3151,9 +3155,9 @@ impl<'a> C<'a> {
                 if let Ty::Map(k, _) = &args[0].ty {
                     let (shape, name) = if d.is_empty() { (String::new(), "0") } else { (format!("static const int32_t D[] = {{ {} }}; ", d.join(", ")), "D") };
                     let key = self.key(k, &a[1]);
-                    if t == Target::Outer {
+                    if self.keep.asks_leave(t) {
                         // in a function that took the caller's arena: only when the caller lets it
-                        self.line(format!("{{ {shape}tn_map_del_ks({}, {key}, ks, ksd, {name}); }}", a[0]));
+                        self.line(format!("{{ {shape}tn_map_del_ks({}, {key}, {t}, {}, {name}); }}", a[0], leave(t)));
                         return String::new();
                     }
                     self.line(format!("{{ {shape}tn_map_del_drop({}, {key}, {t}, {name}); }}", a[0]));
@@ -3163,7 +3167,7 @@ impl<'a> C<'a> {
                 let v = self.tmp(&e.ty, v);
                 let call = match t {
                     // in a function that took the caller's arena: only when the caller lets it
-                    Target::Outer => format!("tn_drop_ks(ks, ksd, (void *)({v}), D)"),
+                    t if self.keep.asks_leave(t) => format!("tn_drop_ks({t}, {}, (void *)({v}), D)", leave(t)),
                     _ => format!("tn_drop_in({t}, (void *)({v}), D)"),
                 };
                 self.line(format!("{{ static const int32_t D[] = {{ {} }}; {call}; }}", d.join(", ")));
