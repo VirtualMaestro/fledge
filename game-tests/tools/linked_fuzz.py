@@ -3,7 +3,7 @@
 # frees what is replaced (FLEDGE_LINEAR=2 tells). The proof is one for the whole program, so programs are small.
 import random,sys
 r=random.Random(int(sys.argv[1])); c=r.choice
-bad=c([0,0,0,.05]) # how often a node gets a second owner
+bad=c([0,.05,.15,.3])
 F=[]
 class G:
     def __init__(g,par): g.o=[]; g.i=1; g.n=0; g.t=[x for x,t in par if t=='T']; g.free=[]; g.deep=0; g.loop=False
