@@ -1,5 +1,5 @@
 #!/bin/bash
-# Errors of the standard modules fixed, random, encoding, time and unicode, in every mode.
+# Errors of the standard modules fixed, random, encoding, time, unicode and image, in every mode.
 # Usage: tests/std_errors.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
@@ -37,5 +37,8 @@ runtime $'use encoding\nfn main() {\n    print(encoding.from_u32_le("abc", 0))\n
 runtime $'use encoding\nfn main() {\n    let b: [u8] = array(6, 0)\n    encoding.put_le(b, 3, u64(1), 4)\n}' '"code":"FDG1001"'
 runtime $'use encoding\nfn main() {\n    print(encoding.from_u32_le("abcd", -1))\n}' '"code":"FDG1001"'
 runtime $'use time\nfn main() {\n    print(time.parse("x", "%Y")?)\n}' '"code":"FDG1018","message":"unhandled error: `text does not match the format at position 0'
+for c in 'image.new(-1, 5, 0)' 'image.new(5, -1, 0)' 'image.get(p, 3, 0)' 'image.get(p, -1, 1)' 'image.get(p, 0, 2)' 'image.set(p, 3, 0, 0)' 'image.set(p, 0, -1, 0)'; do
+    runtime $'use image\nfn main() {\n    let p = image.new(3, 2, 0)\n    image.set(p, 2, 1, image.get(p, 0, 0))\n    let w = p.width\n    '"$c"$'\n}' '"code":"FDG1008","message":"assertion failed","file":"<std>/image.fdg"'
+done
 [ $bad = 0 ] && echo "std module errors passed"
 exit $bad

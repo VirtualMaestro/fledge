@@ -163,7 +163,14 @@ fn show(p: &Prog, t: &Ty, x: &str, depth: usize, top: bool) -> Option<String> {
     Some(match t {
         Ty::Void | Ty::Err => return None,
         Ty::Str if top => x.to_string(),
-        Ty::Str => format!("\"\\\"\" + {x} + \"\\\"\""),
+        // with the escapes of a literal, the backslash first
+        Ty::Str => {
+            let s = [r"\\", r#"\""#, r"\n", r"\t", r"\r", r"\0"].iter().fold(x.to_string(), |s, e| {
+                let written = e.replace('\\', r"\\").replace('"', "\\\"");
+                format!("replace({s}, \"{e}\", \"{written}\")")
+            });
+            format!("\"\\\"\" + {s} + \"\\\"\"")
+        }
         Ty::Arr(t) => format!("\"[\" + join(map({x}, {y} => {}), \", \") + \"]\"", show(p, t, &y, depth + 1, false)?),
         Ty::Map(k, v) => format!(
             "\"{{\" + join(map(keys({x}), {y} => {} + \": \" + {}), \", \") + \"}}\"",

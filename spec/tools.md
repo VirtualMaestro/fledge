@@ -128,7 +128,8 @@ if some file would change. Tabs are blanks everywhere, and error columns count a
 `fledge eval CODE [ARGS]` runs CODE and prints the value of its last statement, if it has one.
 CODE may hold `use` lines, items (`fn`, `struct`, `enum`, `const`) and statements, in any order;
 statements go into `main` in their order. A text prints as it is; arrays, maps, structs and variants print as
-they are written in Fledge (`[1, 2]`, `{"a": 1}`, `P { x: 1 }`, `A(1, "q")`), texts inside them in quotes.
+they are written in Fledge (`[1, 2]`, `{"a": 1}`, `P { x: 1 }`, `A(1, "q")`), texts inside them in quotes
+and with the escapes of a literal (`["a\"b"]`).
 Errors are JSON as in `check` and `run`, with lines and columns of CODE. Exit codes are those of `run`.
 
 ```

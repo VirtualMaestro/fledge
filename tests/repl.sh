@@ -19,6 +19,9 @@ same "print" "$("$fledge" eval 'print("hi")')" hi
 same "no value" "$("$fledge" eval 'let x = 1')" ""
 same "array" "$("$fledge" eval '[[1, 2], []]')" "[[1, 2], []]"
 same "map" "$("$fledge" eval '{"a": ["x"]}')" '{"a": ["x"]}'
+same "escapes" "$("$fledge" eval '["a\"b\\", "\n\t\r\0"]')" '["a\"b\\", "\n\t\r\0"]'
+same "escapes in a key" "$("$fledge" eval --interpret '{"a\"": "\\n"}')" '{"a\"": "\\n"}'
+same "escapes alone" "$("$fledge" eval '"a\"b"')" 'a"b'
 same "struct" "$("$fledge" eval "$(printf 'struct P {\n    x: int\n    s: str\n}\nP { x: 1, s: "q" }')")" 'P { x: 1, s: "q" }'
 same "enum" "$("$fledge" eval "$(printf 'enum E { A(int, [str]), B }\n[A(1, ["z"]), B]')")" '[E(...), E(...)]'
 same "variant" "$("$fledge" eval "$(printf 'enum E { A(int, [str]), B }\nA(1, ["z"])')")" 'A(1, ["z"])'
