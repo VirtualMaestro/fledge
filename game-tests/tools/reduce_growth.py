@@ -1,13 +1,14 @@
 # reduce_growth.py COMPILER SEED GEN OUT SECONDS [MIN]: the smallest program whose loop still grows by MIN bytes a round
 import subprocess,sys,time,os,re,tempfile
 C,seed,gen,out,secs=sys.argv[1:6]; MIN=int(sys.argv[6]) if len(sys.argv)>6 else 300; S=os.path.dirname(os.path.abspath(__file__)); t0=time.time(); d=tempfile.mkdtemp()
+subprocess.run(['cc','-O1','-w',S+'/peak.c','-o',d+'/peak'],check=True)
 src=subprocess.run(['python3',f'{S}/{gen}.py',seed,'1'],capture_output=True,text=True).stdout+open(S+'/growth_size.txt').read()
 src=re.sub(r'\treturn \(s\+tall\(w\)\)%1000003\n','\tprint(str(s)+" "+str(zall(w)))\n\treturn 0\n',src); src=re.sub(r'print\("0 "\+str\(run0\(\)\)\)','run0()',src)
 if os.path.exists(gen): src=open(gen).read()
 def rss(n,s):
     f=f'{d}/{n}.fdg'; open(f,'w').write(re.sub(r'for i in 1\.\.(25|40) ',f'for i in 1..{n} ',s))
     if subprocess.run([C,'build','--release',f,'-o',f'{d}/x{n}'],capture_output=True).returncode: return None
-    r=subprocess.run(['python3',S+'/peak.py',f'{d}/x{n}'],capture_output=True,text=True).stdout.split()
+    r=subprocess.run([d+'/peak',f'{d}/x{n}'],capture_output=True,text=True).stdout.split()
     return r if len(r)==2 and r[0].isdigit() else None
 def grows(s):
     a=rss(2000,s)

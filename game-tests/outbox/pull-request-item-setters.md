@@ -26,7 +26,7 @@ fn main() {
 }
 ```
 
-On main this takes about 190 MB in every mode, some 1.9 KB a round, while two nodes are alive. With the fix it is 14 MB with `build --release` and 17 MB with `run`.
+On main this takes about 190 MB in every mode, some 1.9 KB a round, while two nodes are alive. With the fix it is 2 MB with `build --release` and 17 MB with `run`.
 
 It is worse than one `Node` a call: the loop then frees nothing per round, so `b` stays too. With `w.items[k%2] = node(i)` written in the loop, memory is flat.
 
@@ -45,13 +45,14 @@ Please take #36 first. This branch stands on it, so its two commits are in the l
 Still open:
 - `--interpret` doesn't use `direct_setters`.
 - A function that does more than the store is the known limit in `spec/memory.md`.
+- The memory is now that of the store written by hand, not less. So `set_list(w, map(src(2), z => node(i)))` with a stream `src` still grows, as `w.list = map(src(2), z => node(i))` does on main. In a few programs where such a store grows anyway it now keeps some more bytes, the same as by hand.
 - A map in a field that is set inside a function which the loop calls still grows: `frame(w)` with `put(w, key, node(i))`, where `put` is `w.tags[key] = x`. With the `let` this is the same as `let x = node(i)` and `w.tags[key] = x` in `frame`, and the planner frees nothing for that on main either.
 
 The change in `spec/memory.md` is next to a line of #15, so git may ask about the two; both should stay.
 
-Tests: `tests/ok/item_by_function.fdg` checks the values, saved old values, the order of the arguments, and objects from a function, a parameter and a module-level variable. `tests/delete/setter.fdg` checks the line of the error. `tests/memory/item_setter.fdg` checks the memory: 628 MB on main, 14 MB now.
+Tests: `tests/ok/item_by_function.fdg` checks the values, saved old values, the order of the arguments, and objects from a function, a parameter and a module-level variable. `tests/delete/setter.fdg` checks the line of the error. `tests/memory/item_setter.fdg` checks the memory: 613 MB on main, 2 MB now.
 
-I also ran 270 random programs that are full of such functions, in all three modes and with ASan on the release C: no difference and no fault. For 301 I measured the memory of a release build. Two of them grow with the rounds, and they grow the same without this change: a function that the loop calls stores a value there that it may have got from elsewhere. All this was with a build of all my open PRs together, because main has the other bugs.
+I also ran 270 random programs that are full of such functions, in all three modes and with ASan on the release C: no difference and no fault. All this was with a build of all my open PRs together, because main has the other bugs.
 
 On Linux x64 I ran `delete`, `tests/ok` in all modes, `memory.sh --short` with ASan, `replaced`, `rounds`, `movefuzz`, `semantics`, `combos`, `emit_c`, `hot`, `threads`, `lsp`, `interp_lite`, `cap_text`, `spec`, `fmt` and `repo`: all passed. `growth.sh` skips itself on Linux, so I have no result for it.
 
