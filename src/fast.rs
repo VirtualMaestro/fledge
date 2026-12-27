@@ -1142,7 +1142,12 @@ impl C<'_> {
                 EK::Field(p, _, _, k) if s.rows && var(p).is_some_and(|p| !changed.contains(&p)) => {
                     let Ty::Struct(si) = p.ty else { continue };
                     let f = self.fld(si, *k);
-                    self.row(format!("v{}->{f}", var(p).unwrap()))
+                    let v = var(p).unwrap();
+                    // a deleted struct has no array here, so the loop with all checks runs and stops at the use
+                    self.row(match self.live_mark(si) {
+                        Some(off) => format!("(int32_t)TN_HD(v{v}, {off})->mark < 0 ? 0 : v{v}->{f}"),
+                        None => format!("v{v}->{f}"),
+                    })
                 }
                 EK::Index(g, r) if s.rows && constant(r, &changed) && var(g).is_some_and(|g| self.head(&format!("v{g}")).is_some()) => {
                     let h = self.head(&format!("v{}", var(g).unwrap())).unwrap();
