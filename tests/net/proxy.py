@@ -4,6 +4,7 @@ import base64, os, socket, ssl, subprocess, sys, threading, time
 
 program, waits = sys.argv[1:3]
 cert = sys.argv[3:5]
+win = sys.platform in ("win32", "cygwin", "msys")  # there https:// always goes through libcurl
 bad = []
 log = []  # what the proxies were asked for
 AUTH = "Basic " + base64.b64encode(b"ann:p@ss").decode()
@@ -157,9 +158,12 @@ if cert:
     t = listen(lambda c: origin(c, context))
     s, k = f"https://localhost:{t}", f"CONNECT localhost:{t}"
     socks5 = f"socks5h://127.0.0.1:{listen(socks)}"
-    run([f"twice:{s}/a", f"post:{s}/p", f"open:{s}/o"], {"https_proxy": via}, ["https GET /a -", "https POST /p -", "https GET /o -"], [k], "https_proxy", curl=False)
+    run([f"twice:{s}/a", f"post:{s}/p", f"open:{s}/o"], {"https_proxy": via}, ["https GET /a -", "https POST /p -", "https GET /o -"],
+        [k] * (2 if win else 1), "https_proxy", curl=False)  # a stream of libcurl has a connection of its own
     run([f"get:{s}/a"], {"HTTPS_PROXY": f"http://ann:p%40ss@127.0.0.1:{p}"}, ["https GET /a -"], [k + " auth"], "user:password for https://")
-    run([f"get:{u}/to/{s}/b"], {"http_proxy": via, "https_proxy": via}, ["https GET /b -"], [f"GET {u}/to/{s}/b", k], "a redirect to https://")
+    # where the redirect needs libcurl, that makes the request again from the start
+    for env, times in ({}, 2 if win else 1), ({"FLEDGE_HTTP_LIBCURL": "1"}, 1):
+        run([f"get:{u}/to/{s}/b"], {"http_proxy": via, "https_proxy": via, **env}, ["https GET /b -"], [f"GET {u}/to/{s}/b"] * times + [k], f"a redirect to https:// {env}", curl=False)
     r = subprocess.run([program, f"get:{s}/a"], env={**clean, "https_proxy": f"http://no:no@127.0.0.1:{p}"}, capture_output=True, text=True, timeout=120)
     check("407" in r.stdout and r.stdout.startswith("error: "), True, f"no tunnel: {r.stdout}")
     # only libcurl speaks SOCKS: also when a redirect leads there
