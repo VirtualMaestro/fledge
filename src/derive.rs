@@ -387,7 +387,7 @@ impl<'a> Gen<'a> {
             Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 => format!("json.int_in(r, {}, {})", t.rg().0, t.rg().1),
             Ty::U32 => format!("json.long_in(r, 0, {})", u32::MAX),
             Ty::Float => "json.number(r)".into(),
-            Ty::F32 => "f32(json.number(r))".into(),
+            Ty::F32 => "json.f32_of(r)".into(),
             Ty::Bool => "json.bool_of(r)".into(),
             Ty::Str => "json.string(r)".into(),
             t if self.is_value(t) => "json.value(r)".into(),

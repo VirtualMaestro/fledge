@@ -272,6 +272,17 @@ fn number(r: Reader) -> f64 {
 	return f64(t)
 }
 
+// The nearest f32; a number that is too large for one is an error, as 1e999 is for f64.
+fn f32_of(r: Reader) -> f32 {
+	let x = number(r)
+	let y = f32(x)
+	if f64(y)-f64(y)!=0.0&&x-x==0.0 {
+		core.fail(r, str(x)+" is out of range for f32")
+		return f32(0.0)
+	}
+	return y
+}
+
 fn int_of(r: Reader) -> int {
 	if r.from=="" {
 		space(r)

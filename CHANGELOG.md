@@ -111,6 +111,10 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `json`: `v["key"]` is `json.get(v, "key")`, Null for a missing key.
 - `sqlite.keep`, `postgres.keep`, `http.keep`: what a handler, task or part of `parallel` opens is closed when that work
   ends, unless it is kept.
+- Breaking: what was taken without a word is an error now: in TOML a number with a 0 in front (`0755`), `1__0`, `5.` and a
+  second `[table]` line for the same table; in JSON a number that is too large for an `f32`; in `zip.extract` an entry that
+  would replace the archive itself. `push`, `pop`, `sort` and the like of a named value in `requires`, `ensures` and
+  `invariant` do not compile. In a program with `allow` lines, `snap` needs `write` to write a snapshot.
 
 ### Packages of algorithms
 
@@ -249,6 +253,8 @@ Measurements are in README.md and bench/*/README.md.
 - A program now reports a failure writing to standard output, such as a full disk. It exits with 1 if it would have returned 0.
 - `audio.write` now reports incomplete WAV files, including errors when closing the file.
 - The http server no longer stalls on a large upload after a large answer.
+- `http` requests through an `http://` proxy no longer hold the thread of a handler, and `no_proxy` hosts and URLs that
+  a proxy variable is not for go straight to their server. Only SOCKS and `https://` proxies still need libcurl.
 - An http handler that waits in `http.get`, `http.read`, `mail.send` or `time.sleep` no longer holds its thread: each
   request runs in a coroutine, and one thread has thousands of them open. Handlers stay plain functions.
 - A runtime error inside `lock` in an http handler or a job gives the mutex free.

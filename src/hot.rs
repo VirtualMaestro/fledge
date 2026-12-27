@@ -246,6 +246,13 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
             let how = if fo.pkeep[i] { "now stores something into its arguments that was made earlier" } else { "stores into its arguments only what it makes there, unlike before" };
             return Err(why("fn", &new.funcs[i].name, &format!("{how}; loops of running code free memory by that (spec/memory.md)")));
         }
+        let ((ia, na), (ib, nb)) = (crate::own::relied_on(old, &fo, i), crate::own::relied_on(&new, &fnew, i));
+        if ia != ib {
+            return Err(why("fn", &new.funcs[i].name, "moves other items inside their arrays than before; loops of running code free memory by that (spec/memory.md)"));
+        }
+        if na && !nb {
+            return Err(why("fn", &new.funcs[i].name, "may give back something that was made earlier, unlike before; loops of running code free memory by that (spec/memory.md)"));
+        }
         if strict && (a.pure != b.pure || a.fails != b.fails || a.makes != b.makes || a.resizes != b.resizes || ta != tb) {
             return Err(why("fn", &new.funcs[i].name, "changes data, makes memory or may fail where it did not before (or the reverse); compiled callers rely on that"));
         }

@@ -68,6 +68,29 @@ fn calls(e: &Expr, n: &str) -> Option<Span> {
     found
 }
 
+/// The first call in `e` of a built-in that changes data which has a name: `pop(xs)`, also `sort(p.items)`, but not
+/// `sort(copy(xs))`, whose argument is new. `own`: a function of the program that has the name of the built-in.
+fn changes(e: &Expr, own: &dyn Fn(&str) -> bool) -> Option<(String, Span)> {
+    fn named(e: &Expr) -> bool {
+        match &e.k {
+            EK::Var(..) => true,
+            EK::Field(x, ..) | EK::Index(x, _) => named(x),
+            _ => false,
+        }
+    }
+    let mut found = None;
+    let mut e = e.clone();
+    walk_expr(&mut e, &mut |x| {
+        if let EK::Call(n, sp, a, _) = &x.k {
+            let changing = matches!(n.as_str(), "push" | "pop" | "insert" | "remove" | "sort" | "sort_by" | "reverse");
+            if found.is_none() && changing && a.first().is_some_and(named) && !own(n) {
+                found = Some((n.clone(), *sp));
+            }
+        }
+    }, &mut |_| {});
+    found
+}
+
 /// Replaces each name for which `to` gives an expression.
 fn rename(e: &mut Expr, to: &dyn Fn(&str, Span) -> Option<Expr>) {
     walk_expr(e, &mut |x| {
@@ -513,12 +536,21 @@ fn assigns(b: &[Stmt], n: &str) -> bool {
 /// 2 all. `at` gives the file of a place in the source; `derived` is the file of json and config readers.
 pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, used: &dyn Fn(usize, &str) -> Option<usize>, derived: Option<usize>) -> Vec<Diag> {
     let mut all = std::mem::take(&mut p.contracts);
+    // before clauses are left out: a program is refused with and without --release
+    let mut errs = vec![];
+    for c in &all {
+        let file = at(c.sp.s);
+        let own = |n: &str| p.funcs.iter().chain(p.gfuncs.iter().map(|g| &g.1)).any(|f| f.name == n && at(f.sp.s) == file);
+        if let Some((n, sp)) = changes(&c.e, &own) {
+            errs.push(Diag::new("FDG0002", sp, format!("`{n}` changes its argument, and a clause may not change anything: with it left out, the program would do something else")));
+        }
+    }
     match level {
         0 => all.clear(),
         1 => all.retain(|c| c.kind == REQUIRES),
         _ => {}
     }
-    let mut l = Lower { src, errs: vec![], at_line: false, made: vec![] };
+    let mut l = Lower { src, errs, at_line: false, made: vec![] };
     l.preconditions(p, &mut all);
     // invariants: file and name of the struct -> its check
     let mut invs = Invs { all: HashMap::new(), used };

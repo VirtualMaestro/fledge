@@ -1,5 +1,5 @@
-// C side of the standard module `http` (std/http.fdg): an HTTP/1.1 client of its own (libcurl for proxies and the rest,
-// see "client: HTTP/1.1 of its own") and an HTTP/1.1 server.
+// C side of the standard module `http` (std/http.fdg): an HTTP/1.1 client of its own (libcurl for SOCKS proxies and
+// the rest, see "client: HTTP/1.1 of its own") and an HTTP/1.1 server.
 // How threads and memory work: spec/concurrency.md. The server keeps one event loop per thread (kqueue on macOS,
 // epoll on Linux, WSAPoll on Windows) and calls the handler on that thread; the request's memory is given back
 // after the answer. libcurl is opened with dlopen when the first request that needs it is made, so programs without
@@ -434,6 +434,7 @@ typedef struct {
     pthread_mutex_t lock;    // of a stream: one thread reads it at a time
     int closed;              // http.close came: what waits for data gives up
     struct hc_own *own;      // the request is made without libcurl: its connection and body
+    int relay;               // a redirect went where only libcurl can go: it makes the request again
 } h_call;
 // the client of its own, further below
 typedef struct hc_own hc_own;
@@ -630,7 +631,8 @@ static void *h_failed(const char *why) { return h_response(0, 0, 0, why && *why 
 // http.send(r): the whole answer
 void *fdg_http_send(void *r) {
     int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
-    if (hc_takes(r)) return hc_send(r, llm);
+    void *mine = hc_takes(r) ? hc_send(r, llm) : 0;
+    if (mine) return mine;
     const char *why;
     if (!h_curl(&why)) return h_failed(why);
     if (!h_easy && !(h_easy = curl.easy_init())) return h_failed("libcurl could not start");
@@ -780,11 +782,10 @@ void *fdg_http_open(void *r) {
         if (hc_open(c, r) && !(id = h_stream_add(c))) snprintf(c->err, sizeof c->err, "too many open streams: close them with http.close");
         if (!id) {
             h_check_denied(c);
-            void *s = h_stream_struct(0, 0, 0, c->err);
+            void *s = c->relay ? 0 : h_stream_struct(0, 0, 0, c->err);
             hc_end(c); pthread_mutex_destroy(&c->lock); h_call_free(c); free(c);
-            return s;
-        }
-        return h_stream_struct(id, c->status, h_header_map(&c->head), "");
+            if (s) return s;
+        } else return h_stream_struct(id, c->status, h_header_map(&c->head), "");
     }
     const char *why;
     if (!h_curl(&why)) return h_stream_struct(0, 0, 0, why);
@@ -1461,9 +1462,9 @@ H_SMALL static const char *m_send(const char *server, const char *user, const ch
 
 // ================================ client: HTTP/1.1 of its own ================================
 // http.send and http.open speak HTTP/1.1 themselves to http:// URLs, and to https:// ones with OpenSSL: libcurl, which
-// on macOS brings 260 libraries (4.6 MB) with it, is left for what this does not do: proxies (http_proxy and the
-// others), other schemes, HTTPS without OpenSSL or on Windows (no store of certificates for it there), and every
-// request when FLEDGE_HTTP_LIBCURL is set. Kept connections: a few for each thread, by scheme, host and port.
+// on macOS brings 260 libraries (4.6 MB) with it, is left for what this does not do: SOCKS and https:// proxies, other
+// schemes, HTTPS without OpenSSL or on Windows (no store of certificates for it there), and every request when
+// FLEDGE_HTTP_LIBCURL is set. Kept connections: a few for each thread, by scheme, host, port and proxy.
 // Compressed answers (gzip, deflate) are unpacked with std/inflate.c.
 void *fdg_inflate_new(int32_t format, int64_t limit);
 void fdg_inflate_free(void *h);
@@ -1553,16 +1554,76 @@ static void hc_url_free(hc_url *u) {
     if (u->auth.p) { memset(u->auth.p, 0, u->auth.n); free(u->auth.p); }
     u->path = u->auth = (h_buf){0};
 }
+// ---- proxies: the same variables and rules as libcurl's
+static const char *hc_env(const char *a, const char *b) {
+    const char *v = getenv(a);
+    if ((!v || !*v) && b) v = getenv(b);
+    return v && *v ? v : 0;
+}
+// an address as 4 or 16 bytes: how many, or 0 when s is a name
+static int hc_ip(const char *s, unsigned char ip[16]) { return inet_pton(AF_INET, s, ip) == 1 ? 4 : inet_pton(AF_INET6, s, ip) == 1 ? 16 : 0; }
+// Whether no_proxy names the host: * is all; a name also stands for the names below it; an address may end in /BITS
+H_SMALL static int hc_no_proxy(const char *host) {
+    const char *l = hc_env("no_proxy", "NO_PROXY");
+    unsigned char ip[16], net[16];
+    int ipn = hc_ip(host, ip);
+    size_t hn = strlen(host);
+    if (!ipn && hn && host[hn - 1] == '.') hn--;
+    while (l && *(l += strspn(l, ", \t"))) {
+        size_t n = strcspn(l, ", \t");
+        const char *t = l;
+        l += n;
+        if (n == 1 && *t == '*') return 1;
+        if (ipn) {
+            char a[64];
+            if (n >= sizeof a) continue;
+            memcpy(a, t, n);
+            a[n] = 0;
+            int bits = ipn * 8;
+            char *slash = strchr(a, '/');
+            if (slash) {
+                *slash = 0;
+                char *e;
+                long v = strtol(slash + 1, &e, 10);
+                if (!isdigit((unsigned char)slash[1]) || *e || v > bits) continue;
+                bits = (int)v;
+            }
+            char *from = a, *end = a + strlen(a);
+            if (*a == '[' && end[-1] == ']') { from++; end[-1] = 0; }
+            if (hc_ip(from, net) != ipn || memcmp(ip, net, (size_t)bits / 8) != 0) continue;
+            if (bits % 8 == 0 || ((ip[bits / 8] ^ net[bits / 8]) >> (8 - bits % 8)) == 0) return 1;
+        } else {
+            if (n && t[n - 1] == '.') n--;
+            if (n && *t == '.') { t++; n--; }
+            if (n && n <= hn && strncasecmp(host + hn - n, t, n) == 0 && (n == hn || host[hn - n - 1] == '.')) return 1;
+        }
+    }
+    return 0;
+}
+// The proxy for the URL u: 0 none, 1 an http:// one, in p; -1 one that only libcurl can use
+H_SMALL static int hc_proxy(const hc_url *u, hc_url *p) {
+    // HTTP_PROXY is not read: in a CGI program it is the header `Proxy` of a request
+    const char *v = u->tls ? hc_env("https_proxy", "HTTPS_PROXY") : hc_env("http_proxy", 0);
+    if (!v) v = hc_env("all_proxy", "ALL_PROXY");
+    if (!v || hc_no_proxy(u->host)) return 0;
+    const char *a = strstr(v, "://");
+    if (a && hc_scheme(v) != 0) return -1;
+    a = a ? a + 3 : v;
+    h_buf url = {0};
+    int ok = h_puts(&url, "http://") && h_puts(&url, a) && h_put(&url, "", 1) && hc_parse(url.p, p);
+    if (url.p) { memset(url.p, 0, url.n); free(url.p); }
+    if (!ok) return -1;
+    // without a port it is 1080, as libcurl has it
+    const char *e = a + strcspn(a, "/?#"), *q = e;
+    while (q > a && isdigit((unsigned char)q[-1])) q--;
+    if (q == e || q == a || q[-1] != ':') snprintf(p->port, sizeof p->port, "1080");
+    return 1;
+}
 // Whether this client takes the request, not libcurl
 static int hc_mine(const char *url) {
-    int tls = hc_scheme(url);
-    if (tls < 0) return 0;
-    static const char *const proxies[] = { "http_proxy", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "FLEDGE_HTTP_LIBCURL" };
-    for (size_t i = 0; i < sizeof proxies / sizeof *proxies; i++) {
-        const char *v = getenv(proxies[i]);
-        if (v && *v) return 0;
-    }
-    if (tls) {
+    int https = hc_scheme(url);
+    if (https < 0 || hc_env("FLEDGE_HTTP_LIBCURL", 0)) return 0;
+    if (https) {
 #ifdef _WIN32
         return 0;
 #else
@@ -1570,7 +1631,11 @@ static int hc_mine(const char *url) {
         if (!m_tls_ctx) return 0;
 #endif
     }
-    return 1;
+    hc_url u = {0}, p = {0};
+    int mine = !hc_parse(url, &u) || hc_proxy(&u, &p) >= 0;
+    hc_url_free(&u);
+    hc_url_free(&p);
+    return mine;
 }
 
 // Kept connections of a thread, for the next request to the same scheme, host and port
@@ -1828,13 +1893,48 @@ static int64_t hc_body(hc_own *o, char *p, size_t n, volatile int *closed, char 
     }
 }
 
+// host:port of u, without the port of the scheme unless `whole`
+static void hc_host(h_buf *b, const hc_url *u, int whole) {
+    int v6 = strchr(u->host, ':') != 0;
+    if (v6) h_put(b, "[", 1);
+    h_puts(b, u->host);
+    if (v6) h_put(b, "]", 1);
+    if (whole || strcmp(u->port, u->tls ? "443" : "80") != 0) { h_put(b, ":", 1); h_puts(b, u->port); }
+}
+static void hc_proxy_auth(h_buf *b, const hc_url *p) { h_puts(b, "Proxy-Authorization: Basic "); h_put(b, p->auth.p, p->auth.n); h_puts(b, "\r\n"); }
+// Asks the proxy p at the other end of c for a tunnel to the host of u (CONNECT): 0 and err when it gives none
+H_SMALL static int hc_tunnel(m_conn *c, const hc_url *u, const hc_url *p, volatile int *closed, char *err, size_t errn) {
+    h_buf b = {0}, head = {0};
+    hc_head h = {0};
+    char why[160] = "the connection failed";
+    int nothing;
+    h_puts(&b, "CONNECT "); hc_host(&b, u, 1);
+    h_puts(&b, " HTTP/1.1\r\nHost: "); hc_host(&b, u, 1);
+    h_puts(&b, "\r\nUser-Agent: fledge-http/0.5\r\n");
+    if (p->auth.n) hc_proxy_auth(&b, p);
+    int ok = h_puts(&b, "\r\n") && m_write(c, b.p, b.n) && hc_read_head(c, &head, &h, closed, &nothing, why, sizeof why);
+    if (ok && (h.status < 200 || h.status > 299)) {
+        snprintf(why, sizeof why, "it gave no tunnel, status %d%s", h.status, h.status == 407 ? " (it wants user:password in its URL)" : "");
+        ok = 0;
+    }
+    if (ok && c->at < c->n) { snprintf(why, sizeof why, "it sent data before the server could"); ok = 0; } // TLS would not see it
+    if (ok) m_rest(c); // empty, as a new connection is
+    else snprintf(err, errn, "the proxy %.80s:%s: %s", p->host, p->port, why);
+    if (b.p) { memset(b.p, 0, b.n); free(b.p); }
+    free(head.p); free(h.loc.p);
+    return ok;
+}
+
 // The request line and header for one try; user's headers from the map hm, Authorization and Cookie left out when
 // a redirect went to another host (libcurl does the same).
+// via: the proxy that a request to http:// goes to, or 0; it gets the whole URL.
 // *chunked: the program asked for Transfer-Encoding: chunked, so the body goes in a chunk, without Content-Length.
-static int hc_request(h_buf *b, const char *method, const hc_url *u, void *hm, int64_t body_n, int other_host, int *chunked, char *err, size_t errn) {
-    int has_host = 0, has_ua = 0, has_accept = 0, has_type = 0, has_len = 0, has_auth = 0;
+static int hc_request(h_buf *b, const char *method, const hc_url *u, const hc_url *via, void *hm, int64_t body_n, int other_host, int *chunked, char *err, size_t errn) {
+    int has_host = 0, has_ua = 0, has_accept = 0, has_type = 0, has_len = 0, has_auth = 0, has_proxy_auth = 0;
     *chunked = 0;
-    h_puts(b, method); h_put(b, " ", 1); h_put(b, u->path.p, u->path.n); h_puts(b, " HTTP/1.1\r\n");
+    h_puts(b, method); h_put(b, " ", 1);
+    if (via) { h_puts(b, "http://"); hc_host(b, u, 0); }
+    h_put(b, u->path.p, u->path.n); h_puts(b, " HTTP/1.1\r\n");
     h_buf users = {0};
     void *k, *v;
     for (int64_t i = 0; hm && tn_module_map_entry(hm, i, &k, &v); i++) {
@@ -1849,21 +1949,21 @@ static int hc_request(h_buf *b, const char *method, const hc_url *u, void *hm, i
         if (other_host && (HC_IS("authorization") || HC_IS("cookie"))) continue;
         has_host |= HC_IS("host"); has_ua |= HC_IS("user-agent"); has_accept |= HC_IS("accept");
         has_type |= HC_IS("content-type"); has_len |= HC_IS("content-length"); has_auth |= HC_IS("authorization");
+        has_proxy_auth |= HC_IS("proxy-authorization");
         if (HC_IS("transfer-encoding")) for (size_t j = 0; j + 7 <= vn; j++) if (strncasecmp(vp + j, "chunked", 7) == 0) *chunked = 1;
 #undef HC_IS
         h_put(&users, kp, kn); h_put(&users, vn ? ": " : ":", vn ? 2 : 1); h_put(&users, vp, vn); h_put(&users, "\r\n", 2);
     }
     if (!has_host) {
-        int v6 = strchr(u->host, ':') != 0, plain = strcmp(u->port, u->tls ? "443" : "80") == 0;
-        h_puts(b, "Host: "); if (v6) h_put(b, "[", 1);
-        h_puts(b, u->host); if (v6) h_put(b, "]", 1);
-        if (!plain) { h_put(b, ":", 1); h_puts(b, u->port); }
+        h_puts(b, "Host: ");
+        hc_host(b, u, 0);
         h_puts(b, "\r\n");
     }
     if (!has_ua) h_puts(b, "User-Agent: fledge-http/0.5\r\n");
     if (!has_accept) h_puts(b, "Accept: */*\r\n");
     h_puts(b, "Accept-Encoding: gzip, deflate\r\n");
     if (u->auth.n && !has_auth && !other_host) { h_puts(b, "Authorization: Basic "); h_put(b, u->auth.p, u->auth.n); h_puts(b, "\r\n"); }
+    if (via && via->auth.n && !has_proxy_auth) hc_proxy_auth(b, via);
     if (body_n && !has_type) h_puts(b, "Content-Type: application/octet-stream\r\n");
     if ((body_n || strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 || strcmp(method, "PATCH") == 0) && !has_len && !*chunked) h_printf(b, "Content-Length: %lld\r\n", (long long)body_n);
     h_put(b, users.p, users.n);
@@ -1909,19 +2009,26 @@ static int hc_exchange(h_call *c, void *r, hc_own *o, int stream, int ms) {
     int other_host = 0, ok = 0;
     char first_host[300] = "";
     int64_t deadline = m_ms() + ms;
-    hc_url u = {0};
+    hc_url u = {0}, p = {0};
     h_buf req = {0};
     hc_head h = {0};
     o->ms = ms;
     for (int hops = 0; url && method; hops++) {
         if (!hc_parse(url, &u)) { snprintf(c->err, sizeof c->err, hc_scheme(url) < 0 ? "a redirect to a scheme other than http and https: %.100s" : "a bad URL: %.100s", url); break; }
+        // Each redirect looks for its own proxy. Where only libcurl can go, it makes the request again from the start; one
+        // that changes something is not sent twice.
+        int proxy = hc_proxy(&u, &p);
+        if (hops && (strcmp(c->method, "GET") == 0 || strcmp(c->method, "HEAD") == 0) && !hc_mine(url)) { c->relay = 1; break; }
+        if (proxy < 0) { snprintf(c->err, sizeof c->err, "a redirect that needs a proxy other than http://: set FLEDGE_HTTP_LIBCURL=1 for %.100s", u.host); break; }
+        const hc_url *via = proxy && !u.tls ? &p : 0;
         char key[sizeof ((m_conn *)0)->key];
         snprintf(key, sizeof key, "%d %s %s", u.tls, u.host, u.port);
         if (!*first_host) snprintf(first_host, sizeof first_host, "%s %s", u.host, u.port);
         else if (strncmp(first_host, key + 2, sizeof first_host) != 0) other_host = 1;
+        if (proxy) { size_t kn = strlen(key); snprintf(key + kn, sizeof key - kn, " %s %s", p.host, p.port); }
         req.n = 0;
         int chunked;
-        if (!hc_request(&req, method, &u, hm, body_n, other_host, &chunked, c->err, sizeof c->err)) break;
+        if (!hc_request(&req, method, &u, via, hm, body_n, other_host, &chunked, c->err, sizeof c->err)) break;
         if (chunked) { // the body as one chunk, then the last one
             if (body_n) { h_printf(&req, "%llx\r\n", (long long)body_n); h_put(&req, body, (size_t)body_n); h_puts(&req, "\r\n"); }
             h_puts(&req, "0\r\n\r\n");
@@ -1937,13 +2044,15 @@ static int hc_exchange(h_call *c, void *r, hc_own *o, int stream, int ms) {
                 int left = (int)(deadline - m_ms());
                 if (left <= 0) { snprintf(c->err, sizeof c->err, "timed out"); break; }
                 char port[8];
-                snprintf(port, sizeof port, "%s", u.port);
-                int fd = nc_dial(u.host, port, left, c->err, sizeof c->err);
-                if (fd < 0) break;
+                snprintf(port, sizeof port, "%s", proxy ? p.port : u.port);
+                char why[200];
+                int fd = nc_dial(proxy ? p.host : u.host, port, left, why, sizeof why);
+                if (fd < 0) { snprintf(c->err, sizeof c->err, "%s%s", proxy ? "the proxy: " : "", why); break; }
                 if (!(k = calloc(1, sizeof *k))) { nc_close(fd); snprintf(c->err, sizeof c->err, "out of memory"); break; }
                 k->fd = fd;
                 snprintf(k->key, sizeof k->key, "%s", key);
                 k->deadline = deadline;
+                if (u.tls && proxy && !hc_tunnel(k, &u, &p, &c->closed, c->err, sizeof c->err)) { m_close(k, 0); k = 0; break; }
                 if (u.tls && !m_tls(k, u.host, c->err, sizeof c->err)) { m_close(k, 0); k = 0; break; }
             }
             k->deadline = stream ? m_ms() + ms : deadline;
@@ -2001,6 +2110,7 @@ static int hc_exchange(h_call *c, void *r, hc_own *o, int stream, int ms) {
     if (!url || !method) snprintf(c->err, sizeof c->err, "out of memory");
     free(url); free(method); free(req.p); free(h.loc.p);
     hc_url_free(&u);
+    hc_url_free(&p);
     return ok;
 }
 
@@ -2036,6 +2146,7 @@ static int hc_ms(void *r) {
     return ms < 1 ? 1 : ms > 2000000000 ? 2000000000 : (int)ms;
 }
 
+// 0: libcurl has to make the request (h_call.relay)
 static void *hc_send(void *r, int llm) {
     h_call c = {0};
     hc_own o = {0};
@@ -2074,7 +2185,7 @@ static void *hc_send(void *r, int llm) {
     hc_done(&o);
     nc_quiet_off(&q);
     h_check_denied(&c);
-    if (!out) out = h_failed(c.err);
+    if (!out && !c.relay) out = h_failed(c.err);
     h_call_free(&c);
     return out;
 }

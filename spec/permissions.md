@@ -45,6 +45,7 @@ clock, random numbers, threads and the terminal need nothing.
   in a test. Paths are resolved first, with links and `..` followed, so `data/../secret` and a link in `data`
   that leads elsewhere are outside `read:./data`. Removing or renaming a link checks the link, not where it leads.
   A redirect of `http` goes only to allowed hosts; with limits, `http` speaks only http and https.
+- `snap` reads its own snapshot file without `read`, and needs `write` when it writes one: `write:./__snapshots__`.
 - `sqlite.open(":memory:")` needs nothing; a database file needs read and write. `postgres` checks the hosts of
   the connection, `PGHOST` or `localhost` when it names none.
 

@@ -739,7 +739,7 @@ then the smaller ones. Modules keep their structs simple so that the C side can 
   tests/net.sh (malformed requests, pipelining, slow clients). TLS comes from a vetted library (`http.serve_tls`;
   `fledge spec http`), or from a proxy in front such as Caddy or nginx.
 - **Client of its own, libcurl for the rest.** HTTP/1.1 and https (OpenSSL) are in std/http.c, so that a request can wait
-  without its thread. Proxies, other schemes and https on Windows go through libcurl, opened when the first request
+  without its thread. SOCKS proxies, other schemes and https on Windows go through libcurl, opened when the first request
   needs it. Mail has an SMTP client of its own.
 - **Thread per core, handler in a coroutine on the I/O thread.** A pool of handler threads behind I/O threads
   would cost a hand-over per request; a switch to a coroutine and back takes some 50 ns. A coroutine stays on its

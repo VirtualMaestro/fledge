@@ -279,7 +279,8 @@ PY
     [ $code = 75 ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
 }
 for flag in "" --interpret; do
-    edit 'now stores something into its arguments that was made earlier' 'push(all, Node { name: "node number "+str(i) })' $'let x = node(i)\n\tpush(all, x)'
+    edit 'now stores something into its arguments that was made earlier' 'push(all, Node { name: "node number "+str(i) })' 'push(all, all[0])'
+    edit 'moves other items inside their arrays than before' 'push(all, Node { name: "node number "+str(i) })' $'push(all, Node { name: "node number "+str(i) })\n\tall[0] = all[len(all)-1]'
     edit 'stores into other arguments than before' 'push(more, Node { name: "node number "+str(i) })' 'push(all, Node { name: "node number "+str(i) })'
 done
 exit $bad

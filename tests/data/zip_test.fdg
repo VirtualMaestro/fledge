@@ -52,6 +52,17 @@ test "archives" {
 	assert read_file(dir+"/index.html")=="<h1>hi</h1>"
 }
 
+test "extract does not replace its own archive" {
+	let top = "/tmp/fledge-zip-own"
+	if !fs.exists(top) { fs.make_dir(top)? }
+	zip.write(top+"/a.zip", [zip.File { name: "first", data: "1" }, zip.File { name: "a.zip", data: "2" }])?
+	let before = read_file(top+"/a.zip")
+	if let _ = zip.extract(top+"/a.zip", top) { assert false } else e { assert ends_with(e, "a.zip would replace the archive itself") }
+	assert !fs.exists(top+"/first")
+	assert read_file(top+"/a.zip")==before
+	assert zip.extract(top+"/a.zip", top+"/out")?==2
+}
+
 test "extract does not write through a link in the folder" {
 	if target.os!="windows" {
 		let top = "/tmp/fledge-zip-link-test"

@@ -162,7 +162,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("window", "open open_gpu", DEVICE),
     ("window", "null bytes frame close key mouse button feed_key feed_mouse clear pixel rect line circle \
         text error native_kind native_ptr pixel_size resized time", 0),
-    ("zip", "zip_open is_link", READ),
+    ("zip", "zip_open is_link same", READ),
     ("zip", "mkdir", WRITE),
     ("zip", "zlibVersion deflateInit2_ deflate deflateEnd zsize stream gzip_room gzip \
         feed out_room out_text room room_text fread msg stream_free copy drop in_place is_null zip_close zip_discard \
