@@ -5,6 +5,16 @@ struct Spot {
 	y: int
 }
 
+value struct Point {
+	x: int
+	y: int
+}
+
+struct Mark {
+	at: Point
+	n: Node
+}
+
 struct Node {
 	id: int
 	next: Node?
@@ -118,6 +128,26 @@ test "a value struct is a copy" {
 	for i in 0..3 { place(w, w.spot, w.a[i]) }
 	assert line(w.log)=="102 201 302"
 	assert w.spot.x==4&&w.spot.y==3
+}
+
+fn shift(marks: [Mark], m: Mark, at: Point, n: Node) -> Point {
+	m.at.x += 10
+	m.n = n
+	push(marks, Mark { at: at, n: n })
+	return m.at
+}
+
+test "a value struct is not the place that it came from" {
+	let n = Node { id: 1, next: none }
+	let m = Mark { at: Point { x: 1, y: 2 }, n: n }
+	let marks: [Mark] = []
+	for i in 0..3 {
+		let got = shift(marks, m, m.at, Node { id: i, next: none })
+		m.at.y += 1
+		assert got.y==m.at.y-1
+		assert marks[i].at.x==1+i*10&&marks[i].at.y==2+i
+	}
+	assert m.at.x==31&&m.n.id==2&&marks[0].n.id==0
 }
 
 test "what a function gives back" {

@@ -326,7 +326,7 @@ class Gen:
             body = self.block({"w": True, "n": [], "i": "i"}, 1, 2) + [f"return {r.choice([f'w.{root}', self.new('i')])}"]
         elif kind == "spot":
             head = f"fn {name}(w: World, s: Spot, i: int) {{"
-            body = [f"w.spot = Spot {{ x: s.y, y: i%5 }}"] + self.block({"w": True, "n": [], "i": "s.x"}, 0, min(self.size, 3)) + ["w.sum = (w.sum*3+s.x+s.y)%10007"]
+            body = [r.choice(["w.spot = Spot { x: s.y, y: i%5 }", "w.spot.x = s.y%100"])] + self.block({"w": True, "n": [], "i": "s.x"}, 0, min(self.size, 3)) + ["w.sum = (w.sum*3+s.x+s.y)%10007"]
         elif kind == "take":
             head = f"fn {name}(w: World) -> Node? {{"
             if ln and r.random() < 0.5:
@@ -365,7 +365,7 @@ class Gen:
                 body.append(f"{name}(w, i)")
             if kind == "spot" and r.random() < 0.7:
                 body.append(f"{name}(w, w.spot, i)")
-        o = ["struct Spot {", "\tx: int", "\ty: int", "}", "", "struct Node {", "\tid: int"] + [f"\t{f}: {TYPES[f]}" for f in self.fields + self.values] + ["}", ""]
+        o = [r.choice(["struct Spot {", "value struct Spot {"]), "\tx: int", "\ty: int", "}", "", "struct Node {", "\tid: int"] + [f"\t{f}: {TYPES[f]}" for f in self.fields + self.values] + ["}", ""]
         if self.uses_box:
             o += ["enum Box {", "\tFull(Node)", "\tText(str)", "\tEmpty", "}", ""]
         wf = [(x, "Node?", "none") for x in self.roots]
