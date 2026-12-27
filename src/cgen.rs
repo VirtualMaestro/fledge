@@ -47,6 +47,11 @@ struct Region {
     types: Vec<Ty>,
 }
 
+/// Is there such a region in the program? It needs its calls as they are written (src/splice.rs).
+pub fn has_private_region(p: &Prog) -> bool {
+    let direct = if p.funcs.len() < 512 { single_targets(p) } else { Default::default() };
+    !direct.is_empty() && private_region(p, &Facts::new(p).closed_calls(p, true), &direct).is_some()
+}
 fn private_region(p: &Prog, facts: &Facts, direct: &std::collections::HashMap<Ty, usize>) -> Option<Region> {
     use crate::lint::{walk, Node};
     let number = |ty: &Ty| scalar(ty) && *ty != Ty::Ptr;

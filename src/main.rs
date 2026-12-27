@@ -618,6 +618,11 @@ fn main() {
         if !interpret {
             fledge::own::direct_setters(&mut prog);
             fledge::own::stream_values(&mut prog);
+            // a debugger shows the calls as they are written
+            if !debug {
+                fledge::splice::splice(&mut prog);
+            }
+            fledge::splice::rebox(&mut prog);
         }
     }
     match cmd {

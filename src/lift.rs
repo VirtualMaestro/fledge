@@ -241,7 +241,7 @@ pub fn each_expr(body: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
 }
 
 /// Calls `f` for every expression, inner ones first, and `id` for every local that is declared.
-fn stmt(s: &mut Stmt, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+pub(crate) fn stmt(s: &mut Stmt, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
     let block = |b: &mut Vec<Stmt>, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)| b.iter_mut().for_each(|s| stmt(s, f, id));
     match &mut s.k {
         SK::Conc(c) => match &mut **c {

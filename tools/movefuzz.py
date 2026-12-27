@@ -42,7 +42,8 @@ class Gen:
             self.only = {"replace", "clear", "value", "call"} | ({"title"} if self.text else set())
         self.n = 0
         self.funs = []
-        self.sigs = []  # (name, kind): kind w: fn(w, i), take: fn(w) -> Node?, put: fn(w, x: Node?), node: fn(n, i), make: fn(i) -> Node
+        self.sigs = []  # (name, kind): kind w: fn(w, i), take: fn(w) -> Node?, put: fn(w, x: Node?), node: fn(n, i), make: fn(i) -> Node,
+        # pair: fn(a, b, i), get: fn(w, i) -> Node?, spot: fn(w, s: Spot, i)
 
     def var(self, p):
         self.n += 1
@@ -271,6 +272,19 @@ class Gen:
                 return [f"{name}(w, {self.new(i)})"]
             if kind == "node" and self.node(sc):
                 return [f"{name}({self.node(sc)}, {i})"]
+            if kind == "pair" and sc["n"]:
+                return [f"{name}({self.node(sc)}, {self.node(sc)}, {i})"]
+            if kind == "pair" and p and sc["w"]:
+                v, u = self.var("n"), self.var("n")
+                return [f"if let {v} = {p} {{", f"\tif let {u} = {self.place(sc)} {{", f"\t\t{name}({v}, {u}, {i})", "\t}", "}"]
+            if kind == "get" and sc["w"]:
+                v, u = self.var("g"), self.var("n")
+                first = [f"let {v} = {name}(w, {i})"] if r.random() < 0.6 else [f"var {v}: Node? = none", f"{v} = {name}(w, {i})"]
+                return first + [f"if let {u} = {v} {{"] + self.ind(self.give(sc, u) or ["w.sum += 1"]) + ["}"]
+            if kind == "spot" and sc["w"]:
+                if r.random() < 0.5:
+                    return [f"{name}(w, w.spot, {i})"]
+                return [f"{name}(w, Spot {{ x: {i}, y: w.sum%7 }}, {i}+1)"]
             if kind == "make":
                 if p and r.random() < 0.5:
                     return [f"{p} = {name}({i})"]
@@ -303,6 +317,16 @@ class Gen:
             head, body = f"fn {name}(w: World, i: int) {{", self.block({"w": True, "n": [], "i": "i"}, 0, self.size)
         elif kind == "node":
             head, body = f"fn {name}(n: Node, i: int) {{", self.block({"w": False, "n": ["n"], "i": "i"}, 0, min(self.size, 3))
+        elif kind == "pair":
+            head, body = f"fn {name}(a: Node, b: Node, i: int) {{", self.block({"w": False, "n": ["a", "b"], "i": "i"}, 0, min(self.size, 3))
+            if ln and r.random() < 0.7:
+                body.insert(0, f"a.{ln} = {r.choice(['b', 'b', f'b.{ln}'])}")
+        elif kind == "get":
+            head = f"fn {name}(w: World, i: int) -> Node? {{"
+            body = self.block({"w": True, "n": [], "i": "i"}, 1, 2) + [f"return {r.choice([f'w.{root}', self.new('i')])}"]
+        elif kind == "spot":
+            head = f"fn {name}(w: World, s: Spot, i: int) {{"
+            body = [f"w.spot = Spot {{ x: s.y, y: i%5 }}"] + self.block({"w": True, "n": [], "i": "s.x"}, 0, min(self.size, 3)) + ["w.sum = (w.sum*3+s.x+s.y)%10007"]
         elif kind == "take":
             head = f"fn {name}(w: World) -> Node? {{"
             if ln and r.random() < 0.5:
@@ -318,19 +342,30 @@ class Gen:
             head = f"fn {name}(i: int) -> Node {{"
             over = {ln: self.new("(i+1)")} if ln and r.random() < 0.5 else {}
             body = [f"let {v} = {self.new('i', over)}"] + self.block({"w": False, "n": [v], "i": "i"}, 1, 2) + [f"return {v}"]
-        self.funs.append([head] + self.ind(body or ["w.sum += 1" if kind == "w" else "n.id += 0"]) + ["}"])
+        if kind in ("w", "node", "pair", "spot") and r.random() < 0.5:
+            sc = {"w": kind in ("w", "spot"), "n": {"node": ["n"], "pair": ["a", "b"]}.get(kind, []), "i": "i"}
+            for _ in range(r.randint(1, 2)):
+                early = [f"if i%{r.randint(2, 4)}=={r.randint(0, 1)} {{"] + self.ind(self.block(sc, 1, 2)) + ["\treturn", "}"]
+                if r.random() < 0.3:
+                    early = early[:-1] + ["} else {"] + self.ind(self.block(sc, 1, 2)) + ["}"]
+                tops = [k for k in range(len(body) + 1) if k == len(body) or body[k][:1] not in "\t}"]
+                k = r.choice(tops)
+                body[k:k] = early
+        self.funs.append([head] + self.ind(body or [{"node": "n.id += 0", "pair": "a.id += 0"}.get(kind, "w.sum += 1")]) + ["}"])
         self.sigs.append((name, kind))
 
     def program(self, rounds):
         r = self.r
         for _ in range(r.randint(2, 6)):
-            self.fun(r.choice(["w", "node"] if self.simple else ["w", "w", "w", "node", "take", "put", "make"]))
+            self.fun(r.choice(["w", "node"] if self.simple else ["w", "w", "w", "node", "node", "take", "put", "make", "pair", "pair", "get", "spot"]))
         w = {"w": True, "n": [], "i": "i"}
         body = self.block(w, 0, self.size)
         for name, kind in self.sigs:
             if kind == "w" and r.random() < 0.7:
                 body.append(f"{name}(w, i)")
-        o = ["struct Node {", "\tid: int"] + [f"\t{f}: {TYPES[f]}" for f in self.fields + self.values] + ["}", ""]
+            if kind == "spot" and r.random() < 0.7:
+                body.append(f"{name}(w, w.spot, i)")
+        o = ["struct Spot {", "\tx: int", "\ty: int", "}", "", "struct Node {", "\tid: int"] + [f"\t{f}: {TYPES[f]}" for f in self.fields + self.values] + ["}", ""]
         if self.uses_box:
             o += ["enum Box {", "\tFull(Node)", "\tText(str)", "\tEmpty", "}", ""]
         wf = [(x, "Node?", "none") for x in self.roots]
@@ -341,7 +376,7 @@ class Gen:
         if self.uses_box:
             wf += [("box", "Box?", "none")]
         wf += [("names", "[str]", "[]"), ("last", "{int: str}", "{}")]
-        wf += [("title", "str", '"title"'), ("sum", "int", "0"), ("left", "int", "0")]
+        wf += [("title", "str", '"title"'), ("sum", "int", "0"), ("left", "int", "0"), ("spot", "Spot", "Spot { x: 1, y: 2 }")]
         o += ["struct World {"] + [f"\t{a}: {t}" for a, t, _ in wf] + ["}", ""]
         # the digest visits at most w.left nodes: programs may make cycles
         o += ["fn mix(w: World, x: int) {", "\tw.sum = (w.sum%100003*31+x%1009+1009)%1000003", "}", "",
@@ -496,8 +531,12 @@ def one(a, seed):
     bad = []
     if out([a.fledge, "run", b + ".fdg"])[0] != want:
         bad.append("run")
+    # calls and `T?` values rewritten wherever that can be done (src/splice.rs), not only where it frees more
+    every = dict(os.environ, FLEDGE_SPLICE="all")
+    if out([a.fledge, "run", b + ".fdg"], env=every)[0] != want:
+        bad.append("run with FLEDGE_SPLICE=all")
     if a.release or a.asan:
-        t, c = out([a.fledge, "build", "--release", b + ".fdg", "-o", b + ".exe", "--emit-c", b + ".c"], 120)
+        t, c = out([a.fledge, "build", "--release", b + ".fdg", "-o", b + ".exe", "--emit-c", b + ".c"], 120, every if seed % 2 else None)
         if c != 0:
             bad.append("build " + t[:200])
         elif out([b + ".exe"])[0] != want:
