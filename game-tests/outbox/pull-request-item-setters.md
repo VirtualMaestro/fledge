@@ -45,6 +45,8 @@ Still open: `--interpret` doesn't use `direct_setters`, and a function that does
 
 Tests: `tests/ok/item_by_function.fdg` checks the values, saved old values, the order of the arguments, and objects from a function, a parameter and a module-level variable. `tests/memory/item_setter.fdg` checks the memory: 628 MB on main, 14 MB now.
 
-CHECKS
+I also ran 400 random programs that are full of such functions, in all three modes and with ASan on the release C: no difference and no fault. In 150 of them I measured the memory, and none grows with the rounds.
+
+On Linux x64 I ran `tests/ok` in all modes, `memory.sh --short` with ASan, `replaced`, `rounds`, `movefuzz`, `semantics`, `combos`, `emit_c`, `hot`, `threads`, `lsp`, `interp_lite`, `cap_text`, `spec`, `fmt` and `repo`: all passed. `growth.sh` skips itself on Linux, so I have no result for it.
 
 Cheers
