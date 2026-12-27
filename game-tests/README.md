@@ -34,8 +34,8 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#42](https://github.com/chromealex/fledge/pull/42) [text](outbox/pull-request-stream-values.md) | `w.rows = map(stream, f)` in a loop kept every array and freed nothing |
 | [#43](https://github.com/chromealex/fledge/pull/43) [text](outbox/pull-request-insert-older.md) | a loop with `insert` into an older array freed nothing |
 | [#44](https://github.com/chromealex/fledge/pull/44) [text](outbox/pull-request-store-in-branch.md) | a list made and stored in a branch of `if` or `match`: the loop freed nothing |
-| `fix-text-in-round` [text](outbox/pull-request-text-in-round.md) | a loop that only builds a text with `+=` and stores it freed nothing |
-| `fix-var-never-set` [text](outbox/pull-request-var-never-set.md) | `var a = []` that is never set again was not planned like `let` |
+| [#45](https://github.com/chromealex/fledge/pull/45) [text](outbox/pull-request-text-in-round.md) | a loop that only builds a text with `+=` and stores it freed nothing |
+| [#46](https://github.com/chromealex/fledge/pull/46) [text](outbox/pull-request-var-never-set.md) | `var a = []` that is never set again was not planned like `let` |
 | **Standard modules** | |
 | [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
 | [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |
