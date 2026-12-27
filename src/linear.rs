@@ -346,6 +346,8 @@ struct Loop {
     nexts: Vec<St>,
     /// variables that live outside of the loop
     depth: usize,
+    /// values that wait outside of the loop (`pin`)
+    pins: usize,
 }
 struct Run<'s, 'a> {
     s: &'s mut Scan<'a>,
@@ -369,6 +371,8 @@ struct Run<'s, 'a> {
     leaves: bool,
     /// in how many loops each variable is declared
     depth: HashMap<usize, usize>,
+    /// how many places wait for their value (`place_then`)
+    pins: usize,
 }
 
 impl<'s, 'a> Run<'s, 'a> {
@@ -385,7 +389,7 @@ impl<'s, 'a> Run<'s, 'a> {
         changed(&f.body, &mut ch);
         let fixed = (0..f.locals.len()).filter(|v| !ch.contains(v)).collect();
         let sum = Sum { mayfree: vec![false; f.nparams], fresh: true, bare: true, ..Sum::default() };
-        Run { s, me, f, sum, drops: Drops::new(), kept: BTreeSet::new(), last: HashMap::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![], leaves: false, depth: HashMap::new() }
+        Run { s, me, f, sum, drops: Drops::new(), kept: BTreeSet::new(), last: HashMap::new(), next: 0, anon: 0, fixed, loops: vec![], scope: vec![], leaves: false, depth: HashMap::new(), pins: 0 }
     }
     fn func(mut self) -> Res<(Sum, Drops)> {
         let mut st = St::default();
@@ -416,6 +420,8 @@ impl<'s, 'a> Run<'s, 'a> {
         self.scope = (0..self.f.nparams).collect();
         let f = self.f;
         if let Some(mut st) = self.block(&f.body, st)? {
+            // the caller sees one owner per value too
+            self.commit(&mut st, f.body.last().map_or(f.sp, |s| s.sp))?;
             self.leave(&mut st, 0, At::End(at(&f.body), 0))?;
         }
         let not: BTreeSet<Site> = self.drops.keys().filter(|a| self.kept.contains(a)).map(|a| (self.me, *a)).collect();
@@ -819,7 +825,9 @@ impl<'s, 'a> Run<'s, 'a> {
                 }
         };
         loop {
-            let mut live: BTreeSet<Obj> = st.vars.values().flatten().copied().chain(st.params.values().copied()).collect();
+            // a value with two owners stays until `commit` sees it
+            let twice = st.vals.iter().filter(|(_, v)| v.hold.n() > 1).map(|(o, _)| *o);
+            let mut live: BTreeSet<Obj> = st.vars.values().flatten().copied().chain(st.params.values().copied()).chain(twice).collect();
             // what a place of a live value holds
             loop {
                 let n = live.len();
@@ -847,8 +855,45 @@ impl<'s, 'a> Run<'s, 'a> {
         }
     }
 
+    /// A value waits while other expressions are looked at. A branch in them gives all values new numbers (`join`), and
+    /// what has no name is forgotten (`sweep`), so it gets a name that no variable has.
+    fn pin(&mut self, st: &mut St, o: Option<Obj>) -> usize {
+        self.pins += 1;
+        let v = usize::MAX - self.pins;
+        st.vars.insert(v, o);
+        v
+    }
+    /// The value again, the last one first. None: it was `none`, or the code in between never ends.
+    fn unpin(&mut self, st: &mut St, v: usize) -> Option<Obj> {
+        debug_assert_eq!(v, usize::MAX - self.pins);
+        self.pins -= 1;
+        st.vars.remove(&v).flatten()
+    }
+    /// Control leaves: what waits comes to nothing, but for the first `n`
+    fn unpin_all(&self, st: &mut St, n: usize) {
+        st.vars.retain(|v, _| *v < usize::MAX - self.pins || *v >= usize::MAX - n);
+    }
+
     // ---- expressions ----
 
+    /// The values of several expressions, from left to right
+    fn values(&mut self, st: &mut St, v: &[&'a Expr]) -> Res<Vec<Got>> {
+        let mut got = vec![];
+        for (i, x) in v.iter().enumerate() {
+            let g = self.eval(st, x)?;
+            let pin = match g {
+                Got::Val(o) if v[i + 1..].iter().any(|x| acts(x)) => Some(self.pin(st, o)),
+                _ => None,
+            };
+            got.push((g, pin));
+        }
+        for (g, pin) in got.iter_mut().rev() {
+            if let Some(v) = pin {
+                *g = Got::Val(self.unpin(st, *v));
+            }
+        }
+        Ok(got.into_iter().map(|(g, _)| g).collect())
+    }
     fn eval(&mut self, st: &mut St, e: &'a Expr) -> Res<Got> {
         if let Some(t) = self.s.node(&e.ty) {
             return self.node(st, e, t).map(Got::Val);
@@ -966,10 +1011,7 @@ impl<'s, 'a> Run<'s, 'a> {
             },
             EK::Variant(..) => Ok(None),
             EK::Struct(_, v) => {
-                let mut got = vec![];
-                for i in v {
-                    got.push((i, self.eval(st, &i.val)?));
-                }
+                let got = self.values(st, &v.iter().map(|i| &i.val).collect::<Vec<_>>())?;
                 let all: Vec<Obj> = st.vals.keys().copied().collect();
                 let o = self.make(st, t, Hold::default());
                 st.vals.get_mut(&o).unwrap().new = true;
@@ -977,7 +1019,7 @@ impl<'s, 'a> Run<'s, 'a> {
                     st.out.insert((o, y));
                     st.out.insert((y, o));
                 }
-                for (i, g) in got {
+                for (i, g) in v.iter().zip(got) {
                     let p = Place { base: Base::Obj(o), path: vec![Step::Field(t, i.idx)] };
                     self.give(st, g, (g != Got::Other).then_some(p), i.val.sp)?;
                 }
@@ -1137,10 +1179,7 @@ impl<'s, 'a> Run<'s, 'a> {
     }
     fn call(&mut self, st: &mut St, e: &'a Expr, a: &'a [Expr], g: usize) -> Res<Option<Obj>> {
         let p = self.s.p;
-        let mut args = vec![];
-        for x in a {
-            args.push(self.eval(st, x)?);
-        }
+        let args = self.values(st, &a.iter().collect::<Vec<_>>())?;
         let mut near = BTreeSet::new();
         a.iter().chain([e]).for_each(|x| near.extend(self.s.reach(&x.ty)));
         if near.is_empty() {
@@ -1232,6 +1271,13 @@ impl<'s, 'a> Run<'s, 'a> {
                             st.out.insert((o, y));
                             st.out.insert((y, o));
                         }
+                    }
+                    // nobody holds the new value, so it is no value that has a place, and below none. A value is below the
+                    // new one only if its one holder is.
+                    let one: Vec<(Obj, Option<Obj>)> = st.vals.iter().filter(|(y, v)| **y != o && !passed.contains(y) && v.hold.some == 0 && v.hold.at.len() == 1).map(|(y, v)| (*y, v.hold.at[0].direct().map(|(z, _)| z))).collect();
+                    st.out.extend(one.iter().map(|(y, _)| (o, *y)));
+                    while let Some((y, _)) = one.iter().find(|(y, z)| !st.out.contains(&(*y, o)) && z.is_none_or(|z| st.out.contains(&(z, o)))) {
+                        st.out.insert((*y, o));
                     }
                     st.vals.get_mut(&o).unwrap().new = sum.fresh;
                 }
@@ -1464,6 +1510,10 @@ impl<'s, 'a> Run<'s, 'a> {
             if y.hold.free() && y.stale == x.stale && y.killed.is_empty() {
                 continue;
             }
+            if v >= self.f.locals.len() {
+                a.vals.get_mut(&o).unwrap().hold.some = 1; // no drop can name it (`pin`)
+                continue;
+            }
             let at = match site {
                 At::End(s, _) => At::End(s, v),
                 At::Exit(s, _) => At::Exit(s, v),
@@ -1540,6 +1590,7 @@ impl<'s, 'a> Run<'s, 'a> {
                 }
                 self.commit(&mut st, s.sp)?;
                 self.leaves = true;
+                self.unpin_all(&mut st, 0);
                 self.leave(&mut st, 0, At::Exit(s as *const Stmt as usize, 0))?;
                 self.leaves = false;
                 return Ok(None);
@@ -1548,6 +1599,7 @@ impl<'s, 'a> Run<'s, 'a> {
                 self.commit(&mut st, s.sp)?;
                 let Some(l) = self.loops.last() else { return Ok(None) };
                 let depth = l.depth;
+                self.unpin_all(&mut st, l.pins);
                 self.leave(&mut st, depth, At::Exit(s as *const Stmt as usize, 0))?;
                 let l = self.loops.last_mut().unwrap();
                 if matches!(s.k, SK::Break) { l.breaks.push(st) } else { l.nexts.push(st) }
@@ -1564,13 +1616,37 @@ impl<'s, 'a> Run<'s, 'a> {
         }
         Ok(Some(st))
     }
+    /// The place `l`, then the value `r` for it (spec/values.md, "Order"). What `r` does must leave the struct of the place
+    /// alone: the store comes after it. The place has no name any more when `r` may have put another container there.
+    fn place_then(&mut self, st: &mut St, l: &'a Expr, r: &'a Expr) -> Res<(Option<Place>, Got)> {
+        let mut p = self.place(st, l)?;
+        if !acts(r) {
+            return Ok((p, self.eval(st, r)?));
+        }
+        let base = if let Some(Place { base: Base::Obj(o), .. }) = &p { Some(*o) } else { None };
+        let pin = self.pin(st, base);
+        let was = std::mem::take(&mut self.sum.shifts);
+        let g = self.eval(st, r)?;
+        let moved = std::mem::replace(&mut self.sum.shifts, was);
+        self.sum.shifts |= moved;
+        let base = self.unpin(st, pin);
+        if let Some(Place { base: Base::Obj(o), .. }) = &mut p {
+            let Some(now) = base else { return Ok((None, g)) }; // `r` never ends
+            self.used(st, now)?;
+            *o = now;
+        }
+        if moved && p.as_ref().is_some_and(|p| p.path.len() > 1) {
+            p = None;
+        }
+        Ok((p, g))
+    }
     fn assign(&mut self, s: &'a Stmt, l: &'a Expr, op: bool, r: &'a Expr, mut st: St) -> Res<Option<St>> {
         let old = At::Old(s as *const Stmt as usize);
         let Some(t) = self.s.node(&l.ty) else {
-            let g = self.eval(&mut st, r)?;
-            debug_assert!(g == Got::Other);
-            if !matches!(l.k, EK::Var(..)) {
-                self.place(&mut st, l)?;
+            if matches!(l.k, EK::Var(..)) {
+                self.eval(&mut st, r)?;
+            } else {
+                self.place_then(&mut st, l, r)?;
             }
             if !self.s.reach(&l.ty).is_empty() {
                 // another container is at this place: names that go through it mean other places now
@@ -1607,10 +1683,8 @@ impl<'s, 'a> Run<'s, 'a> {
             }
             return Ok(Some(st));
         }
-        // the value first, then the place, as the backends do it: both only read
-        let g = self.eval(&mut st, r)?;
+        let (p, g) = self.place_then(&mut st, l, r)?;
         let Got::Val(new) = g else { return self.bad(t, "an unknown value", s.sp) };
-        let p = self.place(&mut st, l)?;
         if let Some(q) = &p {
             if new.is_some() && st.facts.get(q) == Some(&new) {
                 self.kept.insert(old);
@@ -1691,7 +1765,7 @@ impl<'s, 'a> Run<'s, 'a> {
                 self.commit(&mut st, s.sp)?;
             }
             let out = st.clone();
-            self.loops.push(Loop { depth, ..Loop::default() });
+            self.loops.push(Loop { depth, pins: self.pins, ..Loop::default() });
             for id in ids {
                 self.scope.push(*id);
                 if let Some(t) = self.f.locals.get(*id).and_then(|t| self.s.node(t)) {
@@ -2099,7 +2173,19 @@ fn put(b: &mut Vec<Stmt>, locals: &mut Vec<Ty>, d: &Drops, n: &mut usize) {
             *n += 1;
             let SK::Assign(l, _, r) = &mut s.k else { unreachable!() };
             if !matches!(l.k, EK::Var(..)) && acts(r) {
-                // the new value first: it may store into this place
+                // the new value before the old one is read: it may store into this place. What the place is in, and its
+                // index, come first.
+                let of = match &mut l.k {
+                    EK::Field(x, ..) => vec![x],
+                    EK::Index(x, i) => vec![x, i],
+                    _ => vec![],
+                };
+                for x in of.into_iter().filter(|x| !matches!(x.k, EK::Var(..) | EK::Int(_))) {
+                    let (sp, ty) = (x.sp, x.ty.clone());
+                    let (first, v) = keep(std::mem::replace(&mut **x, ex(EK::Known, sp, ty)), locals);
+                    **x = name(v, locals, sp);
+                    out.push(first);
+                }
                 let (sp, ty) = (r.sp, r.ty.clone());
                 let (new, v) = keep(std::mem::replace(r, ex(EK::Known, sp, ty)), locals);
                 *r = name(v, locals, sp);

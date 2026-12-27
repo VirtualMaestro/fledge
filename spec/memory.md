@@ -118,7 +118,8 @@ Memory is given back by regions, never one value at a time:
   stores with an operator and functions that call another one that stores into older data free nothing this way.
   `let b = [..]` directly in the function's body, stored once after that, also directly (`all.cur = b`), and otherwise
   only read, changed or filled with new values, is made in the loop's arena at once, so it counts like a value that a
-  call made. See tests/memory/callee.fdg.
+  call made. Nothing in it may come from elsewhere: `let b = Box { item: all.cur }` has a value that was there before, so
+  a loop that calls this function frees nothing. See tests/memory/callee.fdg and tests/ok/keep_callee_let.fdg.
   In compiled code a call of a function whose entire body stores one parameter into another one becomes that store:
   `w.item = v`, `w.items[i] = v`, `m[k] = v`, also deeper, as `w.map.tiles[y*w.wide+x] = v`. So it follows the same
   rules for sharing and freeing as the store written there. An index is made of parameters, their fields, literals,
@@ -303,7 +304,9 @@ A node that is in an array or map when the whole array or map is replaced stays 
   callbacks, concurrency, exports or active struct invariants keep each store in the loop.
   Other field appends and appends to individual array or map items can copy every prefix and use quadratic
   space. For those, build the text in a local variable or collect an array and `join` it at the end.
-- Texts of more than 64 KB come from `malloc` and are freed only at exit.
+- Texts of more than 64 KB come from `malloc` and are freed only at exit. A loop that reads a large file in each round and stores the whole
+  text into older data (a map or array made before the loop, also inside a struct) keeps every copy, also the replaced ones.
+  Read the file once before the loop, or store only what you need from it (numbers, short pieces), not the whole text.
 - In both interpreter modes, a counted loop containing only a plain assignment to a local can reclaim
   the previous round before the next one begins. The right side must be independent of that local and
   must not keep memory elsewhere or take Objective-C objects. The final round stays live, so the last
