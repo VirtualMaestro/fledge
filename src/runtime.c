@@ -3304,6 +3304,41 @@ TN int64_t tn_parse_int(tn_str *s, int64_t type, int64_t line) {
     }
     return v;
 }
+// i128(s) and u128(s), as tn_parse_int
+static tn_u128 tn_parse_128(tn_str *s, int is_signed, int64_t line) {
+    const char *a, *z;
+    tn_trim(s, &a, &z);
+    int neg = a < z && *a == '-', r = 0;
+    if (a < z && (*a == '-' || *a == '+')) a++;
+    tn_u128 v = 0, max = ~(tn_u128)0, most = is_signed ? (max >> 1) + (tn_u128)neg : neg ? 0 : max;
+    if (a == z || tn_digits(a, z) != z) r = 1;
+    for (; !r && a < z; a++) {
+        unsigned d = (unsigned)(*a - '0');
+        if (v > most / 10 || d > most - v * 10) r = 2;
+        else v = v * 10 + d;
+    }
+    if (r) {
+        char why[32];
+        sprintf(why, " is %s %s", r == 1 ? "not a valid" : "out of range for", is_signed ? "i128" : "u128");
+        tn_fail(15, line, "", s, why);
+    }
+    return neg ? 0 - v : v;
+}
+TN tn_i128 tn_parse_i128(tn_str *s, int64_t line) { return (tn_i128)tn_parse_128(s, 1, line); }
+TN tn_u128 tn_parse_u128(tn_str *s, int64_t line) { return tn_parse_128(s, 0, line); }
+// i128(x) and u128(x) of a float: towards zero, limited to the range, NaN is 0. By halves, as the conversion of C
+// calls a function that not every platform has
+static tn_u128 tn_f2w(double a) {
+    uint64_t hi = (uint64_t)(a / 18446744073709551616.0);
+    return (tn_u128)hi << 64 | (uint64_t)(a - (double)hi * 18446744073709551616.0);
+}
+TN tn_i128 tn_f2i128(double x) {
+    if (x != x) return 0;
+    if (x >= 0x1p127) return ~TN_I128_MIN;
+    if (x <= -0x1p127) return TN_I128_MIN;
+    return x < 0 ? -(tn_i128)tn_f2w(-x) : (tn_i128)tn_f2w(x);
+}
+TN tn_u128 tn_f2u128(double x) { return x >= 0x1p128 ? ~(tn_u128)0 : x > 0 ? tn_f2w(x) : 0; }
 TN double tn_parse_float(tn_str *s, int64_t line) {
     double v = 0;
     int r = tn_scan_float(s, &v, line);
@@ -9464,6 +9499,10 @@ TN tn_i128 *tn_box_w(uint64_t x0, uint64_t x1) { return tn_box((tn_i128)TN_W(x))
 TN void tn_fold_i128_w(tn_i128 *r, tn_arr *a, int64_t op, int64_t line) { *r = tn_fold_i128(a, op, line); }
 TN void tn_fold_u128_w(tn_u128 *r, tn_arr *a, int64_t op, int64_t line) { *r = tn_fold_u128(a, op, line); }
 TN int64_t tn_index_i128_w(tn_arr *a, uint64_t x0, uint64_t x1) { return tn_index_i128(a, (tn_i128)TN_W(x)); }
+TN void tn_parse_i128_w(tn_i128 *r, tn_str *s, int64_t line) { *r = tn_parse_i128(s, line); }
+TN void tn_parse_u128_w(tn_u128 *r, tn_str *s, int64_t line) { *r = tn_parse_u128(s, line); }
+TN void tn_f2i128_w(tn_i128 *r, double x) { *r = tn_f2i128(x); }
+TN void tn_f2u128_w(tn_u128 *r, double x) { *r = tn_f2u128(x); }
 #undef TN_W
 #endif
 

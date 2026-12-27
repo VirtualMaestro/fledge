@@ -198,12 +198,11 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                         out.push(Tok { t: T::Fmt(std::mem::take(&mut v), inner.to_string(), s), sp: Span { s: from, e: i, line }, nl });
                         nl = false;
                         // `{}` and `{:?}` of other languages stay empty; the parser reports them
-                        if inner.trim_start().starts_with('"') {
-                            // "{" + x + "}" was meant, or text in a value that could be written directly
-                            return Err(braces(i, z, inner, line));
-                        }
                         if !inner.trim().is_empty() && !inner.trim_start().starts_with(':') {
                             let mut t = lex_from(&src[..z], i + 1, line).map_err(|d| if d.code == "FDG0006" { d } else { braces(i, z, inner, line) })?;
+                            if text_first(&t) {
+                                return Err(braces(i, z, inner, line));
+                            }
                             t.pop(); // the end
                             t.iter_mut().for_each(|t| t.nl = false);
                             out.extend(t);
@@ -418,6 +417,13 @@ fn closing(b: &[u8], i: usize) -> Option<usize> {
         k += 1;
     }
     None
+}
+/// Do the tokens in the braces of a $"..." string start with a text that is no part of a value? `{"a": 1}` is JSON,
+/// a text alone could stand there without braces, and in `$"{" + x + "}"` the braces themselves were meant as text.
+fn text_first(t: &[Tok]) -> bool {
+    let T::Str(s) = &t[0].t else { return false };
+    let s = s.trim();
+    matches!(t[1].t, T::Eof | T::P(":" | ",")) || s.len() > 1 && s.starts_with('+') && s.ends_with('+')
 }
 /// For `{` at `i` and `}` at `z` around text that is no value
 pub fn braces(i: usize, z: usize, inner: &str, line: usize) -> Diag {

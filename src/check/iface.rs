@@ -363,6 +363,25 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Is `n(args)` a call of the built-in `n`, although interfaces have a function of that name? It is for a first
+    /// argument that no impl can give one, such as an array, or whose type implements none of them.
+    pub(super) fn keeps_builtin(&mut self, is: &[usize], n: &str, args: &[Expr]) -> bool {
+        if n.contains('.') || !BUILTINS.iter().any(|b| b.0 == n) || self.funcs.get(n).is_some() || self.gfuncs.get(n).is_some() {
+            return false;
+        }
+        let Some(a) = args.first() else { return true };
+        // checked as a copy, as the built-in may want to check it in its own way
+        let (ne, nw, nl) = (self.errs.len(), self.warns.len(), self.locals.len());
+        let mut a = a.clone();
+        self.expr(&mut a, None);
+        self.errs.truncate(ne);
+        self.warns.truncate(nw);
+        self.locals.truncate(nl);
+        self.ranges.truncate(nl);
+        let t = a.ty.val();
+        !has_err(&t) && !matches!(t, Ty::Struct(_) | Ty::Param(..)) && !is.iter().any(|&i| self.implements(&t, i))
+    }
+
     /// The operators of name `n` with `k` parameters for these types: of the interfaces of type parameters, and
     /// of the program. Each: parameter types, result, function (none for one of an interface).
     fn op_cands(&mut self, n: &str, k: usize, tys: &[Ty]) -> Vec<(Vec<Ty>, Ty, Option<usize>)> {
@@ -531,6 +550,10 @@ impl<'a> Checker<'a> {
     pub(super) fn iface_variant(&self, want: &Ty, have: &Ty) -> Option<(usize, usize)> {
         let Ty::Enum(en, 0) = want else { return None };
         let i = self.ifs.list.iter().position(|f| f.en == Some(*en))?;
+        // in a generic function, whose instances have a type and so a variant each
+        if matches!(have, Ty::Param(..)) {
+            return self.implements(have, i).then_some((*en, 0));
+        }
         let v = self.ifs.table.iter().find(|x| x.0 == i && x.1 == have.val())?.3;
         Some((*en, v))
     }

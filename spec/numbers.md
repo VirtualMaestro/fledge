@@ -17,7 +17,8 @@ system; CI still has to show it for Linux, Windows and x86-64. The exceptions ar
   signed number and puts zeros into an unsigned one.
 - Items and fields of type `i8 i16 u8 u16 u32` check the range when a value is stored, also by `+=` (FDG1017).
 - `int(x)` of a long, u64 that does not fit is FDG1017. `long(x)` of a u64 and `u64(x)` of a long keep the bits.
-- `int`, `long`, `u64`, `f64` and `f32` of a bool are 1 or 0. Nothing turns a number into a bool: write `x!=0`.
+- `int`, `long`, `u64`, `i128`, `u128`, `f64` and `f32` of a bool are 1 or 0, and of a str they read the number in it:
+  `i128("5")`. Nothing turns a number into a bool: write `x!=0`.
 - `unchecked` and `checked` change these rules for a piece of code, see below.
 - A `const` has the value that its expression has at run time. Where that would stop the program, it is a compile
   error.
@@ -122,7 +123,8 @@ variables, parameters, results, fields, array items (an `[f32]` takes 4 bytes an
   `-0.0` are `-0.0`.
 - `sort` puts NaN last; `sort` and `sort_by` see `-0.0` and `0.0` as equal and keep their order.
   The sign of zero in each of these: tests/semantics/zero_sign.fdg.
-- `int(x)`, `long(x)` and `u64(x)` of NaN are 0; of a value outside the range they are the nearest end of the range.
+- `int(x)`, `long(x)`, `u64(x)`, `i128(x)` and `u128(x)` of NaN are 0; of a value outside the range they
+  are the nearest end of the range.
 - `f32(x)` rounds to the nearest, a tie to even; too large gives an infinity, too small a zero of the same sign.
   Numbers below the normal range (subnormal) are kept, never turned into 0.
 - Text: `inf`, `-inf` and `nan` are printed so; `f64(s)` and `f32(s)` accept decimal text with an optional

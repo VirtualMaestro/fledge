@@ -108,9 +108,11 @@ fn main() {
   enum, a number, bool or str. Two interfaces may have a function of the same name.
   If a type implements both, a value of an interface and a type parameter (`[T: Shape]`) use the function of that
   interface. A call on the type itself does not say which one is meant: FDG0016.
+- A function of an interface may have the name of a built-in, such as `len`. It is then used for the types that implement the
+  interface, and the built-in stays for the others: `len([1, 2])` still counts items.
 - An interface is a constraint of a type parameter, alone or with others: `[T: Shape + ord]`.
 - A value of an interface holds a value of any type that implements it: a T becomes a `Shape` where one is
-  expected. A `match` on it has an arm per type, named like the type, and always needs `_ => ...`: more types
+  expected, also in a generic function, for an `x: T` with `[T: Shape]`. A `match` on it has an arm per type, named like the type, and always needs `_ => ...`: more types
   may implement the interface later (plugins, below). If types of several files share a name, those outside the
   interface's file have their file in front: `round_Circle(c) => ...` for the Circle of round.fdg.
 - An interface may list operators, as `fn +(a: Self, b: Self) -> Self`. A type gives them by the operator

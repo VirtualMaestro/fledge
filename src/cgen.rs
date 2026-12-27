@@ -3569,6 +3569,10 @@ impl<'a> C<'a> {
             B::F32 if args[0].ty == Ty::Str => format!("tn_parse_f32({}, {ln})", a[0]),
             B::Int | B::Long | B::U64 if args[0].ty == Ty::Str => format!("tn_parse_int({}, {}, {ln})", a[0], text_type(b)),
             B::Float if args[0].ty == Ty::Str => format!("tn_parse_float({}, {ln})", a[0]),
+            B::I128 if args[0].ty == Ty::Str => format!("tn_parse_i128({}, {ln})", a[0]),
+            B::U128 if args[0].ty == Ty::Str => format!("tn_parse_u128({}, {ln})", a[0]),
+            B::I128 if args[0].ty.is_float() => format!("tn_f2i128({})", a[0]),
+            B::U128 if args[0].ty.is_float() => format!("tn_f2u128({})", a[0]),
             B::Int if args[0].ty == Ty::U64 => {
                 let v = self.atom(&Ty::U64, &a[0]);
                 self.line(format!("if (__builtin_expect({v} > INT32_MAX, 0)) tn_panic(117, {ln}, {v}, {});", ty.kind()));

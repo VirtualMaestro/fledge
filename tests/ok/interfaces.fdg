@@ -387,6 +387,57 @@ test "a function name in two interfaces" {
 	assert both(i, i)=="Item 7 #7"
 }
 
+fn first[T: Shown](x: T) -> str {
+	let s: Shown = x
+	return label(s)
+}
+
+fn maybe[T: Shown](x: T, on: bool) -> Shown? {
+	if on {
+		return x
+	}
+	return none
+}
+
+fn add_to[T: Shown](all: [Shown], x: T) {
+	push(all, x)
+}
+
+test "a type parameter as a value of its interface" {
+	let all: [Shown] = []
+	add_to(all, Item { id: 1 })
+	add_to(all, all[0])
+	assert join(map(all, x => label(x)), ",")=="Item 1,Item 1"&&first(Item { id: 2 })=="Item 2"
+	if let s = maybe(Item { id: 3 }, true) {
+		assert label(s)=="Item 3"
+	} else {
+		assert false
+	}
+	assert maybe(all[0], false)==none
+}
+
+interface Sized {
+	fn len(s: Self) -> int
+	fn upper(s: Self) -> Self
+}
+
+struct Rope {
+	n: int
+}
+
+impl Sized for Rope {
+	fn len(r: Rope) -> int = r.n
+	fn upper(r: Rope) -> Rope = Rope { n: r.n+1 }
+}
+
+fn size[T: Sized](x: T, xs: [T]) -> int = len(x)*100+len(xs)
+
+test "a function of an interface with the name of a built-in" {
+	let r = Rope { n: 5 }
+	assert len(r)==5&&len(upper(r))==6&&size(r, [r, r])==502
+	assert len([1, 2])==2&&len("abc")==3&&len({"a": 1})==1&&upper("ab")=="AB"&&len(upper("ab"))==2
+}
+
 fn main() {
 	let shapes: [Shape] = [Circle { r: 2.0 }, Rect { w: 3.0, h: 1.5 }]
 	for s in shapes {
