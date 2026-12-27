@@ -528,6 +528,8 @@ struct Walk<'a> {
     binds: Vec<(usize, &'a Expr)>,
     /// variables with more than one `let`: each line of `parallel { }` has one in its task and one for a single thread
     twice: HashSet<usize>,
+    /// stores of items into the array that they are in (`within`)
+    within: HashMap<*const Stmt, String>,
     /// stored variables that end with the store (`ends`): their value moves like one that a call made
     moved: HashSet<*const Expr>,
     /// variables whose value is made where the one store that takes it keeps its data (see `born`)
@@ -598,7 +600,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     if loops.is_empty() && !takes {
         return Keep::default();
     }
-    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), moved: HashSet::new(), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new() };
+    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), moved: HashSet::new(), within: within(f), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new() };
     set_later(&f.body, &mut w.set);
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
@@ -656,8 +658,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
             }
             // the arena of the caller takes only what is new (see `dyn_ok`)
             let ok = |e: &Expr| if matches!(to, Target::Loop(_)) { w.keepable(e, keep[t]) } else { w.keeps_as_is(e, keep[t]) || w.made(e) };
-            let refilled = site.place.is_some_and(|(l, op)| refilled(l, op, site.value).is_some());
-            if site.boxed || !(refilled || ok(site.value)) || site.key.is_some_and(|k| !ok(k)) {
+            if site.boxed || !(w.within.contains_key(&site.stmt) || ok(site.value)) || site.key.is_some_and(|k| !ok(k)) {
                 drop = Some(t);
                 break;
             }
@@ -693,7 +694,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
             // or made there (`strict`)
             // in a function that takes the caller's arena, a value that is not made there by its literal was made by a call
             if let (None, Target::Outer | Target::OuterOr(_)) = (site.call, t) {
-                let row = site.place.and_then(|(l, op)| refilled(l, op, site.value)).map(|t| format!("{t:?}"));
+                let row = site.place.and_then(|(l, op)| refilled(l, op, site.value));
                 if !strict(site.value, &facts.values) && (row.is_some() || w.made(site.value)) {
                     k.made.insert(site.value, moved(p, &site.value.ty, &row.into_iter().collect()));
                 }
@@ -740,6 +741,7 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
     let mut sites = vec![];
     collect(&f.body, &mut sites);
     // `let b = [..]` for the one store that takes it: made in the caller's arena (`Walk::born_outer`)
+    let within = within(f);
     let tops: HashSet<usize> = born_lets(p, values, f).into_iter().map(|(v, ..)| v).collect();
     fn root(e: &Expr) -> Option<usize> {
         match &e.k {
@@ -753,8 +755,7 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
         let born = root(place).is_some_and(|v| tops.contains(&v));
         let mine = !born && (*whole || var(place).is_some_and(|v| own.contains(&v)) || young(place));
         // a value that a call made new (`made`), or a variable that ends here, moves to the caller's arena (tn_keep_made)
-        let refilled = matches!(&s.k, SK::Assign(l, op, r) if refilled(l, *op, r).is_some());
-        let ok = |e: &Expr| strict(e, values) || refilled || ends(p, values, f, e, s) || new_value(p, values, e, 0) && movable(p, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
+        let ok = |e: &Expr| strict(e, values) || within.contains_key(&(*s as *const Stmt)) || ends(p, values, f, e, s) || new_value(p, values, e, 0) && movable(p, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
         mine || !*boxed && ok(value) && key.is_none_or(|k| strict(k, values))
     })
 }
@@ -1124,7 +1125,6 @@ struct Puts {
     unknown: Vec<Ty>,
     /// the functions that it calls or makes a function value of
     calls: Vec<usize>,
-    rows: Vec<String>,
 }
 /// `Puts` of the whole program (`Facts::seconds`)
 #[derive(Default)]
@@ -1175,7 +1175,7 @@ impl Seconds {
             puts.calls.sort_unstable();
             puts.calls.dedup();
             all.calls.push(puts.calls);
-            all.rows.push(puts.rows);
+            all.rows.push(within(f).into_values().collect());
         }
         all
     }
@@ -1183,9 +1183,6 @@ impl Seconds {
 impl Puts {
     fn block(&mut self, p: &Prog, values: &Vals, b: &[Stmt]) {
         for s in b {
-            if let SK::Assign(l, op, r) = &s.k {
-                self.rows.extend(refilled(l, *op, r).map(|t| format!("{t:?}")));
-            }
             if let SK::Assign(Expr { k: EK::Field(x, ..) | EK::Index(x, _), .. }, _, r) = &s.k {
                 self.put(p, values, &x.ty, r);
                 if let (Ty::Map(..), SK::Assign(Expr { k: EK::Index(_, key), .. }, ..)) = (&x.ty, &s.k) {
@@ -1529,22 +1526,95 @@ fn shallow_copy(e: &Expr) -> Option<(&Expr, &Ty)> {
     };
     good.then(|| (&a[0], &**row))
 }
-/// `w.items = filter(w.items, f)`: the type of the items. They are as old as the place says, so the new array may go into
-/// any arena that is older than w, also from a function that stores into the data of its parameters.
-fn refilled<'a>(l: &Expr, op: Option<Op>, r: &'a Expr) -> Option<&'a Ty> {
-    fn same(a: &Expr, b: &Expr) -> bool {
-        match (&a.k, &b.k) {
-            (EK::Var(_, x), EK::Var(_, y)) => x == y,
-            (EK::Field(x, _, _, i), EK::Field(y, _, _, j)) => i == j && x.ty == y.ty && same(x, y),
-            (EK::Index(x, i), EK::Index(y, j)) => matches!(x.ty, Ty::Arr(_)) && same(x, y) && match (&i.k, &j.k) {
-                (EK::Int(i), EK::Int(j)) => i == j,
-                _ => var(i).is_some() && var(i) == var(j),
-            },
-            _ => false,
+/// `w.items = filter(w.items, f)`: the type of the items
+fn refilled(l: &Expr, op: Option<Op>, r: &Expr) -> Option<String> {
+    let (from, row) = shallow_copy(r)?;
+    (op.is_none() && !matches!(l.k, EK::Var(..)) && same_place(l, from)).then(|| format!("{row:?}"))
+}
+/// The same place, when none of its variables is set in between
+fn same_place(a: &Expr, b: &Expr) -> bool {
+    match (&a.k, &b.k) {
+        (EK::Var(_, x), EK::Var(_, y)) => x == y,
+        (EK::Field(x, _, _, i), EK::Field(y, _, _, j)) => i == j && x.ty == y.ty && same_place(x, y),
+        (EK::Index(x, i), EK::Index(y, j)) => matches!(x.ty, Ty::Arr(_)) && same_place(x, y) && match (&i.k, &j.k) {
+            (EK::Int(i), EK::Int(j)) => i == j,
+            _ => var(i).is_some() && var(i) == var(j),
+        },
+        _ => false,
+    }
+}
+/// The stores of a function that put items of an array into the same array: `w.items = filter(w.items, f)`,
+/// `w.items[n] = w.items[i]`, also through `let x = w.items[i]` or `for x in w.items`, and `w.items[k] = pop(w.items)`; with
+/// the type of the item. The item is as old as the array says, so it may stay there whatever arena the array is in: a function
+/// that stores into the data of its parameters may do so. It may have two places then (`Seconds::refills`).
+fn within(f: &Func) -> HashMap<*const Stmt, String> {
+    fn lets<'a>(b: &'a [Stmt], out: &mut HashMap<usize, Option<(&'a Expr, bool)>>) {
+        for s in b {
+            let of = match &s.k {
+                SK::Let(.., e, v) => Some((*v, e, false)),
+                SK::Each(_, _, e, _, v) => Some((*v, e, true)),
+                _ => None,
+            };
+            if let Some((v, e, each)) = of {
+                out.entry(v).and_modify(|x| *x = None).or_insert(Some((e, each)));
+            }
+            blocks(s).into_iter().for_each(|b| lets(b, out));
         }
     }
-    let (from, row) = shallow_copy(r)?;
-    (op.is_none() && !matches!(l.k, EK::Var(..)) && same(l, from)).then_some(row)
+    fn stores<'a>(b: &'a [Stmt], out: &mut Vec<(&'a Stmt, &'a Expr, &'a Expr)>) {
+        for s in b {
+            if let SK::Assign(l, None, r) = &s.k {
+                if !matches!(l.k, EK::Var(..)) { out.push((s, l, r)); }
+            }
+            blocks(s).into_iter().for_each(|b| stores(b, out));
+        }
+    }
+    let mut out = HashMap::new();
+    let mut all = vec![];
+    stores(&f.body, &mut all);
+    all.retain(|(_, l, r)| match &l.k {
+        EK::Index(a, _) if matches!(a.ty, Ty::Arr(_)) => matches!(r.ty, Ty::Arr(_) | Ty::Struct(_)),
+        _ => shallow_copy(r).is_some(),
+    });
+    if all.is_empty() || f.name.contains(" parallel ") {
+        return out;
+    }
+    let (mut set, mut made) = (HashSet::new(), HashMap::new());
+    set_later(&f.body, &mut set);
+    lets(&f.body, &mut made);
+    let fixed = |v: usize| !set.contains(&v) && (v < f.nparams || !matches!(made.get(&v), Some(None)));
+    let stays = |e: &Expr| {
+        let mut n = HashMap::new();
+        count(e, &mut n);
+        n.into_keys().all(fixed)
+    };
+    let from = |e: &'_ Expr| -> Option<*const Expr> {
+        match &e.k {
+            EK::Index(a, _) if matches!(a.ty, Ty::Arr(_)) => Some(&**a),
+            EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove)) if matches!(a[0].ty, Ty::Arr(_)) => Some(&a[0]),
+            _ => None,
+        }
+    };
+    for (s, l, r) in all {
+        if let Some(t) = refilled(l, None, r) {
+            out.insert(s as *const Stmt, t);
+            continue;
+        }
+        let EK::Index(a, _) = &l.k else { continue };
+        let source = match var(r) {
+            Some(v) if fixed(v) => match made.get(&v) {
+                Some(Some((e, true))) => Some(*e as *const Expr),
+                Some(Some((e, false))) => from(e),
+                _ => None,
+            },
+            Some(_) => None,
+            None => from(r),
+        };
+        if source.is_some_and(|x| same_place(a, unsafe { &*x })) && stays(a) {
+            out.insert(s as *const Stmt, format!("{:?}", r.ty));
+        }
+    }
+    out
 }
 
 /// Kinds of shapes, as in tn_drop_v of src/runtime.c
