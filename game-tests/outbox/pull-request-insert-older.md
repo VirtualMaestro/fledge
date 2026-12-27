@@ -29,4 +29,6 @@ The planner in own.rs only knew `push` as a store into an array. The fix treats 
 
 tests/memory/insert_older.fdg took 58 MB and takes 2 MB now. tests/ok/insert_older.fdg checks texts, structs, arrays, small values and structs that are copied, at the front, in the middle and at the end, in every mode.
 
+I have merged main into this branch, as it met #36 in one line of `only_used` in own.rs. It also meets #6 in one line of spec/memory.md, so git may ask there; both changes should stay.
+
 Cheers
