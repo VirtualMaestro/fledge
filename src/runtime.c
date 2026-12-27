@@ -1787,13 +1787,13 @@ static void tn_frees_back(tn_side *s) {
 }
 static void tn_frees_join(tn_side *s, tn_frees *f);
 // The loop that had ks ended: ks has its own marks and lists again.
-static void tn_over_end(tn_side *ks) {
-    if (!ks || !ks->by) return;
+static __attribute__((noinline)) void tn_over_done(tn_side *ks) {
     tn_frees *f = ks->lets ? ks->f : 0;
     if (!f) tn_frees_back(ks);
     ks->cur0 = ks->cur1; ks->chunk0 = ks->chunk1; ks->f = ks->f1; ks->np = ks->np1; ks->by = 0; ks->lets = 0;
     if (f) tn_frees_join(ks, f);
 }
+static void tn_over_end(tn_side *ks) { if (ks && ks->by) tn_over_done(ks); }
 // whether p is in chunk c or in a later one of this thread
 static int tn_since(const void *p, const tn_chunk *c) {
     for (tn_chunk *k = tn_now_chunk; k; k = k->before) {
@@ -4640,7 +4640,7 @@ static int tn_young_since(const void *p, tn_side *s) {
 // the same, or what the loop below that may be freed here too (`lets`)
 static int tn_young_in(const void *p, tn_side *s) { return s->lets ? tn_young_own(p, s) : tn_young_since(p, s); }
 // the same since the loop began that has s, also while s is lent to a loop of a function it called (tn_side_enter_ks)
-static int tn_young_own(const void *p, tn_side *s) {
+static __attribute__((noinline)) int tn_young_own(const void *p, tn_side *s) {
     if (!s->by) return tn_young_since(p, s);
     tn_side own = { .chunk = s->chunk, .cur0 = s->cur1, .chunk0 = s->chunk1 };
     return tn_young_since(p, &own);
@@ -4654,7 +4654,7 @@ static tn_frees *tn_frees_new(void) {
     else if (!(f = calloc(1, sizeof(tn_frees)))) return TN_FREES_ON;
     return f;
 }
-static int tn_note_f(tn_frees **at, void *p, intptr_t what) {
+static __attribute__((noinline)) int tn_note_f(tn_frees **at, void *p, intptr_t what) {
     if (*at == TN_FREES_ON) *at = tn_frees_new();
     tn_frees *f = *at;
     if (f <= TN_FREES_ON) return 0;
@@ -4668,11 +4668,14 @@ static int tn_note_f(tn_frees **at, void *p, intptr_t what) {
     f->pend[f->np++] = (void *)what;
     return 1;
 }
+// p is from before the loop that has s: the loop of the caller frees it
+static __attribute__((noinline)) int tn_note_below(tn_side *s, void *p, intptr_t what) {
+    if (tn_young_since(p, s)) return 0;
+    if (tn_note_f(&s->f1, p, what)) s->np1 = 1;
+    return 1;
+}
 static void tn_note(tn_side *s, void *p, intptr_t what) {
-    if (__builtin_expect(s->lets != 0, 0) && !tn_young_since(p, s)) { // the loop of the caller frees it
-        if (tn_note_f(&s->f1, p, what)) s->np1 = 1;
-        return;
-    }
+    if (__builtin_expect(s->lets != 0, 0) && tn_note_below(s, p, what)) return;
     if (!tn_note_f(&s->f, p, what)) return;
     s->np = 1;
     if (s->by) s->by->np = 1; // the loop that has s looks only at its own
@@ -4683,14 +4686,17 @@ static void tn_pend(tn_side *s, void *p, int64_t n) {
     if (n >= 8 && n <= TN_SMALL) tn_note(s, p, (intptr_t)(n >> 3) << 1);
 }
 static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth);
+static __attribute__((noinline)) void *tn_reuse_below(tn_side *s, int64_t n) { // what waits free for the caller's loop
+    tn_fstack *l = &s->f1->free[n >> 3];
+    if (!l->n) return 0;
+    void *p = l->v[--l->n];
+    TN_UNPOISON(p, n);
+    return p;
+}
 static void *tn_reuse(tn_side *s, int64_t n) {
     if (s->f <= TN_FREES_ON || n > TN_SMALL) return 0;
     tn_fstack *l = &s->f->free[n >> 3];
-    if (!l->n) {
-        if (!s->lets || s->f1 <= TN_FREES_ON) return 0;
-        l = &s->f1->free[n >> 3];
-        if (!l->n) return 0;
-    }
+    if (!l->n) return s->lets && s->f1 > TN_FREES_ON ? tn_reuse_below(s, n) : 0;
     void *p = l->v[--l->n];
     TN_UNPOISON(p, n);
     return p;
