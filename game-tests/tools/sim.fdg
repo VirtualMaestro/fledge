@@ -1,0 +1,92 @@
+// 2000 units on a grid: they look for the nearest enemy among neighbours, move, shoot; bullets, effects, a log; 60 frames a second
+struct Vec { x: float, y: float }
+struct Unit { id: int, team: int, pos: Vec, vel: Vec, hp: int, path: [int], target: int }
+struct Bullet { pos: Vec, vel: Vec, left: int, team: int }
+struct Game { units: [Unit], bullets: [Bullet], cells: [[int]], log: [str], seed: int, kills: int, best: Unit }
+
+fn rnd(g: Game, n: int) -> int {
+	g.seed = (g.seed*1103+12345)%1000003
+	return g.seed%n
+}
+
+fn birth(g: Game, id: int) -> Unit = Unit { id: id, team: id%2, pos: Vec { x: float(rnd(g, 640)), y: float(rnd(g, 640)) }, vel: Vec { x: 1.0, y: 0.5 }, hp: 100, path: [], target: -1 }
+
+fn cell(p: Vec) -> int = max(0, min(63, int(p.y/10.0)))*64+max(0, min(63, int(p.x/10.0)))
+
+fn think(g: Game, u: Unit, tick: int) {
+	let c = cell(u.pos)
+	var best = 1.0e9
+	u.target = -1
+	for d in [-65, -64, -63, -1, 0, 1, 63, 64, 65] {
+		let k = c+d
+		if k<0 || k>=4096 { continue }
+		for i in g.cells[k] {
+			let o = g.units[i]
+			if o.team==u.team { continue }
+			let dx = o.pos.x-u.pos.x
+			let dy = o.pos.y-u.pos.y
+			let q = dx*dx+dy*dy
+			if f64(q)<best {
+				best = f64(q)
+				u.target = i
+			}
+		}
+	}
+	if (tick+u.id)%30==0 {
+		var path: [int] = []
+		for s in 0..8 { push(path, (c+s*rnd(g, 5))%4096) }
+		u.path = path
+	}
+	if u.target>=0 && (tick+u.id)%10==0 {
+		let o = g.units[u.target]
+		push(g.bullets, Bullet { pos: Vec { x: u.pos.x, y: u.pos.y }, vel: Vec { x: (o.pos.x-u.pos.x)/8.0, y: (o.pos.y-u.pos.y)/8.0 }, left: 8, team: u.team })
+	}
+}
+
+fn step(g: Game, tick: int) {
+	for i in 0..len(g.cells) { while len(g.cells[i])>0 { pop(g.cells[i]) } }
+	for i in 0..len(g.units) { push(g.cells[cell(g.units[i].pos)], i) }
+	for u in g.units { think(g, u, tick) }
+	for u in g.units {
+		u.pos.x += u.vel.x
+		u.pos.y += u.vel.y
+		if u.pos.x<0.0 || u.pos.x>640.0 { u.vel.x = -u.vel.x }
+		if u.pos.y<0.0 || u.pos.y>640.0 { u.vel.y = -u.vel.y }
+	}
+	var n = 0
+	for i in 0..len(g.bullets) {
+		let b = g.bullets[i]
+		b.pos.x += b.vel.x
+		b.pos.y += b.vel.y
+		b.left -= 1
+		if b.left==0 {
+			for k in g.cells[cell(b.pos)] {
+				let o = g.units[k]
+				if o.team!=b.team {
+					o.hp -= 20
+					if o.hp<=0 {
+						g.kills += 1
+						if g.kills%50==0 { insert(g.log, 0, "unit "+str(o.id)+" fell at "+str(tick)) }
+						if len(g.log)>20 { pop(g.log) }
+						g.units[k] = birth(g, o.id)
+					}
+					break
+				}
+			}
+		} else {
+			g.bullets[n] = b
+			n += 1
+		}
+	}
+	while len(g.bullets)>n { pop(g.bullets) }
+}
+
+fn main() {
+	let first = Unit { id: 0, team: 0, pos: Vec { x: 0.0, y: 0.0 }, vel: Vec { x: 0.0, y: 0.0 }, hp: 0, path: [], target: -1 }
+	let g = Game { units: [], bullets: [], cells: map(range(0, 4096), i => []), log: [], seed: 7, kills: 0, best: first }
+	for i in 0..2000 { push(g.units, birth(g, i)) }
+	for t in 0..int(args()[0]) { step(g, t) }
+	print(g.kills)
+	print(len(g.bullets))
+	for l in g.log { print(l) }
+}

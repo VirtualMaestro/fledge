@@ -37,6 +37,7 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#45](https://github.com/chromealex/fledge/pull/45) [text](outbox/pull-request-text-in-round.md) | a loop that only builds a text with `+=` and stores it freed nothing |
 | [#46](https://github.com/chromealex/fledge/pull/46) [text](outbox/pull-request-var-never-set.md) | `var a = []` that is never set again was not planned like `let` |
 | [#51](https://github.com/chromealex/fledge/pull/51) [text](outbox/pull-request-cut-alias.md) | a node cut out of a list while a variable stands on it: its next node was freed too early |
+| new [text](outbox/pull-request-step-frees.md) | the usual shape of a game, `for u in g.units { think(g, u) }` in `step`: 120 KB more with each frame |
 | **Standard modules** | |
 | [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
 | [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |
