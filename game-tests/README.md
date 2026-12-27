@@ -36,6 +36,7 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#44](https://github.com/chromealex/fledge/pull/44) [text](outbox/pull-request-store-in-branch.md) | a list made and stored in a branch of `if` or `match`: the loop freed nothing |
 | [#45](https://github.com/chromealex/fledge/pull/45) [text](outbox/pull-request-text-in-round.md) | a loop that only builds a text with `+=` and stores it freed nothing |
 | [#46](https://github.com/chromealex/fledge/pull/46) [text](outbox/pull-request-var-never-set.md) | `var a = []` that is never set again was not planned like `let` |
+| `fix-cut-alias` [text](outbox/pull-request-cut-alias.md) | a node cut out of a list while a variable stands on it: its next node was freed too early |
 | **Standard modules** | |
 | [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
 | [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |
@@ -188,3 +189,5 @@ They found `fix-item-setters` (`outbox/pull-request-item-setters.md`).
 place, so memory must stay flat; any growth is a find. It leaves out the limits that spec/memory.md names. With all open
 branches 702 programs were run: two grew, both by such a limit (an older value that moves to another place).
 Measure peaks with `tools/peak.c`, not from a Python program: a child never shows less than its parent used.
+
+`tools/alias_fuzz.py COMPILER FROM TO [--release]` writes programs that hold a node in a variable while it is cut out under another name.
