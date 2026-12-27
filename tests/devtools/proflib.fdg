@@ -1,6 +1,6 @@
 // sorting calls back from C code: below is under texts
 fn below(a: str, b: str) -> bool {
-	return a<b
+	return "n"+a<"n"+b
 }
 
 fn texts(n: int) -> [str] {

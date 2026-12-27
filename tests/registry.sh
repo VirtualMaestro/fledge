@@ -26,7 +26,7 @@ esac
 data="$dir/data"
 alice=$("$dir/registry" token alice --data "$data")
 bob=$("$dir/registry" token bob --data "$data")
-grep -q "$alice" "$data/tokens" && fail "a token is stored in clear"
+grep -qF -- "$alice" "$data/tokens" && fail "a token is stored in clear"
 "$dir/registry" serve --port 0 --data "$data" > "$dir/server.out" 2>&1 &
 pid=$!
 for _ in $(seq 100); do [ -s "$data/port" ] && break; sleep 0.1; done
