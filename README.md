@@ -111,8 +111,8 @@ AIVERSE (version 6.0) starts moving to Fledge after Fledge 1.0.
 
 ## Install
 
-There are no downloads before 1.0. From source you need Rust and a C compiler (`xcode-select --install` on macOS,
-`apt install clang` on Debian and Ubuntu, MinGW-w64 gcc on Windows):
+There are no prebuilt downloads yet; Fledge is built from source. You need git, Rust ([rustup](https://rustup.rs)) and
+a C compiler (`xcode-select --install` on macOS, `apt install clang` on Debian and Ubuntu, MinGW-w64 on Windows, see the notes below):
 
 ```
 git clone https://github.com/chromealex/fledge
@@ -127,7 +127,7 @@ Linux: the C compiler is GCC 11 or clang 14 at least, and the system has glibc 2
 
 Then put `target/release/fledge` on your PATH: it carries the runtime and the standard modules. (`fledge run --interpret`
 starts `fledge-interp` from the same folder, which takes less memory; without that file it works too.) `check`, `fix`, `test`
-and `run` need nothing else; `build` uses the C compiler. Tested on Linux x64 and arm64, macOS arm64 and Windows x64
+and `run` need nothing else; `build` uses the C compiler. Tested on Linux, macOS and Windows, each on x64 and arm64
 ([CI](.github/workflows/ci.yml)). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 <details><summary>Notes on macOS, Windows and release builds</summary>
@@ -136,7 +136,9 @@ macOS: the `fledge` binaries need macOS 11.0 or later, on Apple silicon and Inte
 supported by design but untested. Which macOS the programs you build need: `fledge spec tools`.
 
 Windows: Fledge uses MinGW-w64 gcc (MSYS2, winlibs, or the one on GitHub runners) for C, and Rust's GNU toolchain:
-`rustup override set 1.99.1-x86_64-pc-windows-gnu` in the clone (the version of `rust-toolchain.toml`), with gcc (binutils 2.38 or newer, 2022) on PATH. Builds write NAME.exe. The tests run in Git Bash.
+`rustup override set 1.99.1-x86_64-pc-windows-gnu` in the clone (the version of `rust-toolchain.toml`), with gcc (binutils 2.38 or newer, 2022) on PATH. On ARM64: Rust `1.99.1-aarch64-pc-windows-gnullvm`; MSYS2 CLANGARM64
+with `pacman -S mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-gcc-compat`, its `bin` on PATH; and the variables `CC_...`, `AR_...` and
+`CARGO_TARGET_..._LINKER` as [CI sets them](.github/actions/windows-arm64/action.yml). Builds write NAME.exe. The tests run in Git Bash.
 Differences: `/dev/null` means NUL; arguments and paths are UTF-8 (Windows cannot pass bytes that are not).
 
 `--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off. A few hot loops of the runtime and the standard modules (find, split and replace on texts, regex prefilters, base64 and hex) have hand-written vector code for ARM64 (NEON) and x86-64 (SSE2, AVX2 when the processor has it), chosen when the program starts; `FLEDGE_NO_ASM=1` runs the plain C instead.

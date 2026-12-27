@@ -1,0 +1,73 @@
+// Runs inside VS Code (test/run.js), with the extension installed from its .vsix.
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vscode = require("vscode");
+
+async function until(what, get, seconds = 30) {
+  const end = Date.now() + seconds * 1000;
+  for (;;) {
+    const v = await get();
+    if (v) return v;
+    if (Date.now() > end) throw new Error("timeout: " + what);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+const text = "fn twice(n: int) -> int {\n\treturn n*2\n}\n\nfn main() {\n\tprint(twise(2))\n}\n";
+
+exports.run = async () => {
+  const at = (l, c) => new vscode.Position(l, c);
+  const ask = (command, ...args) => vscode.commands.executeCommand(command, ...args);
+  const ext = vscode.extensions.getExtension("fledge-lang.fledge");
+  assert.ok(ext, "the extension is not installed");
+  assert.strictEqual(ext.packageJSON.version, process.env.FLEDGE_EXTENSION_VERSION);
+
+  const file = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, "p.fdg");
+  fs.writeFileSync(file, text);
+  const doc = await vscode.workspace.openTextDocument(file);
+  const editor = await vscode.window.showTextDocument(doc);
+  assert.strictEqual(doc.languageId, "fledge");
+  assert.strictEqual(editor.options.insertSpaces, false, "tabs");
+
+  // fledge.path names no program yet: the extension is active all the same, and has no errors to show
+  await until("activation", () => ext.isActive);
+  assert.strictEqual(vscode.languages.getDiagnostics(doc.uri).length, 0);
+
+  // the right path starts the server, without a reload of the window
+  await vscode.workspace.getConfiguration("fledge").update("path", process.env.FLEDGE_UNDER_TEST, vscode.ConfigurationTarget.Global);
+  const errors = () => vscode.languages.getDiagnostics(doc.uri);
+  await until("the error of the file", () => errors().length === 1);
+  assert.strictEqual(String(errors()[0].code.value ?? errors()[0].code), "FDG0005");
+
+  const hovers = await ask("vscode.executeHoverProvider", doc.uri, at(1, 8));
+  assert.ok(JSON.stringify(hovers.map((h) => h.contents.map((c) => c.value))).includes("n: int"), "hover");
+  const symbols = await ask("vscode.executeDocumentSymbolProvider", doc.uri);
+  assert.deepStrictEqual(symbols.map((s) => s.name), ["twice", "main"]);
+  const items = await ask("vscode.executeCompletionItemProvider", doc.uri, at(5, 7));
+  assert.ok(items.items.some((i) => (i.label.label ?? i.label) === "twice"), "completion");
+
+  // the fix of the error as a quick fix
+  const actions = await ask("vscode.executeCodeActionProvider", doc.uri, errors()[0].range, vscode.CodeActionKind.QuickFix.value);
+  const fix = actions.find((a) => a.edit);
+  assert.ok(fix, "no quick fix");
+  assert.ok(await vscode.workspace.applyEdit(fix.edit));
+  assert.ok(doc.getText().includes("twice(2)"), doc.getText());
+  await until("no error after the fix", () => errors().length === 0);
+
+  const places = await ask("vscode.executeDefinitionProvider", doc.uri, at(5, 9));
+  assert.strictEqual((places[0].targetRange ?? places[0].range).start.line, 0, "definition");
+
+  // format on save is on for Fledge
+  await editor.edit((e) => e.replace(new vscode.Range(at(1, 0), at(1, 11)), "    return n * 2"));
+  assert.ok(await doc.save());
+  assert.strictEqual(fs.readFileSync(file, "utf8"), text.replace("twise", "twice"), "format on save");
+
+  // the command starts a new server, which checks again
+  await ask("fledge.restartServer");
+  await editor.edit((e) => e.replace(new vscode.Range(at(5, 7), at(5, 12)), "twise"));
+  await until("the error after a restart", () => errors().length === 1);
+
+  const config = { type: "fledge", request: "launch", name: "no program" };
+  assert.strictEqual(await vscode.debug.startDebugging(undefined, config).then(Boolean, () => false), false, "a launch without a program");
+};

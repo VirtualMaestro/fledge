@@ -26,12 +26,13 @@ not with a release: https://github.com/chromealex/fledge/tree/main/editors/vscod
 
 ```text
 cd editors/vscode
-npm install
-npx @vscode/vsce package --out fledge.vsix
+npm ci
+npm run package
 code --install-extension fledge.vsix
 ```
 
-It runs `fledge lsp`, so `fledge` must be on the PATH, or set `fledge.path` to its full path.
+It needs Node.js 22 or newer to build. It runs `fledge lsp`, so `fledge` must be on the PATH, or set `fledge.path` to its
+full path; a new path takes effect at once. F5 debugs the open file (`fledge spec debugging`).
 "Fledge: Restart Language Server" starts it again, for example after building a new fledge.
 `fledge.trace.server` set to `messages` logs the traffic in the Output panel.
 
@@ -74,3 +75,5 @@ Emacs (eglot): `(add-to-list 'eglot-server-programs '(fledge-mode "fledge" "lsp"
 tests/lsp.sh drives `fledge lsp` with JSON-RPC requests (tests/lsp/client.py), checks the grammar on snippets
 and on every .fdg of the repository (tests/lsp/grammar.py, a small TextMate tokenizer), and, after `npm install`
 in editors/vscode, talks to the server with the JSON-RPC library of the extension (editors/vscode/test/protocol.js).
+CI also packs the extension and runs it in the oldest VS Code it allows and in the newest one
+(`npm run package && node test/run.js FLEDGE` in editors/vscode; it downloads them).

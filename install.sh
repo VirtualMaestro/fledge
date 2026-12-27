@@ -80,7 +80,7 @@ fi
 say "Fledge: $target from $src"
 case "$src" in
     http://* | https://* | file://*)
-        fetch "$src" "$tmp/fledge.tar.gz" || die "cannot download $src"
+        fetch "$src" "$tmp/fledge.tar.gz" || die "cannot download $src. If this version has no downloads, build it from source: https://github.com/$repo#install"
         if [ -n "${FLEDGE_INSTALL_SHA256:-}" ]; then
             want=$FLEDGE_INSTALL_SHA256
         else

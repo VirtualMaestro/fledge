@@ -1,8 +1,8 @@
 # Fledge 1.0: release criteria
 
 > **The plan in force is [release-1.0-rev2/](release-1.0-rev2/RELEASE-1.0.md)** (Revision 2, confirmed by the owner on
-> 19 Dec). It contains everything below plus 24 acceptance stages. This file becomes a pointer to it once merge batch 3
-> and rev2 are in main; until then, tick boxes there, not here.
+> 19 Dec). Tick boxes there, not here. What is still in force in this file is "Release itself" at its end; the lists before
+> it are the state of 18 and 19 Dec, and ACCEPTANCE.json quotes them.
 
 1.0 ships when every box below is checked. A row in a benchmark table that Fledge still loses does not block
 1.0; a regression (something that got slower, bigger or wrong compared with the previous merge) does.
@@ -88,8 +88,9 @@
 
 ## Release itself
 
-Tagging v1.0.0 and publishing the GitHub release need the owner's approval; everything up to that is prepared on
-branches and merged into the integration branch.
+Tagging v1.0.0 needs the owner's approval. 1.0 is a git tag only (the owner, 21 Dec 2026): nothing is signed, notarized or
+published. The run of release.yml for the tag still builds, tests and installs every archive, and leaves them in a draft
+release that nobody but the owner sees.
 
 - [ ] A complete rehearsal, `gh workflow run release.yml --ref main -f draft=false`, is green on the frozen commit. It
   publishes nothing. One more after each group of big landings; not daily, because the Mac jobs are scarce. CI tests
@@ -102,15 +103,26 @@ Records that CI keeps as artifacts (such as evidence-install-windows-arm64 of ci
 item `{"kind": "run", "record": R, "from": {"run": N, "artifact": A}}` downloads A of run N with `gh` into .ci/ next
 to EVIDENCE.json, after checking that run N is of the checked commit.
 
-### The website stops being a preview (release day, before the tag)
+### The release commit (release day, before the tag)
 
-1. Set `PREVIEW = False` in tools/site.py, as the last commit before the tag: it removes the preview notice from every
-   page and the words that the installers have nothing to download. release.yml refuses the tag v1.0.0 without it, and
-   item 24.5 of release-1.0-rev2/ACCEPTANCE.json asks for it.
-2. Publish the release soon after. Each push to main deploys the website, so from this commit until the draft is
-   published it shows installers that do not work yet.
+The last commit before the tag, with the owner's go-ahead, as each push to main deploys the website:
 
-### macOS signing and notarization (release day, on the owner's Mac)
+1. tools/site.py: `PREVIEW = False`. It removes the preview notice from every page, and the start page then says how to build
+   the tag v1.0.0 from source. release.yml refuses the tag without it, and item 24.5 of
+   release-1.0-rev2/ACCEPTANCE.json asks for it. `DOWNLOADS` stays False until archives are published.
+2. README.md: take out "**Fledge 1.0 is in preview.** Build it from source until the release checks pass.", write
+   `git clone --branch v1.0.0 https://github.com/chromealex/fledge` under Install, and update Status.
+3. CHANGELOG.md: the date instead of "unreleased" in `## [1.0.0] - unreleased`.
+4. tools/order.sh and tools/order_interp.sh, if the version number changed since they last ran (24.6 of the roadmap).
+
+Push the tag at once afterwards: until then the website names a tag that is not there yet.
+
+### If archives are published later
+
+Not part of 1.0. Then packaging/readme-install.md goes into README.md, `DOWNLOADS = True` into tools/site.py, and
+packaging/homebrew/update.sh fills the formula. Before that, the installers answer that there is nothing to download.
+
+### macOS signing and notarization (moved to 1.x by the owner, 21 Dec; on the owner's Mac)
 
 CI (release.yml) builds every archive **unsigned** and makes a draft release. The two macOS archives are then
 signed and notarized on the Mac whose login keychain holds "Developer ID Application" of team 2CGDESX4ZX, and

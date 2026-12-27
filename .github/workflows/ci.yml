@@ -126,7 +126,13 @@ jobs:
       - name: JSON-RPC library of the VS Code extension
         if: matrix.name == 'linux-x86-64'
         working-directory: editors/vscode
-        run: npm ci --ignore-scripts --omit=dev && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
+        run: npm ci --ignore-scripts && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
+      # packs the extension and runs it in the oldest and the newest VS Code (editors/vscode/test/run.js)
+      - name: VS Code extension
+        if: ${{ !cancelled() && matrix.name == 'linux-x86-64' && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        working-directory: editors/vscode
+        run: npm run package && xvfb-run -a node test/run.js ../../target/release/fledge
       # macOS: stopped 5 minutes before its job, so that tests.log, whose last "run" line names what hung, is kept
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

@@ -60,6 +60,12 @@ for rel in pages:
     if preview and 'class="preview"' not in text:
         bad.append(f"{rel}: not marked as a preview")
 
+# the start page offers the installers only when there is something to download
+downloads = re.search(r"^DOWNLOADS = True", open(os.path.join(root, "tools/site.py"), encoding="utf-8").read(), re.M)
+index = open(os.path.join(site, "index.html"), encoding="utf-8").read()
+if ("install.sh" in index) != bool(downloads) or ("cargo build --release" in index) == bool(downloads):
+    bad.append("index.html: the way to install does not fit DOWNLOADS of tools/site.py")
+
 # the label "Experimental in 1.0": on a page, in the navigation and on the start page exactly when spec/stability.md
 # says experimental; the start page of the docs links to that list
 state = dict(re.findall(r"^\| `(\w+)` \| (stable|experimental) \|", open(os.path.join(root, "spec/stability.md"), encoding="utf-8").read(), re.M))

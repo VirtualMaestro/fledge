@@ -10,14 +10,14 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 ### Install
 
-- Prebuilt archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows (x64, arm64; 10 or newer),
-  each with a SHA-256 checksum. The runtime, the standard modules and the spec pages are inside `fledge`. On macOS and Linux a
+- 1.0 is a git tag: build it from source, with Rust and a C compiler (README.md, Install). There are no prebuilt downloads yet.
+- Release archives for macOS (arm64, x64), Linux (x64, arm64; glibc 2.34 or newer) and Windows (x64, arm64; 10 or newer),
+  each with a SHA-256 checksum, are built and tested for each version; `tools/dist.sh` packs one. The runtime, the standard modules and the spec pages are inside `fledge`. On macOS and Linux a
   second file, `fledge-interp`, goes to `libexec`: `fledge run --interpret` starts it by itself and so takes less memory.
 - EXPERIMENTAL: for C and C++ programs that run Fledge inside them, an archive `fledge-embed-TARGET` with `libfledge.a`,
   `fledge.h`, an example and the command that builds it.
-- `install.sh` (`curl -fsSL .../install.sh | sh`) and `install.ps1` (`irm .../install.ps1 | iex`) download a release,
-  check its checksum and install to `~/.fledge/bin`; `--prefix` and `--version` choose another folder or release.
-- A Homebrew formula (packaging/homebrew/fledge.rb).
+- `install.sh` and `install.ps1` check the checksum of an archive and install it to `~/.fledge/bin` (`--archive FILE`,
+  `--prefix DIR`). They download a release, and packaging/homebrew/fledge.rb is a formula, for when one is published.
 - `fledge --version` (`-V`) prints the version and the commit it was built from.
 
 ### Language
@@ -27,10 +27,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   `err(q)` tells an error in the middle from the end. A read error in the middle fails the loop, as `?` does.
   `map`, `filter`, `sum`, `count`, `any` and `all` with a function take a stream too, in one pass and without an array
   of its items.
-- EXPERIMENTAL: `delete x` frees one struct, array or map by hand, for programs that keep changing linked data (`fledge spec delete`).
 - The nodes of lists, stacks, queues and trees that live as long as the program are freed one by one in built programs and
   `fledge run`, where the compiler proves that each has one owner (`fledge spec memory`, "Linked structures").
-- EXPERIMENTAL: `delete x` frees one struct by hand, for programs that keep changing linked data (`fledge spec delete`).
+- EXPERIMENTAL: `delete x` frees one struct, array or map by hand, for programs that keep changing linked data (`fledge spec delete`).
   A use after it, or a second `delete`, stops the program with FDG1035 in every mode, and never corrupts memory. A program
   without `delete` costs nothing more.
 - `for n { }` runs a block n times; `;` separates two short statements on one line (`var a = 0; var b = 0`).
@@ -117,7 +116,7 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 ### Tools
 
 - Editor support: `fledge lsp`, a language server (diagnostics, go to definition, hover with types, fixes as code
-  actions, format on save), a VS Code extension (editors/vscode) and a TextMate grammar for other editors
+  actions, format on save), a VS Code extension (editors/vscode; also runs the debugger) and a TextMate grammar for other editors
   (editors/textmate); see spec/editors.md.
 - Shorter output for agents: `fledge test` lists only failing tests (`--all` lists every one), errors name their
   file only when it is not the main file, repeated errors are folded.
@@ -138,6 +137,7 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - `fledge run --interpret` and `test --interpret`: a bytecode interpreter that makes no machine code; also for
   `eval`, `repl` and `watch`.
 - `fledge eval`, `fledge repl` and `fledge watch`.
+- A command that does not exist, or one without its file, is named below the help.
 - `fledge fmt`: one tab per block level; `--check` lists unformatted files.
 - `fledge fix --migrate-float` rewrites code written for the old 64-bit `float`.
 - `fledge shader`: GPU code (MSL, WGSL, SPIR-V, HLSL) from `@vertex`, `@fragment` and `@compute` functions.

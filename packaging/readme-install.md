@@ -1,6 +1,7 @@
-# The Install section of README.md from the release of 1.0 on
+# The Install section of README.md once archives are published
 
-On release day it replaces the sentence "There are no downloads before 1.0." and what follows up to the notes on macOS and Windows.
+1.0 is a git tag without downloads (the owner, 21 Dec 2026), so README.md says how to build from source. When a GitHub release with
+archives is published, this text goes before that, and `DOWNLOADS` in tools/site.py becomes True.
 
 macOS (arm64, x64) and Linux (x64, arm64):
 
@@ -8,7 +9,7 @@ macOS (arm64, x64) and Linux (x64, arm64):
 curl -fsSL https://raw.githubusercontent.com/chromealex/fledge/main/install.sh | sh
 ```
 
-Windows x64 (PowerShell):
+Windows (x64, arm64; PowerShell):
 
 ```
 irm https://raw.githubusercontent.com/chromealex/fledge/main/install.ps1 | iex
