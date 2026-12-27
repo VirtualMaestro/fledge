@@ -28,6 +28,8 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#36](https://github.com/chromealex/fledge/pull/36) [text](outbox/pull-request-stream-in-loop.md) | the compiler panicked: `map` or `count` of a stream in a loop that stores new values |
 | [#37](https://github.com/chromealex/fledge/pull/37) [text](outbox/pull-request-two-owners.md) | `w.at = w.two` at the end of a function: a node with two owners was freed, wrong data in release |
 | [#38](https://github.com/chromealex/fledge/pull/38) [text](outbox/pull-request-place-first.md) | the compiler panicked on `f(node, c ? 1 : 2)`; `w.tree.k = turn(w)` wrote into freed memory |
+| [#39](https://github.com/chromealex/fledge/pull/39) [text](outbox/pull-request-deleted-in-loop.md) | a release build missed FDG1035 in a loop over an array field of a deleted struct |
+| fix-item-setters, on #36 [text](outbox/pull-request-item-setters.md) | a function that only sets an array item kept every value that it replaced |
 | **Standard modules** | |
 | [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
 | [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |

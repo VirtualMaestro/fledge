@@ -36,17 +36,23 @@ The fix makes `direct_setters` general:
 - The body may be `w.item = v`, `w.items[i] = v`, `m[k] = v` or deeper, as `w.map.tiles[y*w.wide+x] = v`.
 - The object may come from anywhere, and the call may also stand outside of a loop, as in a `frame(w)` that the loop calls.
 - Each argument that is not a variable or a literal gets a `let` before the store. So the arguments still run in their order and before the place is found: in `set_item(w, w.at, renew(w))`, where `renew` replaces `w.items`, the store goes into the new array, as in the call.
-- An index out of range is still reported at the line of the function, in its file.
+- For `w.item = v` and `m[k] = v` on the parameter itself the value stays in the store, as before.
+- An index out of range, or a deleted struct, is still reported at the line of the function, in its file.
 - With contracts, `--hot`, trace, profile and coverage the call stays, as before.
 
-The branch stands on #36, so its two commits are in the list here. The last commit is the new one. Without #36 a loop with `s += len(map(src(2), z => w.a[0]))` and `set_list(w, [node(i)])` would run into the panic that #36 fixes, because of the new `let`. The same store written with a `let` by hand panics on main.
+Please take #36 first. This branch stands on it, so its two commits are in the list here until then. The last commit is the new one. Without #36 a loop with `s += len(map(src(2), z => w.a[0]))` and `set_list(w, [node(i)])` would run into the panic that #36 fixes, because of the new `let`. The same store written with a `let` by hand panics on main.
 
-Still open: `--interpret` doesn't use `direct_setters`, and a function that does more than the store is the known limit in `spec/memory.md`. In that file the change is next to a line of #15, so git may ask about the two; both should stay.
+Still open:
+- `--interpret` doesn't use `direct_setters`.
+- A function that does more than the store is the known limit in `spec/memory.md`.
+- A map in a field that is set inside a function which the loop calls still grows: `frame(w)` with `put(w, key, node(i))`, where `put` is `w.tags[key] = x`. With the `let` this is the same as `let x = node(i)` and `w.tags[key] = x` in `frame`, and the planner frees nothing for that on main either.
 
-Tests: `tests/ok/item_by_function.fdg` checks the values, saved old values, the order of the arguments, and objects from a function, a parameter and a module-level variable. `tests/memory/item_setter.fdg` checks the memory: 628 MB on main, 14 MB now.
+The change in `spec/memory.md` is next to a line of #15, so git may ask about the two; both should stay.
 
-I also ran 400 random programs that are full of such functions, in all three modes and with ASan on the release C: no difference and no fault. In 150 of them I measured the memory, and none grows with the rounds.
+Tests: `tests/ok/item_by_function.fdg` checks the values, saved old values, the order of the arguments, and objects from a function, a parameter and a module-level variable. `tests/delete/setter.fdg` checks the line of the error. `tests/memory/item_setter.fdg` checks the memory: 628 MB on main, 14 MB now.
 
-On Linux x64 I ran `tests/ok` in all modes, `memory.sh --short` with ASan, `replaced`, `rounds`, `movefuzz`, `semantics`, `combos`, `emit_c`, `hot`, `threads`, `lsp`, `interp_lite`, `cap_text`, `spec`, `fmt` and `repo`: all passed. `growth.sh` skips itself on Linux, so I have no result for it.
+I also ran 270 random programs that are full of such functions, in all three modes and with ASan on the release C: no difference and no fault. For 301 I measured the memory of a release build. Two of them grow with the rounds, and they grow the same without this change: a function that the loop calls stores a value there that it may have got from elsewhere. All this was with a build of all my open PRs together, because main has the other bugs.
+
+On Linux x64 I ran `delete`, `tests/ok` in all modes, `memory.sh --short` with ASan, `replaced`, `rounds`, `movefuzz`, `semantics`, `combos`, `emit_c`, `hot`, `threads`, `lsp`, `interp_lite`, `cap_text`, `spec`, `fmt` and `repo`: all passed. `growth.sh` skips itself on Linux, so I have no result for it.
 
 Cheers
