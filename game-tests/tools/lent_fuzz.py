@@ -47,6 +47,18 @@ fn all(g: Game) {
 	for r in g.rows { show(g, r) }
 }
 fn mkn(i: int) -> Node = Node { v: i, xs: [i, i+1], name: "n"+str(i), next: none, f: x => x+1 }
+fn rfu(g: Game, i: int) -> Unit {
+	g.units = filter(g.units, u => (u.id+i)%3!=0)
+	while len(g.units)<4 { push(g.units, mku(i+len(g.units))) }
+	return mku(i)
+}
+
+fn rfr(g: Game, i: int) -> [int] {
+	g.rows = g.rows[1..]
+	while len(g.rows)<4 { push(g.rows, [i, len(g.rows)]) }
+	return [i, i+1]
+}
+
 fn mku(i: int) -> Unit = Unit { id: i, path: [i], node: mkn(i), target: none, held: none, near: [], evs: [], grid: [[i], [1, i]] }
 '''
 class G:
@@ -107,6 +119,8 @@ class G:
         t={'unit':'Unit','node':'Node','arr':'[int]'}[k]; show={'unit':'showu(g, %s)','node':'shown(g, %s)','arr':'show(g, %s)'}[k]
         fill=f'while len({a})<{s.c(3,4,5)} {{ push({a}, {new}) }}'
         f=s.c(f'{a} = filter({a}, {v} => ({test})%{s.c(2,3,5)}!={s.c(0,1)})',f'{a} = filter({a}, {v} => ({test})%3!=i%3)',f'if len({a})>2 {{ {a} = {a}[1..] }}',f'if len({a})>2 {{ {a} = {a}[..len({a})-1] }}',f'if len({a})>1 {{ {a}[i%(len({a})-1)] = pop({a}) }}')
+        if k!='node' and s.r.random()<.4 and a in ('g.units','g.rows'):
+            m={'unit':'rfu','arr':'rfr'}[k]; f=s.c(f'{a}[0] = {m}(g, i)',f'push({a}, {m}(g, i))\npop({a})',f'{a}[i%2] = {m}(g, i)',f'{a}[0] = i%2==0 ? {m}(g, i) : {new}')
         x=s.r.random(); b=f+'\n'+fill
         if x<.1: o(f'let {h} = {a}\n{b}\nfor {v} in {h} {{ {show%v} }}')
         elif x<.17: o(f'for {h} in {a} {{\n\t{b.replace(chr(10),chr(10)+chr(9))}\n\t{show%h}\n}}')
