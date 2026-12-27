@@ -69,7 +69,7 @@ ST = [
  'let A = box(i); updbox(A, i); s += A.k%2', 'let A = "q"+str(i); s += len(A)', 'let A = map(src(3), q => q*i%5); s += A[1]', 'let A = [i, 4]; push(A, i); w.grid[1] = A',
  'let A: [Node] = []; push(A, node(i)); w.lists[0] = A', 'let A = nodes(2); w.lists[1] = A', 'var A = w.cur; A = w.list[0]; s += A.n%2', 'if let q = w.box.opt { s += q.n%2 }',
  'match w.box.slot { One(q) => { s += q.n%2 } _ => { s += 1 } }', 'for q in w.list { s += q.leaf.n%2 }', 'for q in w.list { q.leaf = leaf(i) }', 'for q in w.boxes { q.item = node(i) }',
- 'w.m = {}; for q in 0..4 { w.m[q] = node(i) }', 'w.ms["a"] = range(0, 4); sort(w.ms["a"])', 'let A = keys(w.m); s += len(A)', 'w.t = "k"+w.t[0..1]+str(i)', 'w.t = $"v {i} {s}"', 's += len(str(i%9))',
+ 'w.m = {}; for q in 0..4 { w.m[q] = node(i) }', 'w.ms["a"] = range(0, 4); sort(w.ms["a"])', 'let A = keys(w.m); s += len(A)', 'w.t = "k"+str(i); w.t = w.t[0..1]+str(i)', 'w.t = $"v {i} {s}"', 's += len(str(i%9))',
 ]
 def body(ids, r):
     out, pad, n = [], '\t\t', 0
