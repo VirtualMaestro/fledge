@@ -60,7 +60,9 @@ const configs = {
       return { type: "fledge", request: "launch", name: "Debug Fledge program", program: ed.document.fileName, cwd: folder ? folder.uri.fsPath : undefined };
     }
     if (!config.program) {
-      return vscode.window.showErrorMessage("Fledge: the launch configuration needs a `program`, the main .fdg file").then(() => undefined);
+      // not awaited: the start would wait until somebody closes the message
+      vscode.window.showErrorMessage("Fledge: the launch configuration needs a `program`, the main .fdg file");
+      return undefined;
     }
     return config;
   },
