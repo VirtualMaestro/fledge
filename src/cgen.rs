@@ -3101,7 +3101,8 @@ impl<'a> C<'a> {
                     // a push into an array older than the round: the value is kept, and new room comes from that arena
                     let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                     let x = self.expr(&args[0]);
-                    let v = self.kept(&args[1], t, k);
+                    let at = (*b == B::Insert).then(|| self.expr(&args[1]));
+                    let v = self.kept(args.last().unwrap(), t, k);
                     self.undeleted(&args[0].ty, &x, ln);
                     let grow = format!("tn_grow_in({x}, {}, {k});", self.size(t));
                     let grow = if self.call_arenas {
@@ -3109,7 +3110,10 @@ impl<'a> C<'a> {
                         format!("{{ tn_side sv{n}; tn_side_enter(&sv{n}); {grow} tn_side_exit(&sv{n}); }}")
                     } else { grow };
                     self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) {grow}"));
-                    self.line(format!("(({} *){x}->p)[{x}->len++] = {v};", self.item_ty(t)));
+                    self.line(match at {
+                        Some(i) => format!("*({} *)tn_insert({x}, {i}, {}, {ln}) = {v};", self.item_ty(t), self.size(t)), // there is room
+                        None => format!("(({} *){x}->p)[{x}->len++] = {v};", self.item_ty(t)),
+                    });
                     return String::new();
                 }
                 let mut a: Vec<String> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();

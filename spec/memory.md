@@ -38,7 +38,7 @@ Memory is given back by regions, never one value at a time:
   - a str is copied there if it is younger (texts never change, so nobody can tell the copy apart);
   - a struct, array or enum literal is made there directly, and its parts are kept the same way;
   - a value read from older data is old enough already;
-  - a push, a map store or a text that grows with `+=` takes its new memory from that arena;
+  - a push, an `insert`, a map store or a text that grows with `+=` takes its new memory from that arena;
   - a str variable set in such a loop keeps one buffer, which the next value overwrites as long as nothing has
     read the old one.
 - **Large data.** Items of arrays and tables of maps of more than 4 KB come from `malloc` or `mmap`. They are

@@ -1904,6 +1904,15 @@ impl<'a> G<'_, 'a> {
     }
     /// The same; new room comes from the older arena of a keep loop when `sv` is its saved arena.
     fn push_in(&mut self, x: Value, t: &Ty, v: &[Value], sv: Option<Value>) {
+        let len = self.room(x, t, sv);
+        let i = self.b.ins().uextend(I, len);
+        let p = self.slot(x, i, t);
+        self.put_at(Mem::Item, t, v, p, 0);
+        let n = self.b.ins().iadd_imm_s(len, 1);
+        self.store(Mem::Header, n, x, 0);
+    }
+    /// Room for one more item in array x, in the arena below sv; gives its length.
+    fn room(&mut self, x: Value, t: &Ty, sv: Option<Value>) -> Value {
         let len = self.load(Mem::Header, types::I32, x, 0);
         let cap = self.load(Mem::Header, types::I32, x, 4);
         let (grow, ok) = (self.b.create_block(), self.b.create_block());
@@ -1920,11 +1929,7 @@ impl<'a> G<'_, 'a> {
         self.b.ins().jump(ok, &[]);
         self.b.switch_to_block(ok);
         self.b.seal_block(ok);
-        let i = self.b.ins().uextend(I, len);
-        let p = self.slot(x, i, t);
-        self.put_at(Mem::Item, t, v, p, 0);
-        let n = self.b.ins().iadd_imm_s(len, 1);
-        self.store(Mem::Header, n, x, 0);
+        len
     }
 
     /// Address of the value of a key, which must exist.
@@ -3433,6 +3438,19 @@ impl<'a> G<'_, 'a> {
                 let sv = self.sv(k);
                 self.undeleted(&args[0].ty, x, ln);
                 self.push_in(x, t, &v, Some(sv));
+                return None;
+            }
+            EK::Call(_, _, args, Callee::Builtin(B::Insert)) if self.keep.of_push(e).is_some() => {
+                let k = self.keep.of_push(e).unwrap();
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let (x, i) = (self.expr(&args[0]), self.expr(&args[1]));
+                let v = if self.p.is_value(t) { self.vexpr(&args[2]) } else { vec![self.kept(&args[2], t, k)] };
+                let (sv, i) = (self.sv(k), self.wide(i));
+                self.undeleted(&args[0].ty, x, ln);
+                self.room(x, t, Some(sv));
+                let (s, l) = (self.int(self.size(t)), self.int(ln as i64));
+                let p = self.rt("tn_insert", &[x, i, s, l]).unwrap(); // there is room
+                self.put_at(Mem::Item, t, &v, p, 0);
                 return None;
             }
             EK::Call(_, _, args, Callee::Builtin(B::Push)) if matches!(&args[0].ty, Ty::Arr(t) if self.p.is_value(t)) => {
