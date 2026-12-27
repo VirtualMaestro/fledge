@@ -17,7 +17,8 @@ as all values of a .env file are: `PORT=8080` fills `port: int`; `true`, `yes`, 
 TOML: comments, `key = value`, dotted and quoted keys, `[table]`, `[a.b]`, `[[array of tables]]`; strings in `"…"` with escapes,
 `'…'` as written, both also over several lines in `"""…"""` and `'''…'''`; integers with `_`, `0x`, `0o`, `0b`; floats, `inf`, `nan`;
 `true`, `false`; arrays over several lines; inline tables `{ x = 1 }`. Dates and times stay text. Numbers are floats,
-exact up to 2^53.
+exact up to 2^53. As in TOML 1.0 a number has no 0 in front (`0755` is an error, octal is `0o755`), `_` and the point stand
+between digits, and a second `[table]` line for the same table is an error.
 
 .env: one `NAME=value` per line; `export` before it is allowed; `#` starts a comment at the start of a line or after a space;
 `"…"` takes the escapes `\n \t \r \\ \"` and may span lines; `'…'` is taken as written.

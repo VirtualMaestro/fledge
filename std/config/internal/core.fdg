@@ -7,6 +7,8 @@ struct T {
 	i: int
 	n: int
 	err: str
+	// the places of the tables that a `[table]` line has begun, see place
+	begun: {str: bool}
 }
 
 fn fail(t: T, what: str) {
@@ -278,21 +280,40 @@ fn value(t: T, depth: int) -> json.Value {
 	let x = number(w)
 	if x-x!=0.0&&w!="inf"&&w!="+inf"&&w!="-inf"&&w!="nan"&&w!="+nan"&&w!="-nan" {
 		t.i = start
-		fail(t, "`"+w+"` is not a value")
+		if digit(w, 0)&&digit(w, 1)&&w[0]=='0' {
+			fail(t, "`"+w+"` starts with 0: write a number without it, or 0o for octal")
+		} else {
+			fail(t, "`"+w+"` is not a value")
+		}
 	}
 	return json.Num(x)
+}
+
+fn digit(s: str, i: int) -> bool {
+	return i>=0&&i<len(s)&&s[i]>='0'&&s[i]<='9'
+}
+
+// Whether each `_` stands between two digits, and a point too; `based`: digits may be letters, as in 0xff.
+fn well_formed(s: str, based: bool) -> bool {
+	for i in 0..len(s) {
+		if s[i]=='.'&&!(digit(s, i-1)&&digit(s, i+1)) { return false }
+		if s[i]=='_'&&!(digit(s, i-1)&&digit(s, i+1))&&!(based&&i>2&&i+1<len(s)&&s[i-1]!='_'&&s[i+1]!='_') { return false }
+	}
+	return based||len(s)<2||s[0]!='0'||s[1]!='_'&&!digit(s, 1)
 }
 
 // A TOML number; NaN if it is none.
 fn number(w: str) -> f64 {
 	let inf = 1e308*10.0
 	let nan = inf-inf
-	var s = replace(w, "_", "")
+	var s = w
 	var neg = false
 	if starts_with(s, "+")||starts_with(s, "-") {
 		neg = s[0]=='-'
 		s = slice(s, 1, len(s))
 	}
+	if !well_formed(s, len(s)>2&&s[0]=='0'&&(s[1]=='x'||s[1]=='o'||s[1]=='b')) { return nan }
+	s = replace(s, "_", "")
 	var x = 0.0
 	if s=="inf" {
 		x = inf
@@ -375,9 +396,32 @@ fn table(t: T, m: {str: json.Value}, key: [str], n: int) -> {str: json.Value} {
 	return at
 }
 
+// What names the table at `key` below root: its keys, and in an array of tables which one it is.
+fn place(root: {str: json.Value}, key: [str]) -> str {
+	let parts: [str] = []
+	var at = root
+	for k in key {
+		push(parts, str(len(k))+":"+k)
+		if !has(at, k) { break }
+		match at[k] {
+			json.Obj(x) => at = x
+			json.Arr(a) => {
+				push(parts, "["+str(len(a))+"]")
+				if len(a)==0 { break }
+				match a[len(a)-1] {
+					json.Obj(x) => at = x
+					_ => break
+				}
+			}
+			_ => break
+		}
+	}
+	return join(parts, "")
+}
+
 // Reads `text` into root; the error, or "".
 fn toml(text: str, root: {str: json.Value}) -> str {
-	let t = T { s: text, i: 0, n: len(text), err: "" }
+	let t = T { s: text, i: 0, n: len(text), err: "", begun: {} }
 	var cur = root
 	while t.err=="" {
 		space(t, true)
@@ -415,6 +459,9 @@ fn toml(text: str, root: {str: json.Value}) -> str {
 					parent[last] = json.Obj(fresh)
 					cur = fresh
 				}
+				let at = place(root, key)
+				if has(t.begun, at) { fail(t, "table `"+join(key, ".")+"` is defined twice") }
+				t.begun[at] = true
 			}
 		} else {
 			pair(t, cur, 0)
@@ -425,7 +472,7 @@ fn toml(text: str, root: {str: json.Value}) -> str {
 }
 
 fn env(text: str, m: {str: str}) -> str {
-	let t = T { s: text, i: 0, n: len(text), err: "" }
+	let t = T { s: text, i: 0, n: len(text), err: "", begun: {} }
 	while t.err=="" {
 		space(t, true)
 		if t.i>=t.n { break }

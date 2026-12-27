@@ -49,10 +49,10 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_side_drop", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
-    ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None), ("tn_map_put_ks", &[I, I, I, I, I, I], Some(I)), ("tn_map_del_ks", &[I, I, I, I, I, I], None),
+    ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None), ("tn_map_put_ks", &[I, I, I, I, I, I], Some(I)), ("tn_map_del_ks", &[I, I, I, I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_keep_ks", &[I, I], Some(I)), ("tn_keep_made", &[I, I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
     ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_loop", &[], Some(I)), ("tn_objc_round", &[I, I], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)), ("tn_keep_handle", &[I, I], Some(I)),
-    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
+    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_ks_pass", &[I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
     ("tn_del", &[I, I, I, I], None), ("tn_del_all", &[I, I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
     ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
@@ -1233,7 +1233,11 @@ impl<'a> G<'_, 'a> {
             let sv = self.b.ins().stack_addr(I, slot, 0);
             if self.keep.over.contains(&k) {
                 let ks = self.b.use_var(self.ks.unwrap());
-                self.rt("tn_side_enter_ks", &[sv, ks]);
+                let ksd = match self.ksd {
+                    Some(d) => self.b.use_var(d),
+                    None => self.b.ins().iconst(I, 0),
+                };
+                self.rt("tn_side_enter_ks", &[sv, ks, ksd]);
             } else {
                 self.rt(if self.keep.reuse.contains(&k) { "tn_side_enter_f" } else { "tn_side_enter" }, &[sv]);
             }
@@ -1296,6 +1300,18 @@ impl<'a> G<'_, 'a> {
             }
         }
     }
+    /// Before call `e` of a function that takes the arena of its caller: which one, and whether it may free there
+    fn lend(&mut self, e: &Expr, t: Target) {
+        let sv = self.sv(t);
+        match (self.keep.lets_drop(e), t) {
+            (true, Target::Loop(_)) => self.rt("tn_ks_set_d", &[sv]),
+            (true, _) => {
+                let leave = self.leave(t);
+                self.rt("tn_ks_pass", &[sv, leave])
+            }
+            _ => self.rt("tn_ks_set", &[sv]),
+        };
+    }
     /// The start of a round: what the last one made is freed, and a keep loop that frees reuses memory
     fn round(&mut self, s: &Stmt, mark: Option<Value>, sv: Option<Value>) {
         self.release(mark);
@@ -1324,17 +1340,28 @@ impl<'a> G<'_, 'a> {
         if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
             let d = self.literal(Lit::Shape(shape_lit(d)));
             let sv = self.sv(t);
-            match (t, self.ksd) {
-                (Target::Outer, Some(ksd)) => {
-                    let ksd = self.b.use_var(ksd);
-                    self.rt("tn_drop_ks", &[sv, ksd, old, d]);
-                }
-                (Target::Outer, None) => {}
-                _ => {
-                    self.rt("tn_drop_in", &[sv, old, d]);
-                }
-            }
+            self.drop_at(t, sv, old, d);
         }
+    }
+    fn drop_at(&mut self, t: Target, sv: Value, old: Value, d: Value) {
+        if self.keep.asks_leave(t) {
+            let leave = self.leave(t);
+            self.rt("tn_drop_ks", &[sv, leave, old, d]);
+        } else {
+            self.rt("tn_drop_in", &[sv, old, d]);
+        }
+    }
+    /// May a store into the arena `t` that this function took from its caller free there? (`Keep::asks_leave`)
+    fn leave(&mut self, t: Target) -> Value {
+        let ksd = match self.ksd {
+            Some(d) => self.b.use_var(d),
+            None => self.int(0),
+        };
+        if t == Target::Outer {
+            return ksd;
+        }
+        let (ks, own) = (self.b.use_var(self.ks.unwrap()), self.int(1));
+        self.b.ins().select(ks, ksd, own)
     }
     fn exit(&mut self, mark: Option<Value>, sv: Option<Value>) {
         if let Some(sv) = sv {
@@ -2095,14 +2122,14 @@ impl<'a> G<'_, 'a> {
                             let v = self.value(r, t, keep);
                             match keep {
                                 // in a function that took the caller's arena: freed only when the caller lets it
-                                Some(Target::Outer) if self.ksd.is_some() && self.keep.of_drop(s).is_some() => {
-                                    let (sk, kb, sv) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv), self.sv(Target::Outer));
+                                Some(to) if self.keep.asks_leave(to) && self.keep.of_drop(s).is_some() => {
+                                    let (sk, kb, sv) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv), self.sv(to));
                                     let d = self.literal(Lit::Shape(shape_lit(self.keep.of_drop(s).unwrap())));
-                                    let ksd = self.b.use_var(self.ksd.unwrap());
+                                    let ksd = self.leave(to);
                                     let p = self.rt("tn_map_put_ks", &[m, kb, sk, sv, ksd, d]).unwrap();
                                     self.set_val(t, v, p);
                                 }
-                                Some(to) if self.keep.frees(to) && to != Target::Outer => {
+                                Some(to) if self.keep.frees(to) && !self.keep.asks_leave(to) => {
                                     let (sk, kb, sv) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv), self.sv(to));
                                     let d = match self.keep.of_drop(s) {
                                         Some(d) => self.literal(Lit::Shape(shape_lit(d))),
@@ -2971,8 +2998,7 @@ impl<'a> G<'_, 'a> {
                     return v;
                 }
                 if let Some(t) = self.keep.of_call(e) {
-                    let sv = self.sv(t);
-                    self.rt(if self.keep.lets_drop(e) { "tn_ks_set_d" } else { "tn_ks_set" }, &[sv]);
+                    self.lend(e, t);
                 }
                 self.trace_line(e.sp.line);
                 let c = self.call_user(*f, &a);
@@ -3022,13 +3048,13 @@ impl<'a> G<'_, 'a> {
                     let b = self.boxed_in(&a.ty, &t, &vs, keep);
                     let (sk, kb) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv));
                     let p = match keep {
-                        Some(Target::Outer) if self.ksd.is_some() && self.keep.of_drop(s).is_some() => {
-                            let sv = self.sv(Target::Outer);
+                        Some(to) if self.keep.asks_leave(to) && self.keep.of_drop(s).is_some() => {
+                            let sv = self.sv(to);
                             let d = self.literal(Lit::Shape(shape_lit(self.keep.of_drop(s).unwrap())));
-                            let ksd = self.b.use_var(self.ksd.unwrap());
+                            let ksd = self.leave(to);
                             self.rt("tn_map_put_ks", &[m, kb, sk, sv, ksd, d]).unwrap()
                         }
-                        Some(to) if self.keep.frees(to) && to != Target::Outer => {
+                        Some(to) if self.keep.frees(to) && !self.keep.asks_leave(to) => {
                             let sv = self.sv(to);
                             let d = match self.keep.of_drop(s) {
                                 Some(d) => self.literal(Lit::Shape(shape_lit(d))),
@@ -3419,8 +3445,7 @@ impl<'a> G<'_, 'a> {
                 }
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
                 if let Some(t) = self.keep.of_call(e) {
-                    let sv = self.sv(t);
-                    self.rt(if self.keep.lets_drop(e) { "tn_ks_set_d" } else { "tn_ks_set" }, &[sv]);
+                    self.lend(e, t);
                 }
                 self.trace_line(e.sp.line);
                 let c = self.call_user(*f, &a);
@@ -3498,25 +3523,15 @@ impl<'a> G<'_, 'a> {
                 if let Ty::Map(k, _) = &args[0].ty {
                     let s = self.int(key_str(k));
                     let k = self.bits(k, a[1]);
-                    if t == Target::Outer {
+                    if self.keep.asks_leave(t) {
                         // in a function that took the caller's arena: freed only when the caller lets it
-                        let Some(ksd) = self.ksd else { return self.builtin(*b, args, &a, &e.ty, ln) };
-                        let ksd = self.b.use_var(ksd);
+                        let ksd = self.leave(t);
                         return self.rt("tn_map_del_ks", &[a[0], k, s, sv, ksd, d]);
                     }
                     return self.rt("tn_map_del_drop", &[a[0], k, s, sv, d]);
                 }
                 let v = self.builtin(*b, args, &a, &e.ty, ln).unwrap();
-                match (t, self.ksd) {
-                    (Target::Outer, Some(ksd)) => {
-                        let ksd = self.b.use_var(ksd);
-                        self.rt("tn_drop_ks", &[sv, ksd, v, d]);
-                    }
-                    (Target::Outer, None) => {}
-                    _ => {
-                        self.rt("tn_drop_in", &[sv, v, d]);
-                    }
-                }
+                self.drop_at(t, sv, v, d);
                 return Some(v);
             }
             EK::Call(..) => unreachable!(),

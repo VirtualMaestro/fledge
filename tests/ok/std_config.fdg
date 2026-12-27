@@ -73,6 +73,22 @@ const ENV = "# comment\n" +
 	"EMPTY=\n" +
 	"SPACED = value with spaces # comment\n"
 
+fn refused(text: str) -> str {
+	if let v = config.parse_toml(text) { return "taken: "+json.write(v) } else e { return e }
+}
+
+test "toml that is not valid" {
+	assert refused("mode = 0755")=="toml: `0755` starts with 0: write a number without it, or 0o for octal at line 1"
+	for w in ["1__0", "_1", "1_", "5.", "5.e3", "1_.5", "0_1", "-_1", "00", "0x_1", "0x1__0", "0x1_"] {
+		assert starts_with(refused("a = "+w), "toml: `"+w+"` ")
+	}
+	assert refused("[a]\nx = 1\n[b]\n[a]\ny = 2")=="toml: table `a` is defined twice at line 4"
+	assert refused("[[a]]\n[a.b]\n[a.b]")=="toml: table `a.b` is defined twice at line 3"
+	assert json.write(config.parse_toml("a = [0, -0, +1, 1_0.2_5, 0.5, 1e05, 0xde_ad, 0o7_7]")?)=="{\"a\":[0,0,1,10.25,0.5,100000,57005,63]}"
+	assert json.write(config.parse_toml("[a.b]\nx = 1\n[a]\ny = 2")?)=="{\"a\":{\"b\":{\"x\":1},\"y\":2}}"
+	assert json.write(config.parse_toml("[[a]]\n[a.b]\nx = 1\n[[a]]\n[a.b]\nx = 2")?)=="{\"a\":[{\"b\":{\"x\":1}},{\"b\":{\"x\":2}}]}"
+}
+
 test "toml values" {
 	let v = config.parse_toml(TOML)?
 	let want = "{\"title\":\"My app\",\"port\":8080,\"ratio\":1500,\"debug\":true,\"hex\":255,\"oct\":15,\"bin\":-5,\"big\":1000000,\"when\":\"1979-05-27T07:32:00Z\",\"day\":\"1979-05-27 07:32:00\",\"tags\":[\"a\",\"b\\\\n\",\"cd\"],\"nested\":[[1,2],[3]],\"point\":{\"x\":1,\"y\":-2.5},\"a\":{\"b\":{\"c\":\"dotted\"}},\"quoted key\":\"\\\\u00e9\",\"esc\":\"é\\t\",\"database\":{\"url\":\"postgres://x\",\"pool\":5,\"replica\":{\"url\":\"r\"}},\"servers\":[{\"name\":\"alpha\",\"ip\":\"10.0.0.1\"},{\"name\":\"beta\",\"ip\":\"10.0.0.2\"}]}"

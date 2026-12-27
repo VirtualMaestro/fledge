@@ -47,6 +47,7 @@ extern fn zip_file_add(z: ptr, name: str, src: ptr, flags: u32) -> long
 extern fn mkdir(path: str) -> int = "fdg_zip_mkdir"
 extern fn allow(path: str, how: int) = "fdg_zip_allow"
 extern fn is_link(path: str) -> bool = "fdg_zip_is_link"
+extern fn same(a: str, b: str) -> bool = "fdg_zip_same"
 extern fn odd(name: str) -> bool = "fdg_zip_odd"
 
 // The output of the stream, which is then freed; err: what went wrong, if anything.
@@ -203,6 +204,10 @@ fn extract(path: str, dir: str, max: long) -> int! {
 		if link!="" {
 			zip_discard(z)
 			fail("zip: "+path+": "+name+" goes through the link "+link+" in "+dir)
+		}
+		if same(path, dir+"/"+name) {
+			zip_discard(z)
+			fail("zip: "+path+": "+name+" would replace the archive itself")
 		}
 	}
 	allow(dir, 1)

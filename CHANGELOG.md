@@ -109,6 +109,10 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `json`: `v["key"]` is `json.get(v, "key")`, Null for a missing key.
 - `sqlite.keep`, `postgres.keep`, `http.keep`: what a handler, task or part of `parallel` opens is closed when that work
   ends, unless it is kept.
+- Breaking: what was taken without a word is an error now: in TOML a number with a 0 in front (`0755`), `1__0`, `5.` and a
+  second `[table]` line for the same table; in JSON a number that is too large for an `f32`; in `zip.extract` an entry that
+  would replace the archive itself. `push`, `pop`, `sort` and the like of a named value in `requires`, `ensures` and
+  `invariant` do not compile. In a program with `allow` lines, `snap` needs `write` to write a snapshot.
 
 ### Packages of algorithms
 

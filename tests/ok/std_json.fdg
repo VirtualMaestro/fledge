@@ -167,6 +167,11 @@ test "a small type out of its range is an error, not the end of the program" {
 	for t in [@"{""a"":256,""b"":[],""c"":{},""d"":0,""e"":0}", @"{""a"":-1,""b"":[],""c"":{},""d"":0,""e"":0}", @"{""a"":0,""b"":[1,40000],""c"":{},""d"":0,""e"":0}", @"{""a"":0,""b"":[],""c"":{""x"":4294967296},""d"":0,""e"":0}", @"{""a"":0,""b"":[],""c"":{""x"":-1},""d"":0,""e"":0}", @"{""a"":0,""b"":[],""c"":{},""d"":-129,""e"":0}", @"{""a"":0,""b"":[],""c"":{},""d"":0,""e"":65536}"] {
 		if let x = json.read(Small, t) { assert false } else e { assert contains(e, "is out of range") }
 	}
+	assert f64(json.read(f32, "16777217")?)==16777216.0
+	for t in ["1e300", "-1e39", "3.4028236e38"] {
+		if let x = json.read([f32], "["+t+"]") { assert false } else e { assert contains(e, " is out of range for f32") }
+	}
+	assert json.read(f32, "3.4028235e38")?>f32(3.4e38)
 	if let x = json.read([u8], "[256]") { assert false } else e { assert e=="json: 256 is out of range 0..255 at line 1, column 5" }
 }
 
