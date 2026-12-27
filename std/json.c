@@ -7,6 +7,7 @@
 #if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE
 #endif
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -115,83 +116,143 @@ static char *js_escape(char *p, unsigned char c) {
     }
     return p;
 }
-// Whether each of the 64 bytes at s can stand after the 3 before it in valid UTF-8: shortest forms, no surrogates,
-// nothing above U+10FFFF. Without branches, so that compilers make vector instructions of it. A character may go on after it.
-static int js_utf8_block(const unsigned char *s) {
-    unsigned char bad = 0;
-    for (int i = 0; i < 64; i++) {
-        unsigned char c = s[i], a = s[i - 1], b = s[i - 2], d = s[i - 3];
-        bad |= ((c & 0xc0) == 0x80) ^ ((a >= 0xc0) | (b >= 0xe0) | (d >= 0xf0)); // follows, and has to
-        bad |= ((c & 0xfe) == 0xc0) | (c >= 0xf5);
-        bad |= ((a == 0xe0) & (c < 0xa0)) | ((a == 0xed) & (c > 0x9f)) | ((a == 0xf0) & (c < 0x90)) | ((a == 0xf4) & (c > 0x8f));
-    }
-    return !bad;
+// 16 bytes at a time, with the vectors of GCC and Clang: SSE2, NEON, or plain code where there are none.
+typedef unsigned char js_v __attribute__((vector_size(16)));
+typedef char js_signs __attribute__((vector_size(16)));
+static inline js_v js_vload(const void *s) {
+    js_v v;
+    memcpy(&v, s, 16);
+    return v;
 }
-// How many bytes from s on are valid UTF-8, by the rules of tn_utf8 in the runtime.
+static inline int js_any(js_v v) {
+#ifdef __SSE2__
+    return __builtin_ia32_pmovmskb128((js_signs)v) != 0; // the lanes are 0 or 255
+#else
+    uint64_t w[2];
+    memcpy(w, &v, 16);
+    return (w[0] | w[1]) != 0;
+#endif
+}
+static inline js_v js_all(unsigned char c) { return (js_v){ c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c }; }
+#define JS_IS(x) ((js_v)(x))
+// The lanes with a byte below 32, a quote or a backslash.
+static inline js_v js_escapes(js_v v) { return JS_IS(v < js_all(32)) | JS_IS(v == js_all('"')) | JS_IS(v == js_all('\\')); }
+// Not 0 where one of the 16 bytes at s cannot stand after the 3 before it in valid UTF-8: shortest forms, no
+// surrogates, nothing above U+10FFFF. A character may go on after them.
+static inline js_v js_utf8_bad(const unsigned char *s) {
+    js_v c = js_vload(s), a = js_vload(s - 1), d = js_vload(s - 3);
+    js_v follows = JS_IS((c & js_all(0xc0)) == js_all(0x80));
+    js_v bad = JS_IS((c & js_all(0xfe)) == js_all(0xc0));
+    if (!js_any(JS_IS(c >= js_all(0xe0)) | JS_IS(d >= js_all(0xe0)))) return bad | (follows ^ JS_IS(a >= js_all(0xc0)));
+    js_v b = js_vload(s - 2);
+    bad |= follows ^ (JS_IS(a >= js_all(0xc0)) | JS_IS(b >= js_all(0xe0)) | JS_IS(d >= js_all(0xf0)));
+    bad |= JS_IS(c >= js_all(0xf5));
+    bad |= (JS_IS(a == js_all(0xe0)) & JS_IS(c < js_all(0xa0))) | (JS_IS(a == js_all(0xed)) & JS_IS(c > js_all(0x9f)));
+    return bad | (JS_IS(a == js_all(0xf0)) & JS_IS(c < js_all(0x90))) | (JS_IS(a == js_all(0xf4)) & JS_IS(c > js_all(0x8f)));
+}
+// Whether s is valid UTF-8, by the rules of tn_utf8 in the runtime.
+static int js_valid(const char *text, size_t n) {
+    const unsigned char *s = (const unsigned char *)text;
+    unsigned char t[3 + 48] = {0}; // the text or its end, with 3 bytes before it and zeros after it
+    js_v bad = js_all(0);
+    size_t rest = n;
+    if (n <= 32) memcpy(t + 3, s, n);
+    else {
+        unsigned char h[3 + 16] = {0};
+        memcpy(h + 3, s, 16);
+        bad = js_utf8_bad(h + 3);
+        size_t i = 16;
+        for (; i + 16 <= n; i += 16) bad |= js_utf8_bad(s + i);
+        rest = n - i;
+        memcpy(t, s + i - 3, rest + 3);
+    }
+    for (size_t k = 0; k < rest + 3; k += 16) bad |= js_utf8_bad(t + 3 + k); // a character that is cut off meets a zero
+    return !js_any(JS_IS(bad != js_all(0)));
+}
+// The same for a text that js_escaped wrote, which is valid when the text itself is. The 3 bytes before it are of the
+// JSON or of the head of the block, and JS_AFTER bytes after it are free. It may say no for a valid text after bytes
+// of fdg_json_raw that are not.
+enum { JS_AFTER = 32 };
+static inline int js_written_valid(const char *from, char *to) {
+    js_v bad = js_all(0);
+    memcpy(to, &bad, 16);
+    memcpy(to + 16, &bad, 16);
+    for (const char *p = from; p < to + 3; p += 16) bad |= js_utf8_bad((const unsigned char *)p);
+    return !js_any(JS_IS(bad != js_all(0)));
+}
+// How many bytes from s on are valid UTF-8, one character after the other: for a text that has a byte that is not.
 static size_t js_utf8(const char *text, size_t n) {
     const unsigned char *s = (const unsigned char *)text;
     const uint64_t high = 0x8080808080808080u;
     size_t i = 0;
-    for (;;) { // a character starts at i
-        while (i + 32 <= n && !((js_load(text + i) | js_load(text + i + 8) | js_load(text + i + 16) | js_load(text + i + 24)) & high)) i += 32;
-        while (i + 8 <= n && !(js_load(text + i) & high)) i += 8;
-        while (i < n && s[i] < 128) i++;
-        if (i == n) return n;
-        if (i >= 3 && n - i >= 64 && js_utf8_block(s + i)) {
-            do i += 64; while (n - i >= 64 && js_utf8_block(s + i));
-            for (size_t k = 1; k < 4; k++) if (s[i - k] >= 0xc0) { i -= k; break; } // back to one that may go on
-        }
-        if (i == n || s[i] < 128) continue;
+    while (i < n) {
+        if (i + 8 <= n && !(js_load(text + i) & high)) { i += 8; continue; }
+        if (s[i] < 128) { i++; continue; }
         int k = s[i] >= 0xc2 && s[i] <= 0xdf ? 2 : (s[i] & 0xf0) == 0xe0 ? 3 : s[i] >= 0xf0 && s[i] <= 0xf4 ? 4 : 0;
         if (!k || (size_t)k > n - i || (s[i + 1] & 0xc0) != 0x80) return i;
         if (k > 2 && ((s[i + 2] & 0xc0) != 0x80 || (k == 4 && (s[i + 3] & 0xc0) != 0x80))) return i;
         if ((s[i] == 0xe0 && s[i + 1] < 0xa0) || (s[i] == 0xed && s[i + 1] > 0x9f) || (s[i] == 0xf0 && s[i + 1] < 0x90) || (s[i] == 0xf4 && s[i + 1] > 0x8f)) return i;
         i += (size_t)k;
     }
+    return n;
 }
 // s with escapes, as it stands. The result has a high bit in it when s has a byte that is not ASCII.
 static uint64_t js_escaped(js_out *o, const char *s, size_t n) {
-    uint64_t seen = 0;
+    uint64_t seen = 0, half[2];
+    js_v all = js_all(0);
     while (n) { // pieces, so that there is room for escapes all through a piece
         size_t k = n < JS_PIECE ? n : JS_PIECE, i = 0;
         js_room(o, k * 6);
         char *p = o->p;
-        while (i + 8 <= k) {
-            uint64_t w = js_load(s + i);
-            seen |= w;
-            if (js_special(w)) {
-                for (size_t e = i + 8; i < e; i++) {
-                    unsigned char c = (unsigned char)s[i];
-                    if (c < 32 || c == '"' || c == '\\') p = js_escape(p, c);
-                    else *p++ = (char)c;
+        while (i < k) {
+            if (i + 16 <= k) {
+                js_v v = js_vload(s + i);
+                if (!js_any(js_escapes(v))) {
+                    memcpy(p, &v, 16);
+                    all |= v;
+                    p += 16;
+                    i += 16;
+                    continue;
                 }
-                continue;
             }
-            memcpy(p, &w, 8);
-            p += 8;
-            i += 8;
-        }
-        for (; i < k; i++) {
-            unsigned char c = (unsigned char)s[i];
-            seen |= c;
-            if (c < 32 || c == '"' || c == '\\') p = js_escape(p, c);
-            else *p++ = (char)c;
+            size_t e = i + 8 <= k ? i + 8 : k;
+            if (i + 8 <= k || (p - o->p == (ptrdiff_t)i && k >= 8)) { // the last 8, some of them again, when none before had an escape
+                size_t back = i + 8 <= k ? 0 : i + 8 - k;
+                uint64_t w = js_load(s + i - back);
+                if (!js_special(w)) {
+                    seen |= w;
+                    memcpy(p - back, &w, 8);
+                    p += 8 - back;
+                    i = e;
+                    continue;
+                }
+            }
+            for (; i < e; i++) {
+                unsigned char c = (unsigned char)s[i];
+                seen |= c;
+                if (c < 32 || c == '"' || c == '\\') p = js_escape(p, c);
+                else *p++ = (char)c;
+            }
         }
         o->p = p;
         s += k;
         n -= k;
     }
-    return seen;
+    memcpy(half, &all, 16);
+    return seen | half[0] | half[1];
 }
 // s in quotes, with escapes. JSON has to be valid UTF-8: each byte that is not becomes U+FFFD, as in the runtime's errors.
 static void js_quoted(js_out *o, const char *s, size_t n) {
     js_room(o, 1);
     *o->p++ = '"';
     if (n <= JS_PIECE) { // written first and looked at after, as most texts are ASCII
-        js_room(o, n * 6);
+        js_room(o, n * 6 + JS_AFTER);
         char *from = o->p;
-        if (!(js_escaped(o, s, n) & 0x8080808080808080u) || js_utf8(s, n) == n) n = 0;
+        if (!(js_escaped(o, s, n) & 0x8080808080808080u) || js_written_valid(from, o->p)) n = 0;
         else o->p = from;
+    } else if (js_valid(s, n)) {
+        js_escaped(o, s, n);
+        n = 0;
     }
     while (n) {
         size_t k = js_utf8(s, n);
