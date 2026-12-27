@@ -43,6 +43,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   private to its module or package (FDG0029, `fledge spec packages`): move what `_` kept private there. The C functions and
   C pointers of the standard modules are no longer open to programs; use the documented functions.
 - Generic functions and structs, compiled once per type they are used with.
+  The error of a `T!E` can be a type parameter (`fn or[T, E](r: T!E, d: T) -> T`), and `[]`, `{}` and `none` as
+  arguments take their type from the other arguments or from the result (`let r: int? = first([])`).
+- `abs` takes u64 and u128 too, as `num` promises.
 - Function values: `fn` types, named functions and inline functions with captured values.
 - Slices `a[i..j]` of arrays and strings; `insert`, `remove(a, i)` and `find` on arrays.
 - Strings as in C#: plain `"..."` keeps braces as they are, `$"n = {n}"` puts values in, `@"..."` is verbatim,
