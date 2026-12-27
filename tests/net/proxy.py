@@ -172,8 +172,9 @@ if cert:
         [f"SOCKS localhost:{t}"] * 2, "a redirect to a SOCKS proxy", curl=False)
 
 
-# one thread, and handlers that ask their own server through the proxy, or without it by no_proxy
-def server(env, what):
+# one thread, and handlers that ask their own server through the proxy, or without it by no_proxy. Between the look for
+# a free port and the start of the server another program may take the port: then it is tried with another one, 5 times.
+def server(env, what, tries=5):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -185,6 +186,8 @@ def server(env, what):
                 socket.create_connection(("127.0.0.1", port), timeout=1).close()
                 break
             except OSError:
+                if w.poll() is not None and tries > 1:
+                    return server(env, what, tries - 1)
                 if w.poll() is not None or time.time() > end:
                     return check("no server", "", what)
                 time.sleep(0.05)
