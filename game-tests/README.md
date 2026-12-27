@@ -26,6 +26,8 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#34](https://github.com/chromealex/fledge/pull/34) [text](outbox/pull-request-double-free.md) | a value with a second place in the round was freed twice: wrong output without an error |
 | [#35](https://github.com/chromealex/fledge/pull/35) [text](outbox/pull-request-tests-callee.md) | tests only: 16 dangerous changes of the memory plan that no test saw |
 | [#36](https://github.com/chromealex/fledge/pull/36) [text](outbox/pull-request-stream-in-loop.md) | the compiler panicked: `map` or `count` of a stream in a loop that stores new values |
+| [text](outbox/pull-request-two-owners.md), branch `fix-two-owners` | `w.at = w.two` at the end of a function: a node with two owners was freed, wrong data in release |
+| [text](outbox/pull-request-place-first.md), branch `fix-place-first` | the compiler panicked on `f(node, c ? 1 : 2)`; `w.tree.k = turn(w)` wrote into freed memory |
 | **Standard modules** | |
 | [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
 | [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |

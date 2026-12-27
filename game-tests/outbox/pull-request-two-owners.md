@@ -38,6 +38,6 @@ The fix: `func` calls `commit` at the end of the body too, and `sweep` keeps a v
 
 I found it with random programs over lists and trees, compared with the interpreter and run under ASan.
 
-RUNLINE
+On Linux x64 I ran `tests/ok` in all modes, `memory.sh --short` with ASan, `replaced`, `rounds`, `movefuzz`, `semantics`, `combos`, `emit_c`, `hot`, `threads`, `lsp`, `interp_lite`, `cap_text`, `spec`, `fmt` and `repo`: all passed. `growth.sh` skips itself on Linux, so I have no result for it. The drops in the programs of `tests/ok`, `tests/memory`, `examples` and `spec` that have linked structs are the same as on main.
 
 Cheers

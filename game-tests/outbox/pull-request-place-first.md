@@ -59,13 +59,14 @@ The fix:
 - A value that waits while something else is looked at gets a name of its own (`pin`, `unpin`), so it is found again after a branch. `values` does that for the arguments of a call and the fields of a literal.
 - The new `place_then` looks at the place first, then at the value, and then checks that the struct of the place may still be alive. If a drop in the value may have freed it, that drop is taken away, as for any other use after a drop.
 - `put` keeps what the place is in, and its index, before it takes the value.
+- As the place now comes first, `w.tree.next = cons(i, tree(i))` would have lost its drop: `call` said too little about a result that is not all new. It now says that no value with a known place of its own is that result or below it.
 
 A drop is only lost when a program has such a store. `w.tree = tree(i)` in a loop is freed as before.
 
 Tests in `tests/ok`: `linked_choice.fdg` (the panic), `place_first.fdg` (the order, also with a struct or an array that is replaced), `place_first_freed.fdg` (the freed memory is used again) and `place_first_named.fdg` (the old struct still has a name). The first three fail on main. They are separate files because the proof in `linear.rs` is one for the whole program.
 
-I found both with random programs. Of 140 small programs over lists and trees main panicked on 18; with the fix all of them give what the interpreter gives, also under ASan.
+I found both with random programs over lists and trees. Of 135 programs main panicked on 18. With the fix all 135 give what the interpreter gives, also under ASan.
 
-RUNLINE
+On Linux x64 I ran `tests/ok` in all modes, `memory.sh --short` with ASan, `replaced`, `rounds`, `movefuzz`, `semantics`, `combos`, `emit_c`, `hot`, `threads`, `lsp`, `interp_lite`, `cap_text`, `spec`, `fmt` and `repo`: all passed. `growth.sh` skips itself on Linux, so I have no result for it. The drops in the programs of `tests/ok`, `tests/memory`, `examples` and `spec` that have linked structs are the same as on main, except in the new tests.
 
 Cheers
