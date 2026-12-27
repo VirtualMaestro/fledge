@@ -28,7 +28,11 @@ What still grows, so that you don't look for it:
 
 Your graph pass for a private root (tests/round_boxes) comes first where both would fit, so those programs come out as before.
 
-Tests: tests/ok/lent_values.fdg has fourteen tests of what must stay as it was. A generator for programs that filter arrays while loops, calls and variables hold them compares with `run --interpret`: GENCOUNT. A review found one real bug before this was sent, `g.shots[0] = make(g)` where `make` filters g.shots; it is fixed, in the tests, and the generator finds it now.
+Tests: tests/ok/lent_values.fdg has eighteen tests of what must stay as it was. Two generators, for programs that filter arrays while loops, calls and variables hold them and for functions that drop what the caller still holds, compare with `run --interpret`, some under ASan: GENCOUNT. A review found four real bugs before this was sent. All are fixed, and the generators find each of them now:
+- `g.shots[0] = make(g)` where `make` filters g.shots.
+- `let t = Shot { .. }`, `g.last = t` in a function that does nothing else was taken for a store of an existing value.
+- An item of the caller that a called loop puts into an array it made was freed with that array, while the round of the caller could still hold it. It now goes to the list of the caller as a whole.
+- The shape of a text key was on the stack when that list kept it.
 
 What it costs: of 103 programs in bench/ and examples/ four change, the others are the same code: havlak, deltablue, bench/big and the flagship. In the flagship the loop that merges the partial results now frees its rounds. I don't trust the timer of my machine for a few percent, so if you measure one thing, please take that one.
 
