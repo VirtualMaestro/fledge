@@ -56,6 +56,15 @@ fn move(g: Game, tick: int) {
 	}
 	for s in g.shots { s.x += 1 }
 	g.shots = filter(g.shots, s => s.left>0)
+	var n = 0
+	for i in 0..len(g.shots) {
+		let s = g.shots[i]
+		if s.left>0 {
+			g.shots[n] = s
+			n += 1
+		}
+	}
+	while len(g.shots)>n { pop(g.shots) }
 }
 
 fn main() {

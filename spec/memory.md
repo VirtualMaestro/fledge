@@ -164,8 +164,10 @@ For a shallow `copy(grid)` of an older array of scalar arrays, the outer array a
 Its rows are shared. Replacing the outer array reclaims its own storage, while replacements of
 individual rows of this type keep the rows alive.
 The same holds for `g.shots = filter(g.shots, f)` and a part of an array in its own place, also in a called function: only
-the new array is kept and the old one is freed. The items have two places for a moment, so no item of this type is freed,
-neither one that `filter` leaves out nor one that a store replaces.
+the new array is kept and the old one is freed. An item may move inside its own array too: `g.shots[n] = s` after
+`let s = g.shots[i]`, `g.shots[i] = pop(g.shots)`. It has two places for a moment, so no item of this type is freed: neither
+one that `filter` leaves out or `pop` takes out, nor one that a store replaces. Values of other types in the items are.
+Where many items come and go, use a dead one again instead of making a new one.
 
 A literal may hold values from older data next to values that a call makes: `u.state = Chase(w.units[i], path(m))`. The
 new parts move and the older one stays where it is, as long as no new part, nor the literal itself, is or holds a value of
