@@ -242,5 +242,15 @@ printf 'fn snap(a: str, b: int) {\n\tprint(a)\n}\nfn main() {\n\tsnap("mine", 1)
 [ "$("$fledge" run own.fdg)" = mine ] || fail "own snap"
 [ ! -e __snapshots__/own.snap ] || fail "own snap wrote a snapshot"
 
+# with `allow` lines, writing a snapshot needs `write`, and comparing one needs nothing
+printf 'allow read:./d\nfn main() {\n\tsnap("a", 1)\n}\n' > cap.fdg
+for m in "" --interpret; do
+    out=$(CI= "$fledge" run $m cap.fdg 2>&1) && fail "a snapshot is written without write $m"
+    has 'FDG1027' "$out" "snap without write $m"
+    [ ! -e __snapshots__/cap.snap ] || fail "a snapshot was written without write $m"
+done
+CI= "$fledge" run --allow write:./__snapshots__ cap.fdg > /dev/null || fail "a snapshot is not written with write"
+CI= "$fledge" run cap.fdg > /dev/null || fail "comparing a snapshot needs a permission"
+
 [ $bad = 0 ] && echo "snapshot tests passed"
 exit $bad

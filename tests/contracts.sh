@@ -200,6 +200,11 @@ err FDG0004 $'fn f(result: int) -> int ensures result > 0 {\n\treturn result\n}\
 err FDG0006 $'fn f(x: int) -> int requires x {\n\treturn x\n}\nfn main() {\n}'
 err FDG0005 $'fn f(x: int) -> int requires y > 0 {\n\treturn x\n}\nfn main() {\n}'
 err FDG0002 $'struct Box[T] {\n\tv: T\n\tinvariant true\n}\nfn main() {\n}'
+err FDG0002 $'fn f(xs: [int]) -> int ensures len(xs)>0&&pop(xs)>0 {\n\treturn 1\n}\nfn main() {\n}'
+err FDG0002 $'struct P {\n\txs: [int]\n\tinvariant len(xs)==0||pop(xs)>0\n}\nfn main() {\n}'
+"$fledge" build --release e.fdg -o e.exe | grep -q FDG0002 || fail "a release build takes a clause that changes something"
+printf '%s\n' $'fn last(xs: [int]) -> int requires len(xs)>0&&pop(copy(xs))>0 {\n\treturn xs[len(xs)-1]\n}\nfn main() {\n\tlet a = [1, 2]\n\tprint(last(a)+len(a))\n}' > e.fdg
+[ "$("$fledge" run e.fdg)" = 4 ] || fail "a clause may change a copy: $("$fledge" run e.fdg)"
 err FDG0005 $'struct P {\n\tx: int\n\tinvariant z > 0\n}\nfn main() {\n}'
 
 # contracts of other languages: fledge fix
