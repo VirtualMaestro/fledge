@@ -43,6 +43,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   private to its module or package (FDG0029, `fledge spec packages`): move what `_` kept private there. The C functions and
   C pointers of the standard modules are no longer open to programs; use the documented functions.
 - Generic functions and structs, compiled once per type they are used with.
+  The error of a `T!E` can be a type parameter (`fn or[T, E](r: T!E, d: T) -> T`), and `[]`, `{}` and `none` as
+  arguments take their type from the other arguments or from the result (`let r: int? = first([])`).
+- `abs` takes u64 and u128 too, as `num` promises.
 - Function values: `fn` types, named functions and inline functions with captured values.
 - Slices `a[i..j]` of arrays and strings; `insert`, `remove(a, i)` and `find` on arrays.
 - Strings as in C#: plain `"..."` keeps braces as they are, `$"n = {n}"` puts values in, `@"..."` is verbatim,
@@ -248,6 +251,8 @@ Measurements are in README.md and bench/*/README.md.
 - A program now reports a failure writing to standard output, such as a full disk. It exits with 1 if it would have returned 0.
 - `audio.write` now reports incomplete WAV files, including errors when closing the file.
 - The http server no longer stalls on a large upload after a large answer.
+- `http` requests through an `http://` proxy no longer hold the thread of a handler, and `no_proxy` hosts and URLs that
+  a proxy variable is not for go straight to their server. Only SOCKS and `https://` proxies still need libcurl.
 - An http handler that waits in `http.get`, `http.read`, `mail.send` or `time.sleep` no longer holds its thread: each
   request runs in a coroutine, and one thread has thousands of them open. Handlers stay plain functions.
 - A runtime error inside `lock` in an http handler or a job gives the mutex free.
