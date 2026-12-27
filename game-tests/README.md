@@ -186,5 +186,5 @@ They found `fix-item-setters` (`outbox/pull-request-item-setters.md`).
 
 `tools/fresh_growth.py COMPILER SEED` writes loops of some 100 kinds of statements that store only new values, each into one
 place, so memory must stay flat; any growth is a find. It leaves out the limits that spec/memory.md names. With all open
-branches 265 programs were run: two grew, both by such a limit (an older value that moves to another place).
+branches 702 programs were run: two grew, both by such a limit (an older value that moves to another place).
 Measure peaks with `tools/peak.c`, not from a Python program: a child never shows less than its parent used.
