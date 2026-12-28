@@ -1,5 +1,5 @@
 // Rounds that store a literal with a value from older data next to one that a call makes, or one of two older values,
-// free the rest (spec/memory.md, "New values made by calls"). Each loop kept 80 MB or more before.
+// free the rest (spec/memory.md, "New values made by calls"). Each loop kept 60 MB or more before.
 struct Unit {
 	id: int
 	name: str
@@ -41,6 +41,13 @@ fn main() {
 		match w.state {
 			Chase(u, p) => { n += u.id+p[5] }
 			Idle => {}
+		}
+	}
+	for i in 0..1000000 {
+		w.state = i%4==0 ? Idle : Chase(w.units[i%4], path(i))
+		match w.state {
+			Chase(u, p) => { n += u.id+p[5] }
+			Idle => { n += 1 }
 		}
 	}
 	for i in 0..1000000 {

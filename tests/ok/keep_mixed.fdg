@@ -36,6 +36,7 @@ struct World {
 	all: [Item]
 	by: {str: Pair}
 	state: State
+	last: State
 	pair: Pair
 	pairs: [Pair]
 	top: Link?
@@ -76,7 +77,7 @@ fn sound(x: Item) -> bool = x.name=="n"+str(x.id)&&x.tags[0]==x.id&&x.tags[1]==x
 
 fn said(v: [str], i: int) -> bool = len(v)==3&&v[0]=="w"+str(i)&&v[2]=="w"+str(i+2)
 
-fn world() -> World = World { one: item(1), two: item(2), all: [item(3), item(4), item(5)], by: {}, state: Idle(0), pair: Pair { a: item(0), words: [], n: 0 }, pairs: [], top: none, link: Link { id: 0, words: [], next: none }, same: Same { old: [0], new: [0] } }
+fn world() -> World = World { one: item(1), two: item(2), all: [item(3), item(4), item(5)], by: {}, state: Idle(0), last: Idle(0), pair: Pair { a: item(0), words: [], n: 0 }, pairs: [], top: none, link: Link { id: 0, words: [], next: none }, same: Same { old: [0], new: [0] } }
 
 test "an older part and a new one in an enum" {
 	let w = world()
@@ -205,6 +206,107 @@ test "an older value or a new one" {
 		w.pair = i%2==0 ? w.pair : Pair { a: w.one, words: words(i), n: i }
 		w.all[i%3] = item(i+1)
 		assert sound(w.one)&&(i==0||sound(w.pair.a)&&said(w.pair.words, w.pair.n))&&len("t"+str(i))>1
+	}
+}
+
+test "a choice between literals, some with an older part" {
+	let w = world()
+	var held = w.one
+	for i in 0..3000 {
+		w.state = i%3==0 ? Idle(i) : i%3==1 ? Chase(w.all[i%2], words(i)) : Both(words(i), w.two, Pair { a: w.one, words: words(i+1), n: i })
+		let id = w.all[i%2].id
+		if i%4==1 { w.all[i%2] = item(i) }
+		if i%5==0 { w.one = item(i) }
+		if i%7==0 { w.two = held }
+		held = w.one
+		match w.state {
+			Idle(n) => { assert i%3==0&&n==i }
+			Chase(x, v) => { assert i%3==1&&sound(x)&&x.id==id&&said(v, i) }
+			Both(v, x, p) => { assert i%3==2&&said(v, i)&&said(p.words, i+1)&&sound(x)&&sound(p.a)&&p.n==i }
+		}
+		assert len("t"+str(i))>1
+	}
+}
+
+test "a place that holds the older part of a choice for many rounds" {
+	let w = world()
+	var was = 0
+	for i in 0..3000 {
+		if i%10==0 {
+			was = w.one.id
+			w.state = i%30==0 ? Idle(i) : Chase(w.one, words(i))
+		}
+		w.one = item(i)
+		match w.state {
+			Idle(n) => { assert n==i-i%10 }
+			Chase(x, v) => { assert sound(x)&&x.id==was&&said(v, i-i%10) }
+			_ => { assert false }
+		}
+	}
+}
+
+fn state_id(s: State) -> int {
+	match s {
+		Idle(n) => { return n }
+		Chase(x, v) => { return sound(x)&&said(v, x.id) ? x.id : -1 }
+		_ => { return -1 }
+	}
+}
+
+test "an older whole value or a literal, which its first place loses" {
+	let w = world()
+	for i in 0..3000 {
+		if i%4==0 { w.state = i%8==0 ? w.last : Idle(i) }
+		w.last = Chase(item(i), words(i))
+		assert state_id(w.state)==(i<4 ? 0 : i%8<4 ? i-i%4-1 : i-i%4)
+	}
+}
+
+enum Act {
+	Rest
+	Hunt(Unit, [int])
+}
+
+struct Unit {
+	id: int
+	act: Act
+	last: Act
+}
+
+test "a choice of an older state of units that know each other" {
+	let units = map(range(0, 4), i => Unit { id: i, act: Rest, last: Rest })
+	for i in 0..3000 {
+		let u = units[i*7%4]
+		let v = units[(i+2)%4]
+		units[i%4].last = i%5==0 ? Rest : i%5<3 ? v.last : u.act
+		u.act = Hunt(units[i%4], numbers(i))
+		for x in units {
+			match x.last {
+				Hunt(t, n) => { assert t.id<4&&n[0]<i&&n[2]==n[0]+2 }
+				_ => {}
+			}
+		}
+	}
+}
+
+test "a choice by match, and one inside a literal" {
+	let w = world()
+	for i in 0..3000 {
+		let n = i%4
+		w.state = match n {
+			0 => Idle(i)
+			1 => Chase(w.one, words(i))
+			_ => Both(n==2 ? [] : words(i), w.two, Pair { a: n==2 ? w.one : w.two, words: words(i), n: i })
+		}
+		w.one = item(i)
+		if i%3==0 { w.two = w.all[i%3] }
+		w.all[i%3] = item(i+1)
+		match w.state {
+			Idle(k) => { assert n==0&&k==i }
+			Chase(x, v) => { assert n==1&&sound(x)&&said(v, i) }
+			Both(v, x, p) => { assert (n==2 ? len(v)==0 : said(v, i))&&sound(x)&&sound(p.a)&&said(p.words, i) }
+		}
+		assert len("t"+str(i))>1
 	}
 }
 
