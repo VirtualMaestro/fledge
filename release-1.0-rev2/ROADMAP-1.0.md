@@ -366,12 +366,12 @@ a Vec. A function with a body in `{ }` still writes `-> T`: there the type would
 - Tokens: `-> Vec` takes 2 of the 10 of a header. Without the type everywhere, a rough estimate is 1.6% in bench/ and 3% in
   examples/; with this form only, less. Measure before the work starts.
 - A function that calls itself will often still need its type.
-- Compatibility, tried on dd75e636: in 1.0 `fn f() = g()` compiles when `g` gives an int. The value is dropped and `f` returns
-  nothing (spec/short.md, which is stable). When `f` returns an int instead, three kinds of programs that 1.0 accepts would
+- Compatibility, tried on dd75e636: there `fn f() = g()` compiled when `g` gives an int. The value was dropped and `f` returned
+  nothing (spec/short.md, which is stable). When `f` returns an int instead, three kinds of programs that main accepted would
   stop: `f` passed as a `fn()`, `f` in an `impl` of an interface whose function returns nothing, and `fn main() = g()`. A
   plain call `f()` stays fine. `fn f(x: int) = x*x` is an error in 1.0 (FDG0008), so there the type can be inferred freely.
-- Open, for the owner before the freeze: make `= call` without `-> T` an error in 1.0 when the call gives a value. Without that,
-  1.x has to keep such functions as they are, and only values that are not calls can have their type inferred.
+- Decided by the owner on 28 Dec: 1.0 refuses `= value` without `-> T` when there is a value to drop (FDG0008, tests/short.sh),
+  so 1.1 can infer the type of every such function. A call that gives nothing stays as it is.
 
 ## Packages of algorithms after 1.0
 

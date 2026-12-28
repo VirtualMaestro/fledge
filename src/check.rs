@@ -1888,6 +1888,21 @@ impl<'a> Checker<'a> {
         id
     }
 
+    /// `fn f() = g()` without `-> T`, where `g` gives a value: 1.x may infer the type, so 1.0 does not drop the value.
+    /// `sp` is `= g()`.
+    fn lost_value(&mut self, sp: Span, ty: &Ty) {
+        let t = self.name(ty);
+        if self.in_main {
+            return self.err("FDG0008", sp, format!("this value of type {t} is dropped; `main` returns nothing: write it in a body, {{ ... }}"));
+        }
+        let d = Diag::new("FDG0008", sp, format!("`= value` without a result type would drop this value; write `-> {t}` before the `=`, or a body, {{ ... }}, to drop it"));
+        // no fix after `requires` and `ensures`, where the place of the type is further to the left, nor in an `impl`,
+        // where the interface decides about the type
+        let (before, head) = self.src[..sp.s].split_at(self.src[..sp.s].rfind("fn ").unwrap_or(0));
+        let plain = (before.is_empty() || before.ends_with('\n')) && !["requires", "ensures"].iter().any(|w| head.contains(w));
+        self.errs.push(if plain { d.fix(sp.s, sp.s, format!("-> {t} ")) } else { d });
+    }
+
     fn func(&mut self, f: &mut Func) {
         self.locals.clear();
         self.unwrapped.clear();
@@ -2336,6 +2351,10 @@ impl<'a> Checker<'a> {
                         self.value_root(&x);
                     }
                 }
+                let lost = self.text(s.sp).starts_with('=') && !matches!(e.ty, Ty::Void | Ty::Err);
+                if lost && matches!(e.k, EK::Match(_)) {
+                    self.lost_value(sp, &e.ty);
+                }
                 if let EK::Match(m) = &mut e.k {
                     // `f()?` alone: its value is not needed
                     m.arms.iter_mut().for_each(|a| a.value = None);
@@ -2362,6 +2381,8 @@ impl<'a> Checker<'a> {
                         d = d.fix(e.sp.e, e.sp.e, "?");
                     }
                     self.errs.push(d);
+                } else if lost {
+                    self.lost_value(sp, &e.ty);
                 }
             }
             SK::If(c, a, b) => {

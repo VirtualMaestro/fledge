@@ -33,8 +33,8 @@ Where the work is done:
 
 - Main at 15:25 is dc5548c7, and then this file. Its CI was waiting, and the run on 919b15cd (#61) was still going. The last commit
   whose CI and nightly run were all green is afc3df45 (04:32).
-- No open issues. Two pull requests are open, #63 and #68 (below).
-- The planned work for 1.0 is in main, but for #68. What is left is checking, measuring and the release itself.
+- No open issues. #68 comes with this text; #63 is closed, as its work is in main.
+- The planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
 
 ### In main since 25 Dec
 
@@ -61,6 +61,8 @@ Where the work is done:
 - 28 Dec, d906292b to dc5548c7: the shader work. Repairs: `x >> n` lost the sign on the GPU, NaN in SPIR-V, structs of other
   files. New and experimental: HLSL for Direct3D 11 and 9, `@slot`, shaders compiled at run time from C (`fledge_shader`),
   buffer addresses, draws encoded on the GPU.
+- 28 Dec, #68: `fn f() = g()` without a result type is an error when `g` gives a value (FDG0008), so that 1.1 can infer the type.
+  The check is `lost_value` in src/check.rs, its cases are in tests/short.sh. With it: one test may take 1800 s on Intel Macs in CI.
 
 CHANGELOG.md has the changes that users see.
 
@@ -82,16 +84,6 @@ of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 
 ## In flight on 28 Dec, 15:25
 
-- **#68** (`claude/project-thread-hnoplx`, 33d8208d): `fn f() = g()` without a result type becomes an error when `g` gives a value
-  (FDG0008). The owner decided it on 28 Dec, so that 1.1 can infer the type. The code, tests and spec are done; the tests of the
-  language passed on Linux x64. Left: green CI, then merge, by the end of 28 Dec. If it conflicts in this file, take the text of
-  main and move #68 to "In main since 25 Dec". The check is `lost_value` in src/check.rs, its cases are in tests/short.sh.
-- **#63** (`claude/project-thread-pu3p7l`, 60a5922b): the shader work, which is in main already (d906292b to dc5548c7, pushed
-  directly). Do not merge it: it conflicts in spec/codes.md and src/shader/prelude.rs, and the text of main is the newer one.
-  Take over one thing: `TEST_LIMIT` of 1800 s for Intel Macs in .github/workflows/ci.yml (tests/memory.sh took 1081 s there, main
-  still stops it at 900). The moved comments in prelude.rs are cosmetic. Then close it. Its CI run 52268824822 on a4341ccc, the
-  same shader code without #61, was green but for macos-arm64, which was still going: that job shows whether tests/link_order.sh
-  and tests/interp_lite.sh pass. If not, see the point on order files under "Known open points".
 - **CI on main**: it has to become green on dc5548c7 or later, with the jobs of Intel Macs, which run every four hours
   (`gh workflow run ci.yml --ref main` starts all of them at once). #61 and the shader work have not been through it together.
   Of the pushes that wait only the newest gets a run, so look at the run of the newest commit, not at dc5548c7 itself.
@@ -146,7 +138,7 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
 - #56 made the test with loops in functions use 14 MB instead of 257, but 0.39 s of CPU instead of 0.22, and reading JSON keys
   0.040 s instead of 0.030 to 0.036. Look at both in the benchmark run.
 - Intel Macs in CI are slow: tests/memory.sh took 599 and 860 s of its limit of 900 s on main on 28 Dec, and went over it on a
-  branch (1081 s). The higher limit is in #63.
+  branch (1081 s). Since #68 the limit is 1800 s there.
 - Features in Cargo.toml change the names in the linker order files and make macos-arm64 red. After such a change, or a new
   version number, run tools/order.sh and tools/order_interp.sh again on a Mac.
 - TechEmpower db and fortunes still lose.

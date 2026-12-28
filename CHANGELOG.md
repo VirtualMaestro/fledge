@@ -34,6 +34,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   without `delete` costs nothing more.
 - `$"{"-"+s}"`: a value in a `$` string may start with a text. `(fn(int) -> int)?` is a function or none.
   `i128(x)` and `u128(x)` take a str, a float and a bool too, as `long(x)` does.
+- `fn f() = g()` without a result type is an error (FDG0008) when `g` gives a value, which was dropped without a word: write
+  `-> T`, or a body in `{ }` to drop it.
 - `for n { }` runs a block n times; `;` separates two short statements on one line (`var a = 0; var b = 0`).
   `fledge fmt` takes away a `;` at the end of a line (spec/short.md).
 - Breaking: the field `err` of a `csv.Reader` is now the function `csv.err(r)`, so that a loop over the rows frees
