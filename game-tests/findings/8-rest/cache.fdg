@@ -1,0 +1,22 @@
+// a cache that gives what it stores, and is emptied now and then
+struct Plan { what: str, steps: [str] }
+
+struct Shop { plans: {str: Plan} }
+
+fn plan(s: Shop, what: str) -> Plan {
+	if has(s.plans, what) { return s.plans[what] }
+	let p = Plan { what: what, steps: [] }
+	for i in 0..3 { push(p.steps, what+" "+str(i)) }
+	s.plans[what] = p
+	return p
+}
+
+fn main() {
+	let s = Shop { plans: {} }
+	var n: long = 0
+	for i in 0..int(args()[0]) {
+		if i%50==0 { s.plans = {} }
+		n += len(plan(s, "plan "+str(i%8)).steps)
+	}
+	print(n)
+}

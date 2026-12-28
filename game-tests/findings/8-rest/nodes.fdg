@@ -1,0 +1,36 @@
+// nodes that go from list to list, through functions that take one and give it
+struct Node { id: int, next: Node? }
+
+struct List { first: Node?, count: int }
+
+fn put(l: List, n: Node) {
+	n.next = l.first
+	l.first = n
+	l.count += 1
+}
+
+fn take(l: List) -> Node? {
+	if let n = l.first {
+		l.first = n.next
+		n.next = none
+		l.count -= 1
+		return n
+	}
+	return none
+}
+
+fn main() {
+	let a = List { first: none, count: 0 }
+	let b = List { first: none, count: 0 }
+	for i in 0..5 { put(a, Node { id: i, next: none }) }
+	var n: long = 0
+	for i in 0..int(args()[0]) {
+		let from = i/5%2==0 ? a : b
+		let to = i/5%2==0 ? b : a
+		if let x = take(from) {
+			n += x.id
+			put(to, x)
+		}
+	}
+	print($"{n} {a.count} {b.count}")
+}

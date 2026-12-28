@@ -1,0 +1,46 @@
+// a finished quest is in an event for a moment, and then another one takes its place
+enum Event { Found(int), Quest_done(Quest) }
+
+struct Quest { id: int, left: int, title: str }
+
+struct Queue { items: [Event?], head: int, size: int }
+
+struct Game { events: Queue, quests: [Quest] }
+
+fn put(q: Queue, x: Event) {
+	if q.size==len(q.items) { take(q) }
+	q.items[(q.head+q.size)%len(q.items)] = x
+	q.size += 1
+}
+
+fn take(q: Queue) -> Event? {
+	if q.size==0 { return none }
+	let x = q.items[q.head]
+	q.items[q.head] = none
+	q.head = (q.head+1)%len(q.items)
+	q.size -= 1
+	return x
+}
+
+fn progress(g: Game, q: Quest) {
+	q.left -= 1
+	if q.left==0 { put(g.events, Quest_done(q)) }
+}
+
+fn main() {
+	let g = Game { events: Queue { items: array(8, none), head: 0, size: 0 }, quests: map(range(0, 4), i => Quest { id: i, left: i+2, title: "quest "+str(i) }) }
+	var n: long = 0
+	for i in 0..int(args()[0]) {
+		for q in g.quests { progress(g, q) }
+		if let e = take(g.events) {
+			match e {
+				Found(k) => { n += k }
+				Quest_done(q) => {
+					n += len(q.title)
+					g.quests[q.id] = Quest { id: q.id, left: 3, title: "quest "+str(i%100) }
+				}
+			}
+		}
+	}
+	print(n)
+}
