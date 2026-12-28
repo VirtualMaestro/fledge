@@ -752,7 +752,7 @@ test "an empty border does not count for shapes" {
 	if let _ = pack(Order { sprites: [wide], rows: rows, names: [], groups: [], settings: _set(1, 0) }) { assert false }
 	let low = Sprite { w: 80, h: 60, rotate: 0, first: 0, last: 120 }
 	let p = pack(Order { sprites: [low], rows: rows[0..120], names: [], groups: [], settings: _set(1, 0) })?
-	assert p.places[0].x==-18&&p.places[0].y==-8
+	assert p.places[0].x==-19&&p.places[0].y==-9 // the edge is repeated in the first column and row
 }
 
 test "the taken part of a row" {
