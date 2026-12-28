@@ -31,6 +31,20 @@ size; in `space`, the questions with yes or no say `false`.
 | `triangulate(polygon)` | three indices for each triangle; `none` if the polygon touches itself |
 | `simplify(line)` | the line without points that change nothing |
 
+`use geometry/hull`: exact, `Point { x, y, z }` with whole numbers up to 131072 either way.
+
+| | Result |
+|---|---|
+| `hull(points)` | the triangles and corners of the convex hull; `none` if all points are in one plane |
+| `planes(points, hull)`, `volume(points, hull)` | the planes around it, each once; 6 times its volume |
+
+`use geometry/parts`: a body of any shape as a few convex ones, for physics.
+
+| | Result |
+|---|---|
+| `cubes(corners, triangles, low, side, x, y, z)` | a closed mesh as a grid of small cubes |
+| `parts(cubes, settings)` | the hulls of its parts; `settings()` says how much empty space they may hold and how many there may be |
+
 `use geometry/plane`: `Vec { x, y }` with f64.
 
 | | Result |
