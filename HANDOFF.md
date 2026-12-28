@@ -65,6 +65,7 @@ Where the work is done:
   buffer addresses, draws encoded on the GPU.
 - 28 Dec, #68: `fn f() = g()` without a result type is an error when `g` gives a value (FDG0008), so that 1.1 can infer the type.
   The check is `lost_value` in src/check.rs, its cases are in tests/short.sh. With it: one test may take 1800 s on Intel Macs in CI.
+- 28 Dec, #69 (VirtualMaestro): `zip.extract` into "" wrote to the root of the disk; limits in reflect, image and terminal.
 
 CHANGELOG.md has the changes that users see.
 
@@ -86,7 +87,7 @@ of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 
 ## In flight on 28 Dec, 17:00
 
-- **CI on main**: it has to become green on 58345542 (#68) or later, with the jobs of Intel Macs, which run every four hours
+- **CI on main**: it has to become green on the merge of #69 or later, with the jobs of Intel Macs, which run every four hours
   (`gh workflow run ci.yml --ref main` starts all of them at once). Of the pushes that
   wait only the newest gets a run, so look at the run of the newest commit.
 - **Release rehearsal** on all six targets: not started. Start it when CI on main is green (the command is in the table), and
