@@ -49,7 +49,9 @@ fn main() {
 ```
 
 - `-> T = value` is `-> T { return value }`. The result type is written: nothing infers it.
-- Without `-> T` the value is a call, and the function returns nothing: `fn show(v: V) = print(v.x)`.
+- Without `-> T` the value is a call that gives nothing, and the function returns nothing: `fn show(v: V) = print(v.x)`.
+  A call that gives a value needs the type: `fn last(a: [int]) = pop(a)` is FDG0008. To drop the value, write a body:
+  `fn drop_last(a: [int]) { pop(a) }`.
 - Generic functions, `requires`, `ensures` and functions of an `impl` take it too: `fn first[T](xs: [T]) -> T = xs[0]`.
 
 ## A value chosen by a condition: `c ? a : b`

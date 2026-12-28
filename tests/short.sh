@@ -44,6 +44,22 @@ err() {
 err FDG0002 'fn main() {\n\tprint(1)\n}\nprint(2)\n' 'a file with `fn main` has no statements at the top level'
 err FDG0006 'let n = 3\nprint(n ? 1 : 2)\n' 'the condition before `?` must be bool, found int'
 err FDG0008 'fn sq(x: int) = x*x\nprint(1)\n' 'returns that value only with its type'
+# a value that `= value` without a type would drop: a call, `c ? a : b`, `match`, `f()?`, in an impl, generic, in main
+one() { err FDG0008 "fn g() -> int = 7\nfn e() -> int! = 7\n$1\n" "$2"; }
+one 'fn f() = g()\nf()' 'write `-> int` before the `=`'
+one 'fn f(b: bool) = b ? g() : 1\nf(true)' 'write `-> int` before the `=`'
+one 'fn f(n: int) = match n {\n\t0 => 1\n\t_ => 2\n}\nf(0)' 'write `-> int` before the `=`'
+one 'fn f[T](a: [T]) = pop(a)\nf([1])' 'write `-> T` before the `=`'
+one 'interface S {\n\tfn go(s: Self)\n}\nstruct A {\n\tx: int\n}\nimpl S for A {\n\tfn go(s: A) = g()\n}\ngo(A { x: 1 })' 'write `-> int` before the `=`'
+one 'fn main() = g()' '`main` returns nothing'
+one 'fn main() = e()?' '`main` returns nothing'
+# calls that give nothing, and an inline function, stay
+printf 'fn g() -> int = 7\nfn v() -> ! {\n\treturn\n}\nfn say(s: str) = print(s)\nfn run(h: fn()) = h()\nfn main() {\n\tsay("a")\n\trun(() => g())\n\trun(() => say("b"))\n\tv()?\n}\n' > v.fdg
+[ "$("$fledge" run v.fdg 2>&1)" = "$(printf 'a\nb')" ] || fail "calls that give nothing: $("$fledge" run v.fdg 2>&1)"
+# the fix writes the type
+printf 'fn last(a: [int]) = pop(a)\nprint(last([1, 2]))\n' > x.fdg
+"$fledge" fix x.fdg > /dev/null
+[ "$("$fledge" run x.fdg 2>&1)" = 2 ] || fail "fix: $(cat x.fdg)"
 err FDG0002 'fn f(b: bool) -> int {\n\treturn b\n\t\t? 1\n\t\t: 2\n}\n' 'write `c ? a : b` on one line, or wrap it in ( )'
 # `x?` still passes on a none
 printf 'fn g(n: int) -> int? = n>0 ? n : none\nfn h(n: int) -> int? {\n\tlet v = g(n)?\n\treturn v+1\n}\nprint(h(2) ?? 0)\nprint(h(0) ?? 0)\n' > q.fdg

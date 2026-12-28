@@ -174,8 +174,9 @@ a function that stores into a map of a struct field and `remove`s from it (a cac
 mode, texts under `--interpret`), and a loop that rebuilds a linked structure in older data and moves its nodes between
 parts (awfy Towers). Ways: ownership of a linked structure in own.rs, or a collector for the rounds of a loop.
 Syntax (the owner, 28 Dec): `Vec(a, b, c)` makes a struct from its values in the order of its fields, and
-`fn f(x: int) = x*x` needs no `-> int`; a body in `{ }` still does. The second needs a decision before the freeze: what
-`fn f() = g()` means when `g` gives a value. The numbers and the risks are in release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1.1.
+`fn f(x: int) = x*x` needs no `-> int`; a body in `{ }` still does. For the second, 1.0 refuses
+`fn f() = g()` when `g` gives a value (the owner, 28 Dec), so that 1.1 can infer the type. The numbers and the risks are in
+release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1.1.
 
 ## AIVERSE ports
 
@@ -192,8 +193,7 @@ Syntax (the owner, 28 Dec): `Vec(a, b, c)` makes a struct from its values in the
 1. By the end of 28 Dec: read spec/strings.md and spec/values.md.
 2. Before 00:55 on 29 Dec: a quiet Mac until about 10:30.
 3. Pull request #61 and the shader branches: 1.0 or 1.1.
-4. Before the freeze: is `fn f() = g()` an error in 1.0 when `g` gives a value (see "Plan for 1.1")?
-5. The written go-ahead to tag v1.0.0, after the readiness report.
+4. The written go-ahead to tag v1.0.0, after the readiness report.
 
 ## Rules
 
