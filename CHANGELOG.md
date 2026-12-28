@@ -208,6 +208,7 @@ Measurements are in README.md and bench/*/README.md.
 - Release builds compile their C in parallel units, cache object files and keep the runtime as a precompiled header:
   rebuilding after a small change is quick.
 - Small functions of standard modules are inlined in all backends.
+- `long(x)` of a float is one instruction and a comparison in builds for x86-64, with the same results.
 - Objective-C callbacks no longer retain unused arguments or objects used only for `is_nil` and `key`.
   Hot reload asks for a restart if the callback needs to retain different arguments.
 - Loops that store into older data free what they do not keep, in both backends; long texts and file buffers are
