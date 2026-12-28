@@ -196,3 +196,15 @@ branches 702 programs were run: two grew, both by such a limit (an older value t
 Measure peaks with `tools/peak.c`, not from a Python program: a child never shows less than its parent used.
 
 `tools/alias_fuzz.py COMPILER FROM TO [--release]` writes programs that hold a node in a variable while it is cut out under another name.
+
+## embed: Fledge as the script language of an engine
+
+C hosts that link `libfledge.a` (`cc -O2 -I../include X.c ../target/release/libfledge.a -lm -lpthread -ldl`):
+
+- `long.c`, `long.fdg`, `run.py LONG_PROGRAM [FACTOR] [CASES..]`: 21 kinds of work, up to millions of calls each, in the
+  bytecode interpreter, the tree interpreter and machine code. The digests must be equal and the memory flat.
+- `threads.c`: calls, coroutines, compile and free, and interrupts from seven threads at once; every answer is checked.
+- `scene.c SCRIPT JIT`: runs `main` of a script. With `tests/semantics/simulation.fdg` (`parallel for` changed to `for`)
+  it gives the same digests as the compiled program.
+
+Found: `fledge_free` kept the machine code of a program (branch `fix-embed-code-memory`).
