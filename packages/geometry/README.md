@@ -76,7 +76,7 @@ at any angle).
 | `segments_squared_distance(a, b)` | between two segments |
 | `boxes_meet`, `box_meets_sphere`, `spheres_meet`, `capsules_meet`, `capsule_meets_sphere`, `turned_meet` | whether they touch |
 | `ray_box`, `ray_sphere`, `ray_plane`, `ray_triangle` | where a ray hits, in lengths of its direction |
-| `sweep_spheres`, `sweep_boxes` | when moving shapes touch |
+| `sweep_spheres`, `sweep_boxes`, `sweep_rounded` | when moving shapes touch; the last one is a box with round edges |
 
 `use geometry/convex`: bodies given by their corners, `[space.Vec]`.
 

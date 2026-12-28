@@ -338,6 +338,54 @@ fn sweep_boxes(a: Box, speed_a: Vec, b: Box, speed_b: Vec, most: f64) -> Meeting
 	return _advance(y, a.low.z, a.high.z, b.low.z, b.high.z, v.z, vec(0.0, 0.0, 1.0))
 }
 
+// When a box with round edges, which are `radius` beyond it, first touches another box; at most `most`. A ball is a box
+// without size.
+fn sweep_rounded(a: Box, radius: f64, speed_a: Vec, b: Box, speed_b: Vec, most: f64) -> f64? {
+	if !valid_box(a)||!valid_box(b)||!_size(radius)||!valid(speed_a)||!valid(speed_b)||!(most>=0.0&&most<math.INF) { return none }
+	// The middle of a is a point p+v*t, and b grows by half of a.
+	let v = speed_a-speed_b
+	let p = (a.low+a.high)*0.5
+	let half = (a.high-a.low)*0.5
+	let low = b.low-half
+	let high = b.high+half
+	let from = [p.x, p.y, p.z]
+	let speed = [v.x, v.y, v.z]
+	let least = [low.x, low.y, low.z]
+	let largest = [high.x, high.y, high.z]
+	// Between these times the point stays on the same side of each face.
+	let times = [0.0, most]
+	for i in 0..3 {
+		if speed[i]==0.0 { continue }
+		for t in [(least[i]-from[i])/speed[i], (largest[i]-from[i])/speed[i]] {
+			if t>0.0&&t<most { push(times, t) }
+		}
+	}
+	sort(times)
+	for k in 1..len(times) {
+		let start = times[k-1]
+		let end = times[k]
+		let middle = (start+end)*0.5
+		// The square of the distance is c+2*b*s+a*s*s, s after `start`.
+		var x = 0.0
+		var y = 0.0
+		var z = 0.0-radius*radius
+		for i in 0..3 {
+			let at = from[i]+speed[i]*middle
+			if at>=least[i]&&at<=largest[i] { continue }
+			let gap = from[i]+speed[i]*start-(at<least[i] ? least[i] : largest[i])
+			x += speed[i]*speed[i]
+			y += speed[i]*gap
+			z += gap*gap
+		}
+		if z<=0.0 { return start }
+		let square = y*y-x*z
+		if y>=0.0||square<0.0 { continue }
+		let s = z/(-y+sqrt(square))
+		if start+s<=end { return start+s }
+	}
+	return none
+}
+
 // ---- Tests ----
 
 fn _box(low, high: f64) -> Box {
@@ -396,4 +444,25 @@ test "shapes that move" {
 	assert sweep_spheres(a, vec(2.0, 0.0, 0.0), b, still, 1.0)==none
 	let m = sweep_boxes(_box(0.0, 1.0), vec(1.0, 0.0, 0.0), Box { low: vec(3.0, 0.0, 0.0), high: vec(4.0, 1.0, 1.0) }, still, 9.0)?
 	assert m.enter==2.0&&m.exit==4.0&&m.normal.x==1.0
+}
+
+test "a box with round edges that moves" {
+	let still = vec(0.0, 0.0, 0.0)
+	let way = vec(2.0, 0.0, 0.0)
+	let ball = Box { low: vec(-5.0, 0.5, 0.5), high: vec(-5.0, 0.5, 0.5) }
+	assert((sweep_rounded(ball, 1.0, way, _box(0.0, 1.0), still, 10.0)??-1.0)==2.0)
+	assert(sweep_rounded(ball, 1.0, way, _box(0.0, 1.0), still, 1.5)==none)
+	assert((sweep_rounded(ball, 6.0, way, _box(0.0, 1.0), still, 10.0)??-1.0)==0.0)
+	// Past an edge: the ball is 0.6 above the box and touches the edge 0.8 before it.
+	let high = Box { low: vec(-5.0, 1.6, 0.5), high: vec(-5.0, 1.6, 0.5) }
+	let edge = sweep_rounded(high, 1.0, way, _box(0.0, 1.0), still, 10.0)??0.0
+	assert(abs(edge-2.1)<1e-12)
+	// Past a corner: 0.48 and 0.64 beside it, 0.6 before it.
+	let far = Box { low: vec(-5.0, 1.48, 1.64), high: vec(-5.0, 1.48, 1.64) }
+	let corner = sweep_rounded(far, 1.0, way, _box(0.0, 1.0), still, 10.0)??0.0
+	assert(abs(corner-2.2)<1e-12)
+	let box = Box { low: vec(-6.0, 0.0, 0.0), high: vec(-4.0, 1.0, 1.0) }
+	assert((sweep_rounded(box, 0.0, way, _box(0.0, 1.0), still, 10.0)??-1.0)==2.0)
+	assert(sweep_rounded(box, 1.0, way*-1.0, _box(0.0, 1.0), still, 10.0)==none)
+	assert(sweep_rounded(box, -1.0, way, _box(0.0, 1.0), still, 10.0)==none)
 }
