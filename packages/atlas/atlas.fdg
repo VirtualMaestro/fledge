@@ -689,7 +689,7 @@ const _MOST = 32768
 fn _fault(o: Order) -> str {
 	let s = o.settings
 	let n = len(o.sprites)
-	if s.most_page<4||s.most_page>_MOST||s.least_page<0||s.least_page>s.most_page { return "a page has 4 to "+str(_MOST)+" pixels a side" }
+	if s.most_page<4||s.most_page>_MOST||s.least_page<0 { return "a page has 4 to "+str(_MOST)+" pixels a side" }
 	if s.padding<0||s.padding>_MOST||s.extrude<0||s.extrude>_MOST||s.align<0||s.align>_MOST { return "padding, extrude and align are 0 to "+str(_MOST) }
 	if len(o.names)!=0&&len(o.names)!=n||len(o.groups)!=0&&len(o.groups)!=n { return "names and groups are empty or one for each sprite" }
 	for i in 0..n {
@@ -711,7 +711,9 @@ fn pack(o: Order) -> Pages! {
 	if fault!="" { fail(fault) }
 	let none = array(len(o.sprites), "")
 	let turns = map(o.sprites, s => Sprite { w: s.w, h: s.h, rotate: s.rotate==0 ? 0 : 1, first: s.first, last: s.last })
-	return _best(_Job { items: turns, rows: o.rows, clusters: len(o.groups)==0 ? none : o.groups, keys: len(o.names)==0 ? none : o.names, set: o.settings, shapes: [] })?
+	let s = o.settings
+	let set = Settings { most_page: s.most_page, padding: s.padding, extrude: s.extrude, align: s.align, least_page: min(s.least_page, s.most_page), pow2: s.pow2, tight: s.tight }
+	return _best(_Job { items: turns, rows: o.rows, clusters: len(o.groups)==0 ? none : o.groups, keys: len(o.names)==0 ? none : o.names, set: set, shapes: [] })?
 }
 
 fn _set(tight, pow2: int) -> Settings {
