@@ -12,18 +12,22 @@ fn fill(p: ptr, words: int) {
 	for i in 0..words { vk.set_u32_at(p, i, 4294967295) }
 }
 
-test "zeroed after a reset" {
+fn clean() -> bool {
 	let m = vk.arena()
-	var clean = true
+	var ok = true
 	for round in 0..4 {
 		for size in [16, 4096, 65536, 200000, 64, 65536] {
 			let p = vk.alloc(m, size)
-			if !zeros(p, int(size/4)) { clean = false }
+			if !zeros(p, int(size/4)) { ok = false }
 			fill(p, int(size/4))
 		}
 		vk.reset(m)
 	}
 	vk.reset(m)
 	vk.drop(m)
-	assert clean
+	return ok
 }
+
+test "zeroed after a reset" { assert clean() }
+
+fn main() { print(clean()) }
