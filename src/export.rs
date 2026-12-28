@@ -675,7 +675,10 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         if lib.debug {
             let _ = writeln!(w, "\ttn_lib_fn = \"{cname}\";");
         }
-        w.push_str("\ttn_lib_enter(&fr, 1);\n\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
+        // a result that is no memory: the call can give all its memory back at once
+        let num = matches!(rk, K::Num(_) | K::Bool | K::Void) && !lib.debug;
+        w.push_str(if num { "\ttn_lib_enter_num(&fr);\n" } else { "\ttn_lib_enter(&fr, 1);\n" });
+        w.push_str("\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
         if lib.debug {
             for (k, x) in pars.iter().enumerate() {
                 let what = format!("{cname}: parameter `{}`", f.params[k].0);
@@ -752,7 +755,8 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
                 }
             }
         }
-        w.push_str("\t\ttn_lib_leave(&fr);\n\t} else tn_lib_failed(&fr);\n");
+        let leave = if num { "tn_lib_leave_num" } else { "tn_lib_leave" };
+        let _ = write!(w, "\t\t{leave}(&fr);\n\t}} else tn_lib_failed(&fr);\n");
         if matches!(r, Ret::Plain(K::Void)) {
             w.push_str("}\n");
         } else {

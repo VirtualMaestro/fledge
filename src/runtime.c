@@ -9207,6 +9207,7 @@ typedef struct {
     void *sides;
     tn_cstr_slot *outer_slots;
     unsigned outer_next;
+    char *mark; // of a call whose result is a number: its memory goes when it returns, see tn_lib_enter_num
 } tn_lib_frame;
 TN_VAR int tn_lib_state;                // 0 not ready, 1 getting ready, 2 ready
 TN_TLS(int, tn_lib_ready, )       // this thread has made a call
@@ -9456,6 +9457,7 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
         }
         tn_del_close(-1);
     }
+    f->mark = 0;
     tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
     if (tn_lib_depth) {
@@ -9466,6 +9468,20 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
     }
     tn_lib_depth++;
     tn_guard = &f->j;
+}
+// A call from the host that gives a number, a bool or nothing: no one can hold its memory after it. So it works above
+// the result of the call before, in the same arena, and gives its memory back when it returns; the arenas do not take
+// turns, and what earlier calls gave stays valid. All that is rare goes to tn_lib_enter. A task that is left running can
+// read the memory of the call that started it: then nothing is given back here, and the next calls take turns again.
+static inline int tn_lib_tasks(void) { return __atomic_load_n(&tn_tasks, __ATOMIC_RELAXED) != 0; }
+TN_INLINE void tn_lib_enter_num(tn_lib_frame *f) {
+    if (TN_LIKELY(tn_lib_ready && !tn_lib_check && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part && tn_now_chunk && !tn_ar.dels && !tn_lib_tasks())) {
+        f->mark = tn_mark();
+        tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
+        f->before = 0; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = 0; f->sides = tn_sides_now();
+        tn_lib_depth = 1;
+        tn_guard = &f->j;
+    } else tn_lib_enter(f, 1);
 }
 TN void tn_lib_leave(tn_lib_frame *f) {
     if (f->depth) {
@@ -9478,12 +9494,22 @@ TN void tn_lib_leave(tn_lib_frame *f) {
     }
     tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign;
 }
+TN_INLINE void tn_lib_leave_num(tn_lib_frame *f) {
+    if (TN_LIKELY(f->mark != 0)) {
+        if (!__builtin_expect(tn_lib_tasks(), 0)) {
+            if (__builtin_expect(tn_ar.dels != 0, 0)) tn_del_close(-1);
+            if (tn_cur != f->mark) tn_release(f->mark);
+        }
+        tn_guard = 0; tn_lib_depth = 0; tn_lib_nforeign = f->nforeign;
+    } else tn_lib_leave(f);
+}
 // after a runtime error, which jumped to f->j
 TN void tn_lib_failed(tn_lib_frame *f) {
     tn_lib_leave(f);
     tn_sides_back(f->sides);
     tn_unlock_to(f->held);
     snprintf(tn_lib_msg, sizeof tn_lib_msg, "%s", tn_err);
+    if (f->mark && !tn_lib_tasks()) { tn_del_close(-1); tn_release(f->mark); }
     tn_lib_status = 101;
     void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
     if (h) h(tn_lib_handler_ctx, tn_lib_msg);
