@@ -99,6 +99,7 @@
 		call(fn, ps, r, args, pre) {
 			if (dead) throw new Error(`fledge: the program has ended (exit code ${dead.code})`);
 			const tmp = [];
+			X().fledge_js_enter?.(); // a library
 			try {
 				const a = ps.map((t, i) => F.in(t, args[i], tmp));
 				return F.out(r, fn(...pre, ...a), false);
@@ -111,6 +112,7 @@
 			} finally {
 				tmp.forEach(H.release);
 				X().fledge_js_flush();
+				X().fledge_js_leave?.();
 			}
 		},
 		// a Fledge function value (a pointer to its code and captures) as a JavaScript function, one per value

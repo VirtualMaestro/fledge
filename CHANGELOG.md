@@ -191,6 +191,8 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   (experimental) is version 1: `NAME_abi_version()` returns 1, and a change gets a new number that a host checks.
   Native plugins (experimental): `fledge bind adapter.fdg --plugin api.fdg Iface` loads implementations of an interface
   from shared libraries at run time (provider ABI 1).
+- Experimental: `--lib static --target wasm32-emscripten` writes a library for a program that emcc builds: C, a header and
+  its JavaScript, so that `js`, `webgl` and `webgpu` work in it.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).
