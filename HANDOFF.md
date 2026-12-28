@@ -94,7 +94,9 @@ of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
   wait only the newest gets a run, so look at the run of the newest commit.
 - **Release rehearsal** on all six targets: run 52317996700 on 5e5ea62b (before #70 and #71) was red on aarch64-apple-darwin. The suite
   took longer than 50 minutes there, and tests/link_order.sh and tests/interp_lite.sh compared the order files with a binary of
-  the profile dist. The limits are higher now, and both skip that comparison there. Start another one, and again on the frozen commit. It passed when build, test and install are green for the six systems, and install with glibc 2.34
+  the profile dist. The limits are higher now, and both skip that comparison there.
+  On x86_64-apple-darwin tests/embed.sh was red: its last part needs the runtime as an object of its own, and tools/embed_lib.sh packs
+  libfledge.a as one object since 22 Dec. That part is skipped for such a library; ci.yml still runs it on every system. Start another one, and again on the frozen commit. It passed when build, test and install are green for the six systems, and install with glibc 2.34
   (the list is `job_lists.release` in ACCEPTANCE.json); the jobs draft and install-from-release must be skipped.
 - **Before the release commit**: read the section 1.0 of CHANGELOG.md again after the last merges. What each box of the checklist
   still needs is in RELEASE-1.0.md, "What the boxes wait for" (state of 27 Dec). `DOWNLOADS` in tools/site.py stays False, as 1.0
