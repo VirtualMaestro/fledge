@@ -23,6 +23,6 @@ Peak memory, release build:
 
 ai_states still grows by 34 bytes a frame. That is the rule about two places in spec/memory.md: `a.last = old` and `Walk(p, i+1)` store something that is there already. Without these two lines it stays at 2 MB.
 
-Tests: five new ones in tests/ok/keep_mixed.fdg. A new generator makes states with parts of two ages, chosen by `? :`, `match` and `??`, and compares `run`, the release build and FLEDGE_SPLICE=all with `run --interpret`, half of them under ASan. tests/memory.sh found a mistake in my first version (the choice in a choice went the wrong way and read past its shape). It is fixed, and the generator finds it now too: NPROG programs without a difference. I also put two mistakes into the code on purpose, and the tests find both.
+Tests: five new ones in tests/ok/keep_mixed.fdg. A new generator makes states with parts of two ages, chosen by `? :`, `match` and `??`, and compares `run`, the release build and FLEDGE_SPLICE=all with `run --interpret`, half of them under ASan. tests/memory.sh found a mistake in my first version (the choice in a choice went the wrong way and read past its shape). It is fixed, and the generator finds it now too: 450 programs without a difference. I also put two mistakes into the code on purpose, and the tests find both.
 
 Cheers
