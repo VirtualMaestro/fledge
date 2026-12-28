@@ -348,6 +348,17 @@ Breaking changes wait for 2.0.
 decision: format specs in `$"..."` (width, zero padding, fixed decimals: `{n:02}`, `{f:.2}`), and an empty literal
 whose type follows from its first use, so that `let out = []` works.
 
+1.1 also gets a struct made from its values in the order of its fields (the owner, 28 Dec): `Vec(a.x-b.x, a.y-b.y, a.z-b.z)`
+next to `Vec { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }`. Nothing of it is in 1.0, and the form with names stays.
+
+- Tokens (o200k, as in the benchmarks): this line takes 23 with names, 17 in braces without them and 16 as `Vec(...)`. Over
+  whole programs a rough estimate is 1% in bench/, 2% in examples/ and at most about 8%, in nbody. It comes from a regular
+  expression that saw only literals on one line: measure again before the work starts.
+- Why not braces: `Vec { x, y }` already means `Vec { x: x, y: y }`, so `Vec { y, x }` could be read in two ways.
+- The risk: without names, two fields of one type are easy to swap, and so they are when somebody changes the order of the
+  fields in the struct. The compiler sees neither. Decide with the design whether it warns.
+- It breaks no program that exists, so it can come in 1.x.
+
 ## Packages of algorithms after 1.0
 
 packages/ holds algorithm libraries of the engine rewritten in Fledge (MIT). What is not in main by the end of 30 December
