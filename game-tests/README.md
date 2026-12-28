@@ -5,7 +5,7 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 
 ## What was sent to the author
 
-39 pull requests and 8 issues. On 27 December 2026 all pull requests but #54 are in main, issue #4 is closed. The texts are in `outbox/`.
+43 pull requests and 9 issues. On 28 December 2026 all but the last three pull requests are in main. The texts are in `outbox/`.
 
 | Pull request | In short |
 |---|---|
@@ -38,7 +38,11 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#46](https://github.com/chromealex/fledge/pull/46) [text](outbox/pull-request-var-never-set.md) | `var a = []` that is never set again was not planned like `let` |
 | [#51](https://github.com/chromealex/fledge/pull/51) [text](outbox/pull-request-cut-alias.md) | a node cut out of a list while a variable stands on it: its next node was freed too early |
 | [#54](https://github.com/chromealex/fledge/pull/54) [text](outbox/pull-request-step-frees.md) | the usual shape of a game, `for u in g.units { think(g, u) }` in `step`: 120 KB more with each frame |
+| [#61](https://github.com/chromealex/fledge/pull/61) [text](outbox/pull-request-dead-items.md) | items that leave an array, targets in functions with loops |
+| #NA [text](outbox/pull-request-choice-of-literals.md) | a choice by `? :`, `??` or `match` between literals with older parts |
+| #NB [text](outbox/pull-request-free-parts.md) | a loop that cannot free its rounds frees what its other statements make |
 | **Standard modules** | |
+| #NC [text](outbox/pull-request-std-small.md) | `zip.extract` into `""`, `reflect.decode` of wide structs, image sizes, keys of the terminal |
 | [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
 | [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |
 | [#11](https://github.com/chromealex/fledge/pull/11) [text](outbox/pull-request-log-lines.md) | log: a line break made a second line |
@@ -60,6 +64,7 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#5](https://github.com/chromealex/fledge/issues/5) [text](outbox/issue-generics.md) | `T!E`, types from the result, `abs` of u64 in generics |
 | [#14](https://github.com/chromealex/fledge/issues/14) [text](outbox/issue-spec-modules.md), [#30](https://github.com/chromealex/fledge/issues/30) [text](outbox/issue-spec-modules-two.md) | small things in the standard modules |
 | [#17](https://github.com/chromealex/fledge/issues/17) [text](outbox/issue-calls.md) | a function that moves or stores an existing value makes the calling loop free nothing ([programs](findings/7-calls)) |
+| #ND [text](outbox/issue-what-still-grows.md) | what still grows ([programs](findings/8-rest)) |
 
 Not tried: `spec/mobile.md` (needs a phone or a Mac), Metal and Direct3D for real, Windows and macOS as a whole.
 Tried without a find: `cli`, `terminal`, `reflect`, `prop`, package versions, the language server, `lint --fix`.
@@ -74,32 +79,23 @@ compares the output. Not run on a phone yet: tried here only with a stand-in for
 `python3 check.py ../target/release/fledge` checks them all in about 12 s: the same output from `--interpret`, `run` and
 release, ASan and UBSan, and the peak at 100 000, 400 000 and 1 600 000 frames.
 
-All six give the same output in every mode and are clean under ASan and UBSan. All six grow. Each prints `most` (or
+All six give the same output in every mode and are clean under ASan and UBSan. Five of them grow. Each prints `most` (or
 `live and spare`), the largest number of live objects: it stays small, so the growth is not data of the program.
 
-| Program | What is in it | MB at 100 000 / 400 000 / 1 600 000 | Bytes a frame |
-|---|---|---|---|
-| ai_states | states in an enum with paths and targets in them | 16.9 / 58.8 / 224.9 | 145 |
-| crafting | recipes of recipes, orders, a cache of plans | 55.2 / 214.8 / 853.5 | 558 |
-| effects_revive | effects on units, death, revival | 44.9 / 172.8 / 683.0 | 446 |
-| inventory_undo | bags in bags, an undo stack of commands | 33.4 / 128.5 / 508.6 | 332 |
-| pools_grid | a pool of bullets, lists in cells of a grid | 40.8 / 156.8 / 616.8 | 402 |
-| timers_quests | a generic ring queue, timers, events, quests | 30.3 / 111.0 / 431.2 | 280 |
+Peak memory of the release build in MB at 100 000 / 1 600 000 frames, 28 December (main is `919b15cd`):
 
-For `pools_grid` the cause is finding 3: without the texts of a frame it still keeps 599 of the 617 MB. The first cause in all
-six is finding 7: the main loop calls a function that stores a value which already exists, so it frees nothing, also not the
-garbage of the frame. `python3 findings/live.py FLEDGE FILE.fdg 40000` shows which lines made what is still held:
+| Program | What is in it | first run (`3a66fcb`) | main | main with #NA and #NB | bytes a frame now |
+|---|---|---|---|---|---|
+| ai_states | states in an enum with paths and targets in them | 17 / 225 | 17 / 230 | 5 / 48 | 29 |
+| crafting | recipes of recipes, orders, a cache of plans | 55 / 854 | 56 / 873 | 20 / 287 | 182 |
+| effects_revive | effects on units, death, revival | 45 / 683 | 2 / 2 | 2 / 2 | 0 |
+| inventory_undo | bags in bags, an undo stack of commands | 33 / 509 | 34 / 520 | 6 / 69 | 43 |
+| pools_grid | a pool of bullets, lists in cells of a grid | 41 / 617 | 42 / 632 | 42 / 628 | 400 |
+| timers_quests | a generic ring queue, timers, events, quests | 30 / 431 | 21 / 304 | 21 / 304 | 194 |
 
-| Program | What stays |
-|---|---|
-| ai_states | paths and the queues of their search, states, texts of `name` |
-| crafting | 387 of 553 bytes are the names that `report` makes and joins; the rest is `waiting` and the orders |
-| effects_revive | the arrays and effects that `step_effects` builds anew |
-| inventory_undo | 289 of 331 bytes are the texts of `describe` |
-| timers_quests | quests, their notes, events, `T?` items of the ring |
-
-Way around: `report` and `describe` in functions that give only the length. Then crafting keeps 186 and inventory_undo 43
-bytes a frame.
+What is left, each as a small program in `findings/8-rest`: boxes of `T?` that are made again when a node goes from list to list
+(pools_grid), an object in two places for a moment (timers_quests, ai_states), and a cache that gives what it stores (crafting).
+`python3 findings/live.py FLEDGE FILE.fdg 40000` shows which lines made what is still held. `tools/peak.c` measures.
 
 ## Which changes keep memory
 
@@ -140,6 +136,8 @@ with one text of 40 bytes made in the same round.
 | `callee_fuzz.py` | functions that store what they make: the interpreter against release C under ASan |
 | `callee_fuzz_mild.py` | the same with few shared values, so that more is really freed |
 | `loop_fuzz.py` | loops that take values out with `pop` and `remove`, name them and store them; found the bug in the first version of #6 |
+| `all_fuzz.py` | runs all generators that only print a program, one after the other, in every mode, some under ASan |
+| `mixed_fuzz.py` | states with older and new parts, chosen by `? :`, `match` and `??`; found again the bug in the first version of #NA |
 | `callee_fuzz.sh` | runs one seed of the three above |
 | `shader_fuzz.py`, `vkrun.c` | compute shaders: the CPU against SPIR-V on lavapipe, and that HLSL, GLSL and MSL are written |
 | `lint_fix.py` | a program before and after `fledge lint --fix` |
@@ -192,5 +190,3 @@ branches 702 programs were run: two grew, both by such a limit (an older value t
 Measure peaks with `tools/peak.c`, not from a Python program: a child never shows less than its parent used.
 
 `tools/alias_fuzz.py COMPILER FROM TO [--release]` writes programs that hold a node in a variable while it is cut out under another name.
-
-State on 27 December: 28 pull requests are in Alex's main through #47 and #48; the nine about memory (#6, #16, #40 to #46) are together in his #50.

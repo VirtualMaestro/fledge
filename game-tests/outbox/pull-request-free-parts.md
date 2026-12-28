@@ -26,7 +26,7 @@ What a part may not have: `return`, `break` or `continue` of the loop, a value w
 
 What it costs: of 105 programs in bench/ and examples/ one comes out different, deltablue, where a closure is now freed in each round: 1.5 % more instructions. For a loop of 3000 statements that frees nothing, `build` takes 0.20 s instead of 0.16 s.
 
-With FLEDGE_SPLICE=all the pass works in every loop, not only where it helps, so tools/movefuzz.py tries it too. FUZZ A second pair of eyes went through it and tried to break it with option values, matches with `break` and `continue`, lazy `split`, globals, closures and keep loops around the parts, without success.
+With FLEDGE_SPLICE=all the pass works in every loop, not only where it helps, so tools/movefuzz.py tries it too. That gave 1480 programs and no difference; 360 programs of my own generators, 94 of them under ASan, gave none either. A separate review tried to break it with option values, matches with `break` and `continue`, lazy `split`, globals, closures and keep loops around the parts, without success.
 
 Tests: tests/memory/free_parts.fdg, and tests/ok/free_parts.fdg for what must stay: variables that a later statement uses, numbers and keys put into older data, `break`, `continue`, `return` and errors.
 
