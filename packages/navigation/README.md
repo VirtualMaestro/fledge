@@ -9,6 +9,7 @@ machine. The package requests no capabilities.
 | `navigation/regions` | the same faster on large grids |
 | `navigation/repair` | the way on a grid that changes, without a new search |
 | `navigation/agents` | ways for several agents that never meet |
+| `navigation/queue` | many ways a bit at a time, the urgent ones first, with ways that stay for the next one |
 | `navigation/mesh` | ways over floors of any shape, also one above another |
 | `navigation/ground` | makes such a mesh from triangles, with boxes that come and go |
 | `navigation/corridor` | follows a way on a mesh, also when the agent is pushed aside |
@@ -40,6 +41,7 @@ fn main() {
 - `grid`, `grid_of`, `link`: a grid from costs (0 is blocked, up to 255) or from text, and links; `g.open[n] = false`
   closes a link, `g.cost[y*width+x] = 0` blocks a cell
 - `path`, `path_within`: the cheapest way (A*), also only through some cells; `cost_of` checks a way
+- `walk`, `go_on`: the same search in parts, to spread it over ticks
 - `jump_path`: the same cost, made for large open grids where all cells cost the same (jump point search)
 - `free_path`: turns at any angle (Theta*); `sight`, `pull`: straight lines, and a way with fewer turns
 - `distances`, `next`: the cost from every cell to the nearest goal and the next cell on the way, for many agents
@@ -78,6 +80,8 @@ fn main() {
   `route` only its doors. After a change of `cost` call `changed` and `refresh`. Links are not used
 - `repair`: `search(grid, start, goal)`, then `cost` or `path` after any number of `set_cost`, `set_open` (links) and
   `move` (the start). The result is always as good as that of a new search. `search_from_start` is for a start that stays
+- `queue`: `ask` for ways, `run` once a tick with `Settings.work` as its limit gives the `Answer`s that are ready. After a change of
+  the grid call `changed` or `link_changed`. `take` and `found` are for searches on the GPU
 - `agents`: `in_turn` is fast and plans one agent after the other, `best` finds the least cost for all and is for a few
   agents. An agent waits, steps or takes a link in each tick; `meeting` checks tracks
 
