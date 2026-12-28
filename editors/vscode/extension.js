@@ -4,8 +4,11 @@ const vscode = require("vscode");
 const { LanguageClient } = require("vscode-languageclient/node");
 
 let client;
+let output;
+let watcher;
+let last = Promise.resolve(); // one start or restart at a time
 
-function start(context) {
+async function start() {
   const cmd = fledgePath();
   const server = { command: cmd, args: ["lsp"] };
   client = new LanguageClient(
@@ -17,14 +20,31 @@ function start(context) {
         { scheme: "file", language: "fledge" },
         { scheme: "untitled", language: "fledge" },
       ],
-      synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher("**/*.fdg") },
+      outputChannel: output,
+      synchronize: { fileEvents: watcher },
     },
   );
-  return client.start().catch((e) => {
-    vscode.window.showErrorMessage(
-      `Fledge: cannot start \`${cmd} lsp\` (${e.message || e}). Install fledge or set fledge.path.`,
-    );
-  });
+  try {
+    await client.start();
+  } catch (e) {
+    const open = "Open Settings";
+    // not awaited: the message stays until somebody closes it
+    vscode.window
+      .showErrorMessage(`Fledge: cannot start \`${cmd} lsp\` (${e.message || e}). Install fledge or set fledge.path.`, open)
+      .then((answer) => answer === open && vscode.commands.executeCommand("workbench.action.openSettings", "fledge.path"));
+  }
+}
+
+async function stop() {
+  const old = client;
+  client = undefined;
+  // a client whose server never started, or has crashed, refuses to stop: a new one takes its place all the same
+  if (old) await old.stop().catch(() => {});
+}
+
+function restart() {
+  last = last.then(stop).then(start);
+  return last;
 }
 
 function fledgePath() {
@@ -40,7 +60,9 @@ const configs = {
       return { type: "fledge", request: "launch", name: "Debug Fledge program", program: ed.document.fileName, cwd: folder ? folder.uri.fsPath : undefined };
     }
     if (!config.program) {
-      return vscode.window.showErrorMessage("Fledge: the launch configuration needs a `program`, the main .fdg file").then(() => undefined);
+      // not awaited: the start would wait until somebody closes the message
+      vscode.window.showErrorMessage("Fledge: the launch configuration needs a `program`, the main .fdg file");
+      return undefined;
     }
     return config;
   },
@@ -53,17 +75,21 @@ function activate(context) {
     }),
     vscode.debug.registerDebugConfigurationProvider("fledge", configs),
   );
+  output = vscode.window.createOutputChannel("Fledge");
+  watcher = vscode.workspace.createFileSystemWatcher("**/*.fdg");
   context.subscriptions.push(
-    vscode.commands.registerCommand("fledge.restartServer", async () => {
-      if (client) await client.stop();
-      await start(context);
+    output,
+    watcher,
+    vscode.commands.registerCommand("fledge.restartServer", restart),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("fledge.path")) restart();
     }),
   );
-  return start(context);
+  return restart();
 }
 
 function deactivate() {
-  return client ? client.stop() : undefined;
+  return last.then(stop);
 }
 
 module.exports = { activate, deactivate };

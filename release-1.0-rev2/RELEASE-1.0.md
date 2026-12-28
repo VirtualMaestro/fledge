@@ -1,8 +1,25 @@
 # Fledge 1.0: release criteria
 
-1.0 ships when every box below is checked. A benchmark loss, an equal result or a regression blocks 1.0.
+1.0 ships when every box below is checked. A regression blocks 1.0; a benchmark row that is still lost does not, and is reported
+with its reason (the owner, 22 Dec).
 The release is a git tag only (the owner, 21 Dec): nothing is signed, notarized or published.
 Repeat the comparisons on a quiet machine on the exact release commit.
+
+## What the boxes wait for (27 Dec)
+
+The boxes are ticked on the release commit, with evidence. This is what each still needs, checked against main (bfaf6c4b) and CI:
+
+| Box | Here | Missing |
+|---|---|---|
+| CI green | push run green on 65545202, Intel Macs on 24c7ef89 | the full manual run on 29 Dec and on the release commit |
+| No known miscompiles | a test for each finding | 24 hours of random tests and 4 hours of http and websocket on the frozen commit |
+| Spec frozen | every page has its mark (tests/stability.py), every example compiles (tests/spec.sh) | the owner's look at spec/strings.md and spec/values.md; the pages of the open pull requests |
+| Docs complete | 86 codes, 42 modules, 11 migration pages, no broken link | the release commit (RELEASE-1.0.md in the root folder) |
+| Release builds | six archives, last tried on ae084d49 (20 Dec) | a new rehearsal of release.yml after the landings of 28 Dec, and one on the frozen commit |
+| Install from scratch | from source by README.md, and from an archive on clean runners | the same on the release commit; there are no downloads, as 1.0 is a git tag |
+| Editor support | the packed extension runs in the oldest and the newest VS Code in CI | nothing else; it is installed from the repository, not from the Marketplace |
+| CHANGELOG | read through on 27 Dec | the entries of the open pull requests, and the date |
+| No benchmark regressions | | bench/final.sh on the frozen commit |
 
 ## Must have
 

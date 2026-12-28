@@ -26,9 +26,12 @@ SRC = REPO + "/blob/main/"
 SITE = os.path.join(ROOT, "tools", "site")
 sys.path.insert(0, SITE)
 import bench_page  # noqa: E402
-# True until version 1.0.0 is released: a notice on every page, no working installers yet, and benchmark numbers that
-# are out of date or being measured again are left out (see current_numbers). The release sets it to False.
+# True until version 1.0.0 is released: a notice on every page, and benchmark numbers that are out of date or being
+# measured again are left out (see current_numbers). The release sets it to False.
 PREVIEW = True
+# True once a GitHub release with archives is published: only then the start page shows the installers. 1.0 is a git tag
+# without downloads (the owner, 21 Dec 2026), so the start page says how to build that tag from source.
+DOWNLOADS = False
 
 
 # Install lines, read from README.md when it has them (## Install), else these.
@@ -610,11 +613,18 @@ class Site:
         points = [(a, " ".join(b.split())) for a, b in re.findall(r"^- \*\*(.+?)\*\*(.+(?:\n  .+)*)$", readme, re.M)][:8]
         pts = "".join(f"<li><strong>{esc(a)}</strong>{'' if b[0] in ',:.' else ' '}{Md(self.linker('index.html', '')).inline(b)}</li>" for a, b in points)
         inst = "".join(f'<div class="install"><h3>{esc(t)}</h3><pre><code>{esc(c)}</code></pre></div>' for t, c in self.install())
-        early = f"""<p class="note"><strong>No version is released yet</strong>, so the installers below have nothing to download until 1.0 is out. Until then build Fledge from source (Rust and a C compiler):</p>
-<pre><code>git clone {REPO}
-cd fledge && cargo build --release    # target/release/fledge</code></pre>
-<p>From 1.0 on:</p>
-""" if PREVIEW else ""
+        needs = "<code>check</code>, <code>fix</code>, <code>test</code> and <code>run</code> need nothing else; <code>fledge build</code> uses clang or gcc (MinGW-w64 on Windows)."
+        if DOWNLOADS:
+            how = f"""{inst}
+<p>The installers put <code>fledge</code> in <code>~/.fledge/bin</code> (<code>%USERPROFILE%\\.fledge\\bin</code> on Windows) and check the SHA-256 of the download. Or take an archive from <a href="{REPO}/releases">GitHub releases</a>: <code>fledge</code> is one file. {needs}</p>"""
+        else:
+            tag = "" if PREVIEW else f"--branch v{esc(self.version)} "
+            note = "<strong>No version is released yet.</strong> " if PREVIEW else ""
+            how = f"""<p class="note">{note}There are no prebuilt downloads: build Fledge from source, with git, <a href="https://rustup.rs">Rust</a> and a C compiler.</p>
+<pre><code>git clone {tag}{REPO}
+cd fledge
+cargo build --release      # makes target/release/fledge</code></pre>
+<p>Then put <code>target/release/fledge</code> on your PATH. {needs} Notes for each system: <a href="{REPO}#install">README</a>.</p>"""
         body = f"""<section class="hero">
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/fledge-logo-white.svg"><img src="assets/fledge-logo.svg" alt="Fledge" width="320" height="96" class="logo"></picture>
 <p class="lead">{esc(tagline)}</p>
@@ -626,8 +636,7 @@ cd fledge && cargo build --release    # target/release/fledge</code></pre>
 </div>
 <section id="install">
 <h2>Install</h2>
-{early}{inst}
-<p>The installers put <code>fledge</code> in <code>~/.fledge/bin</code> (<code>%USERPROFILE%\\.fledge\\bin</code> on Windows) and check the SHA-256 of the download. Or take an archive from <a href="{REPO}/releases">GitHub releases</a>: <code>fledge</code> is one file. <code>check</code>, <code>fix</code>, <code>test</code> and <code>run</code> need nothing else; <code>fledge build</code> uses clang or gcc (MinGW-w64 gcc on Windows).</p>
+{how}
 <pre><code>fledge run hello.fdg       # check, compile in memory, run
 fledge test hello.fdg      # the test blocks, as JSON
 fledge spec                # the whole language, for you or your agent</code></pre>
@@ -648,7 +657,7 @@ The <a href="docs/packages.html">package guide</a> shows how to lock versions an
 </ul>
 </section>"""
         self.write("index.html", self.layout("index.html", "Fledge", body))
-        self.add("Install Fledge", "index.html#install", "start", "install.sh install.ps1 curl irm homebrew releases")
+        self.add("Install Fledge", "index.html#install", "start", "build from source git clone cargo download releases")
 
     def build(self):
         if os.path.isdir(self.out):

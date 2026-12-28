@@ -55,6 +55,8 @@ Names a page does not list are internal. How a module is made: std/README.md.
 | `simd` | vectors of 2 to 8 numbers for one instruction | `simd.f64x4(a, b, c, d)`, `v * 2.0`, `sum(v)`, `select(lt(a, b), a, b)` |
 | `zip` | gzip, zip archives | `zip.compress(data)`, `zip.extract(path, dir)` |
 | `config` | TOML and .env files | `config.read(Settings, path)` |
+| `fixed` | Q16.16 and Q32.32 numbers, the same bits everywhere | `fixed.q32(n)`, `fixed.ratio32(n, d)`, `+ - * /` |
+| `reflect` | type ids, field lists, values as bytes | `reflect.fields(T)`, `reflect.encode(x)`, `reflect.decode(T, bytes)` |
 | `collections` | heap, queue, set, ordered map | `collections.set_of(items)`, `collections.heap_of(items)` |
 
 ## Later: special areas
@@ -70,6 +72,11 @@ Names a page does not list are internal. How a module is made: std/README.md.
 | `mail` | sending messages |
 | `llm` | requests to language models, tools, streaming |
 | `c` | calling libraries written in C |
+| `objc` | Objective-C objects and Apple's frameworks, on macOS and iOS |
+| `com` | COM objects, for bindings of Windows that `fledge bind` writes |
+| `vk` | Vulkan |
+| `js` | JavaScript objects, in the browser |
+| `webgl`, `webgpu` | WebGL2 and WebGPU, in the browser |
 
 ## Order
 
@@ -84,7 +91,7 @@ Encryption and TLS always come from established C libraries, never from new code
 
 Modules for C libraries link those of the system. Fledge finds them through pkg-config, Homebrew (macOS) and
 the usual folders (Linux); no headers are needed, only the library. Windows (MinGW-w64): `fledge run` loads NAME.dll,
-libNAME.dll, libNAME-1.dll or NAME1.dll from PATH; builds link `-lNAME` (MSYS2: `pacman -S mingw-w64-x86_64-zlib`).
+libNAME.dll, libNAME-1.dll or NAME1.dll from PATH; builds link `-lNAME` (MSYS2 UCRT64: `pacman -S mingw-w64-ucrt-x86_64-zlib`).
 
 | Library | macOS | Debian, Ubuntu |
 |---|---|---|

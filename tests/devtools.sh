@@ -71,6 +71,12 @@ if [ "$(uname)" = Linux ]; then # a compiler that is too old is a warning: both 
     has "$(PATH="$tmp/new:/bin:/usr/bin" "$fledge" doctor)" '"name":"c-compiler","status":"ok"' "doctor with the oldest supported clang"
 fi
 
+# ---- a wrong command: the last line, below the help, says what is wrong
+said() { local want=$1; shift; out=$("$fledge" "$@" 2>&1 >/dev/null); [ $? = 2 ] || fail "$*: exit code"; has "$(tail -1 <<<"$out")" "$want" "$*"; }
+said 'no command `nosuch`' nosuch
+said 'fledge check needs a FILE' check
+said 'does not take these arguments: a.fdg b.fdg' check a.fdg b.fdg
+
 # ---- choosing tests
 cp "$data"/*.fdg "$tmp/"; cd "$tmp" || exit 1
 has "$("$fledge" test --list cover.fdg)" '{"name":"lib big","file":"coverlib.fdg","at":"20"}' "--list"

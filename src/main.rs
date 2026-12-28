@@ -536,6 +536,12 @@ fn main() {
     }
     if args.len() != 2 || !["check", "fix", "test", "run", "build", "shader"].contains(&args[0].as_str()) {
         eprintln!("{HELP}");
+        // last, where a terminal shows it: the help is longer than a screen
+        match args[0].as_str() {
+            "check" | "fix" | "test" | "run" | "build" | "shader" | "fmt" | "outline" if args.len() == 1 => eprintln!("\nfledge {} needs a FILE", args[0]),
+            "check" | "fix" | "test" | "run" | "build" | "shader" => eprintln!("\nfledge {} does not take these arguments: {}", args[0], args[1..].join(" ")),
+            c => eprintln!("\nfledge has no command `{c}`, and there is no file of that name"),
+        }
         exit(2);
     }
     let (cmd, file) = (args[0].as_str(), args[1].as_str());

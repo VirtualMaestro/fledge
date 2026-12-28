@@ -2,13 +2,15 @@
   "name": "fledge",
   "displayName": "Fledge",
   "description": "Fledge language support: highlighting, diagnostics, fixes, hover, go to definition, symbols, completion and formatting through `fledge lsp`; debugging through `fledge dap`",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "publisher": "fledge-lang",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/chromealex/fledge"
+    "url": "https://github.com/chromealex/fledge",
+    "directory": "editors/vscode"
   },
+  "icon": "icon.png",
   "engines": {
     "vscode": "^1.82.0"
   },
@@ -179,12 +181,14 @@
     ]
   },
   "scripts": {
-    "package": "vsce package --out fledge.vsix"
+    "package": "vsce package --out fledge.vsix",
+    "test": "node test/run.js"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^3.2.0"
   }
 }
