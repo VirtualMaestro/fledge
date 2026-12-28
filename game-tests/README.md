@@ -39,10 +39,10 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#51](https://github.com/chromealex/fledge/pull/51) [text](outbox/pull-request-cut-alias.md) | a node cut out of a list while a variable stands on it: its next node was freed too early |
 | [#54](https://github.com/chromealex/fledge/pull/54) [text](outbox/pull-request-step-frees.md) | the usual shape of a game, `for u in g.units { think(g, u) }` in `step`: 120 KB more with each frame |
 | [#61](https://github.com/chromealex/fledge/pull/61) [text](outbox/pull-request-dead-items.md) | items that leave an array, targets in functions with loops |
-| #NA [text](outbox/pull-request-choice-of-literals.md) | a choice by `? :`, `??` or `match` between literals with older parts |
-| #NB [text](outbox/pull-request-free-parts.md) | a loop that cannot free its rounds frees what its other statements make |
+| [#70](https://github.com/chromealex/fledge/pull/70) [text](outbox/pull-request-choice-of-literals.md) | a choice by `? :`, `??` or `match` between literals with older parts |
+| [#71](https://github.com/chromealex/fledge/pull/71) [text](outbox/pull-request-free-parts.md) | a loop that cannot free its rounds frees what its other statements make |
 | **Standard modules** | |
-| #NC [text](outbox/pull-request-std-small.md) | `zip.extract` into `""`, `reflect.decode` of wide structs, image sizes, keys of the terminal |
+| [#69](https://github.com/chromealex/fledge/pull/69) [text](outbox/pull-request-std-small.md) | `zip.extract` into `""`, `reflect.decode` of wide structs, image sizes, keys of the terminal |
 | [#9](https://github.com/chromealex/fledge/pull/9) [text](outbox/pull-request-json-small.md) | json: a small type out of its range ended the program |
 | [#10](https://github.com/chromealex/fledge/pull/10) [text](outbox/pull-request-fs-copy.md) | fs: a copy onto itself emptied the file |
 | [#11](https://github.com/chromealex/fledge/pull/11) [text](outbox/pull-request-log-lines.md) | log: a line break made a second line |
@@ -64,7 +64,7 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 | [#5](https://github.com/chromealex/fledge/issues/5) [text](outbox/issue-generics.md) | `T!E`, types from the result, `abs` of u64 in generics |
 | [#14](https://github.com/chromealex/fledge/issues/14) [text](outbox/issue-spec-modules.md), [#30](https://github.com/chromealex/fledge/issues/30) [text](outbox/issue-spec-modules-two.md) | small things in the standard modules |
 | [#17](https://github.com/chromealex/fledge/issues/17) [text](outbox/issue-calls.md) | a function that moves or stores an existing value makes the calling loop free nothing ([programs](findings/7-calls)) |
-| #ND [text](outbox/issue-what-still-grows.md) | what still grows ([programs](findings/8-rest)) |
+| [#72](https://github.com/chromealex/fledge/issues/72) [text](outbox/issue-what-still-grows.md) | what still grows ([programs](findings/8-rest)) |
 
 Not tried: `spec/mobile.md` (needs a phone or a Mac), Metal and Direct3D for real, Windows and macOS as a whole.
 Tried without a find: `cli`, `terminal`, `reflect`, `prop`, package versions, the language server, `lint --fix`.
@@ -84,7 +84,7 @@ All six give the same output in every mode and are clean under ASan and UBSan. F
 
 Peak memory of the release build in MB at 100 000 / 1 600 000 frames, 28 December (main is `919b15cd`):
 
-| Program | What is in it | first run (`3a66fcb`) | main | main with #NA and #NB | bytes a frame now |
+| Program | What is in it | first run (`3a66fcb`) | main | main with #70 and #71 | bytes a frame now |
 |---|---|---|---|---|---|
 | ai_states | states in an enum with paths and targets in them | 17 / 225 | 17 / 230 | 5 / 48 | 29 |
 | crafting | recipes of recipes, orders, a cache of plans | 55 / 854 | 56 / 873 | 20 / 287 | 182 |
@@ -137,7 +137,7 @@ with one text of 40 bytes made in the same round.
 | `callee_fuzz_mild.py` | the same with few shared values, so that more is really freed |
 | `loop_fuzz.py` | loops that take values out with `pop` and `remove`, name them and store them; found the bug in the first version of #6 |
 | `all_fuzz.py` | runs all generators that only print a program, one after the other, in every mode, some under ASan |
-| `mixed_fuzz.py` | states with older and new parts, chosen by `? :`, `match` and `??`; found again the bug in the first version of #NA |
+| `mixed_fuzz.py` | states with older and new parts, chosen by `? :`, `match` and `??`; found again the bug in the first version of #70 |
 | `callee_fuzz.sh` | runs one seed of the three above |
 | `shader_fuzz.py`, `vkrun.c` | compute shaders: the CPU against SPIR-V on lavapipe, and that HLSL, GLSL and MSL are written |
 | `lint_fix.py` | a program before and after `fledge lint --fix` |

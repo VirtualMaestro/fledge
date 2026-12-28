@@ -1,7 +1,7 @@
 # What still makes a frame loop grow: three small programs
 
 Hi Alex,
-This is for after 1.0, nothing in it is new or wrong in its output. With the two pull requests of today five of my six game programs still grow, by 30 to 400 bytes a frame. I reduced the main reasons to these, so that they are written down in one place. Release build, bytes that stay per frame, on main and with both pull requests the same.
+This is for after 1.0, nothing in it is new or wrong in its output. With #70 and #71 five of my six game programs still grow, by 30 to 400 bytes a frame. I reduced the main reasons to these, so that they are written down in one place. Release build, bytes that stay per frame, on main and with both pull requests the same.
 
 **1. A node that goes from list to list through functions: 31 bytes.** `take` gives `Node?` for a `Node` that it got out of a `Node?`, and `put` makes a new `Node?` again. Each is a box of 16 bytes, and the loop shares that type, so it never frees one. This is nearly all of the 400 bytes a frame in my bullet pool.
 
