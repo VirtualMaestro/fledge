@@ -17,6 +17,7 @@ machine. The package requests no capabilities.
 | `navigation/volume_regions` | long ways through such a space |
 | `navigation/sphere` | ways over a planet |
 | `navigation/sphere_route` | smooth routes over a planet, and agents that follow them |
+| `navigation/circles` | the shortest ways between round obstacles, at any angle |
 | `navigation/crowd` | agents in the plane that follow ways, keep apart and go around each other, formations |
 | `navigation/flock` | groups that fly or swim in three dimensions |
 
@@ -199,6 +200,33 @@ fn main() {
   `far_path` find long ways faster, call `refresh` after a change
 - `sphere_route`: `route` makes round turns of a radius where there is space, `at` gives a place on it, `follow` tells an
   agent where to go next and when it is lost, has arrived or can take a link
+
+## Round obstacles: `use navigation/circles`
+
+For a field of trees, pillars or units that stand still: no grid and no mesh, only circles.
+
+```fledge
+use navigation/circles
+use navigation/crowd
+
+fn main() {
+	let trees = [circles.Round { centre: crowd.vec(0.0, 0.0), radius: 2.0 }, circles.Round { centre: crowd.vec(6.0, 1.0), radius: 1.0 }]
+	let r = circles.rounds(trees, 0.5, []) // an agent with the radius 0.5
+	let from = crowd.vec(-6.0, 0.0)
+	if let way = circles.path(r, from, crowd.vec(12.0, 0.0)) {
+		print(len(way.steps), way.length)
+		print(circles.corners(r, way, from, 0.05)) // for crowd.follow
+	}
+}
+```
+
+- `rounds(circles, gap, links)`: prepares the ways once for all agents that keep `gap` away from the circles. It takes time with
+  the third power of the number of circles, so use it for up to a few hundred of them
+- `path(rounds, from, to)`: the shortest way. Its steps are straight lines, arcs around a circle and links; none if there is no
+  way or an end is inside of a circle. Circles that touch each other can be passed at the point where they touch
+- `corners(rounds, path, from, error)`: the way as points, which go around each arc outside of it by at most `error`
+- `clear(rounds, a, b)`: whether a straight line cuts no circle
+- a `Link` is a door, a jump or a teleport between two points; `rounds.links[i].open` may be changed at any time
 
 ## Crowds: `use navigation/crowd`
 
