@@ -1,0 +1,18 @@
+// a map that grows moves all its entries at once now and then: prints each store that takes longer than the ones before
+use time
+
+fn main() {
+	let m: {int: int} = {}
+	var worst: long = 0
+	var next = 1000
+	for i in 0..4200000 {
+		let a = time.monotonic()
+		m[i] = i
+		let d = time.monotonic()-a
+		if d>worst*3/2&&d>1000000 {
+			worst = d
+			print($"entry {i}: {d/1000} us")
+		}
+	}
+	print(len(m))
+}

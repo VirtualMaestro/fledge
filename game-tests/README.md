@@ -127,6 +127,12 @@ with one text of 40 bytes made in the same round.
   spec/memory.md says this in general ("a call to a function that keeps what it gets in other ways").
 - `filter_items` is in spec/memory.md: items that are structs belong to the other array too.
 
+## Time of single frames
+
+`frames/spikes.fdg` measures each frame of a loop and prints the median and the worst one; run it three times, only a frame
+that is slow at the same place each time counts. `frames/map_growth.fdg` shows the one it found: a map that grows moves all its
+entries in one store.
+
 ## Random programs
 
 `tools/` holds the generators. Each says in its first lines how to call it.

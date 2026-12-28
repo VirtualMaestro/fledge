@@ -1,0 +1,44 @@
+// the time of each frame, not the average: median, p99 and the worst frame; argument 0 to 5, see `names`
+use time
+
+struct Unit { id: int, hp: int, name: str, path: [int], target: Unit? }
+
+struct Level { units: [Unit], loot: {int: str}, log: [str] }
+
+fn level(n: int) -> Level {
+	return Level { units: map(range(0, n), i => Unit { id: i, hp: 100, name: "unit "+str(i), path: range(0, i%16), target: none }), loot: {}, log: [] }
+}
+
+fn step(g: Level, f: int, kind: int) -> int {
+	var n = 0
+	for u in g.units {
+		n += (u.hp*31+u.id)%7
+		u.hp = 50+(u.hp+f+u.id)%50
+	}
+	if kind==1||kind==5 { for k in 0..20 { g.loot[f*20+k] = "loot "+str(k) } }
+	if kind==2||kind==5 { for k in 0..20 { push(g.log, "line "+str(f)) } }
+	if kind==3||kind==5 {
+		for k in 0..200 { let u = g.units[(f*200+k)%len(g.units)]; u.path = range(0, (f+k)%24); u.name = "unit "+str(f+k) }
+	}
+	return n
+}
+
+fn main() {
+	let kind = int(args()[0])
+	let frames = 20000
+	let t = array(frames, long(0))
+	var g = level(20000)
+	var n: long = 0
+	for f in 0..frames {
+		let a = time.monotonic()
+		if (kind==4||kind==5)&&f%5000==4999 { g = level(20000) }
+		n += step(g, f, kind)
+		t[f] = time.monotonic()-a
+	}
+	let s = copy(t)
+	sort(s)
+	var at = 0
+	for i in 0..frames { if t[i]>t[at] { at = i } }
+	let names = ["only numbers", "a map that grows", "an array that grows", "new names and paths", "a new level", "all"]
+	print($"{names[kind]}: median {s[frames/2]/1000} us, p99 {s[frames*99/100]/1000}, p99.9 {s[frames*999/1000]/1000}, worst {s[frames-1]/1000} at {at}, {n%1000}")
+}
