@@ -107,9 +107,9 @@ of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
   still needs is in RELEASE-1.0.md, "What the boxes wait for" (state of 27 Dec). `DOWNLOADS` in tools/site.py stays False, as 1.0
   is only a tag.
 - **The benchmark run** starts by itself on 29 Dec (the owner, 28 Dec: «Сегодня ночью бери»):
-  `/Volumes/KINGSTON/fledge-build/night-1229b.sh`, its pid, log, exit code and output folder beside it as `night-1229b.pid`, `.log`,
+  `/Volumes/KINGSTON/fledge-build/night-1229c.sh`, its pid, log, exit code and output folder beside it as `night-1229c.pid`, `.log`,
   `.rc` and `.out`. At 00:55 it sets HOLD, stops the AIVERSE and nemi runners when they have no job (the owner allowed it for this night),
-  builds main and measures from 01:00. When it ends it removes HOLD and starts both runners again. Merge nothing from 00:55 until then.
+  builds main and measures from 01:00, or from the end of the AIVERSE job that began at 23:26 (the owner lets it finish; the last start is 06:00). When it ends it removes HOLD and starts both runners again. Merge nothing from 00:55 until then.
 
 ## The benchmark run
 
@@ -135,7 +135,7 @@ How to run it:
    `bench/final.sh COMMIT --out /Volumes/KINGSTON/fledge-build/final-COMMIT`. It has 115 steps; `--list` prints them.
 3. Exit code 5 means that the Mac is not quiet, and 1 that some steps failed. In both cases run it again with the same `--out`:
    finished steps are left out. The other codes are in the head of the script.
-4. `/Volumes/KINGSTON/fledge-build/night-1229b.sh` does all of this at night: it builds at 00:55, starts at 01:00 and tries again
+4. `/Volumes/KINGSTON/fledge-build/night-1229c.sh` does all of this at night: it builds at 00:55, starts at 01:00 and tries again
    every 15 minutes until 04:30. Copy it, change the dates and the file names in it, start it detached with nohup, and keep
    the Mac awake with `caffeinate -ims`. `pmset -g assertions` shows that.
 
