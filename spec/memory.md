@@ -204,9 +204,9 @@ texts and older data. One that is replaced stays, 8 bytes and what it captures, 
 A literal may hold values from older data next to values that a call makes: `u.state = Chase(w.units[i], path(m))`. The
 new parts move and the older one stays where it is, as long as no new part, nor the literal itself, is or holds a value of
 the older part's type. Else the loop frees nothing per round. The older part then has two places, so its type is never
-freed by this loop (see "Replaced values"). `c ? a : b` between two older values is an older value too. One between an
-older and a new value is not known to be either, and the loop that stores it frees nothing. See
-tests/memory/mixed_store.fdg.
+freed by this loop (see "Replaced values"). `c ? a : b` between two older values is an older value too. Between literals
+the same rule holds for the parts of both: `c ? Idle(3) : Chase(w.units[i], path(m))`. One between an older value and a new
+one of its type is not known to be either, and the loop that stores it frees nothing. See tests/memory/mixed_store.fdg.
 
 A loop that stores anything else into older data (a young array held in a variable, a call to a function that
 keeps what it gets in other ways, a `parallel for` whose slots or items get texts, arrays or structs) frees nothing per round,
