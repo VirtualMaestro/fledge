@@ -99,6 +99,8 @@ of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
   libfledge.a as one object since 22 Dec. That part is skipped for such a library; ci.yml still runs it on every system.
   tests/debug.sh was red there too (ci.yml runs the part graphics of tests/parts, with debug.sh and growth.sh, on no Intel Mac): clang 17
   keeps the line after the breakpoint only in a copy of the code that the run does not take. The release test now also stops at the print.
+  Run 52348496477 (with those repairs) was red on aarch64-apple-darwin in tests/growth.sh: process.run and process.pipe start 16,000
+  programs in one run and hit the limit of 240 s. It is 600 s now.
   Start another one, and again on the frozen commit. It passed when build, test and install are green for the six systems, and install with glibc 2.34
   (the list is `job_lists.release` in ACCEPTANCE.json); the jobs draft and install-from-release must be skipped.
 - **Before the release commit**: read the section 1.0 of CHANGELOG.md again after the last merges. What each box of the checklist
