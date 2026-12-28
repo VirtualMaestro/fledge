@@ -40,12 +40,12 @@ In src/splice.rs only the choice changed: a function that can stay a call no lon
 
 Your graph pass for a private root (tests/round_boxes) comes first where both would fit, so those programs come out as before.
 
-Tests: tests/ok/lent_values.fdg has eighteen tests of what must stay as it was. Two generators, for programs that filter arrays while loops, calls and variables hold them and for functions that drop what the caller still holds, compare with `run --interpret`: more than 6500 programs on the last version, over 1100 of them under ASan, and no difference. A review found four real bugs before this was sent. All are fixed, and the generators find each of them now:
+Tests: tests/ok/lent_values.fdg has eighteen tests of what must stay as it was. Two generators, for programs that filter arrays while loops, calls and variables hold them and for functions that drop what the caller still holds, compare with `run --interpret`: 2800 programs on this version, 400 of them under ASan, half of them with FLEDGE_SPLICE=all, and 8000 before I merged main: no difference. tools/movefuzz.py ran 6200 programs without one too, half of them with FLEDGE_SPLICE=all. A review found four real bugs before this was sent. All are fixed, and the generators find each of them now:
 - `g.shots[0] = make(g)` where `make` filters g.shots.
 - `let t = Shot { .. }`, `g.last = t` in a function that does nothing else was taken for a store of an existing value.
 - An item of the caller that a called loop puts into an array it made was freed with that array, while the round of the caller could still hold it. It now goes to the list of the caller as a whole.
 - The shape of a text key was on the stack when that list kept it.
 
-What it costs: of 103 programs in bench/ and examples/ four change, the others are the same code: havlak, deltablue, bench/big and the flagship. In the flagship the loop that merges the partial results now frees its rounds. I don't trust the timer of my machine for a few percent, so if you measure one thing, please take that one.
+What it costs: of 103 programs in bench/ and examples/ three change, the others are the same code: havlak, bench/big and the flagship. In the flagship the loop that merges the partial results now frees its rounds. I don't trust the timer of my machine for a few percent, so if you measure one thing, please take that one.
 
 Cheers
