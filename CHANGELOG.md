@@ -306,6 +306,8 @@ Measurements are in README.md and bench/*/README.md.
   the program when a task, a part of parallel code or a request ends. A `return` from such a loop frees what it left.
 - A frame loop no longer grows by the items that `g.shots = filter(g.shots, f)` or `g.log = g.log[1..]` leaves out, nor when
   a function with a loop of its own stores a value that is there already (`u.target = t`): `fledge spec memory`.
+- A frame loop that stores something the compiler cannot follow still frees what its other statements make, and one that
+  stores `c ? Idle : Chase(t, path)` frees its rounds.
 - A loop around a `parallel for` that stores texts, arrays or structs into its slots keeps them: a later round could
   overwrite them.
 - Function values that call each other through an array, a map or a struct compile again when the program also starts a

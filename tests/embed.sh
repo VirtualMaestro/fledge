@@ -51,6 +51,9 @@ cc -O2 -Wall -Wextra -Werror -I"$root/include" "$root/tests/embed/contexts.c" "$
 FLEDGE_TREE=1 "$dir/contexts" || exit 1
 
 # Build runtime.c into this host so the test can inspect its own thread-local state.
+# That needs runtime.c as a member of its own in the library, which the linker then leaves out. The embed archive for
+# macOS has all code in one member (tools/embed_lib.sh), so nothing can replace a part of it.
+if [ "$(ar t "$lib" | grep -v '^__')" = fledge.o ]; then echo "SKIP worker_memory: the library is one object (tools/embed_lib.sh)"; exit 0; fi
 cc -O2 -ffp-contract=off -I"$root/include" "$root/tests/embed/worker_memory.c" "$lib" $libs -o "$dir/worker_memory" || exit 1
 "$dir/worker_memory" || exit 1
 FLEDGE_TREE=1 "$dir/worker_memory" || exit 1

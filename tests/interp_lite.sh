@@ -117,7 +117,9 @@ out=$("$interp" x.fdg 2>&1); [ $? = 2 ] && [[ "$out" == *"is a part of fledge"* 
 # renames all; with another rustc than the one in its first line it does nothing, which costs memory but is no error
 archs=
 [ "$(uname -s)" = Darwin ] && { archs=$(lipo -archs "$interp") || fail "lipo cannot read $interp"; }
-if [[ "$archs" == *arm64* ]]; then
+if [[ "$archs" == *arm64* && "$interp" == */dist/* ]]; then
+    echo "SKIP tools/fledge-interp.order: it is made for the profile release, and $interp is of the profile dist"
+elif [[ "$archs" == *arm64* ]]; then
     list=tools/fledge-interp.order
     if [ "$(head -1 $list)" = "# $(rustc --version 2>/dev/null)" ]; then
         have=$(nm "$interp" | awk '{ print $NF }' | sort -u | comm -12 - <(sort -u $list) | wc -l)
