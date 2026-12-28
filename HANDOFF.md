@@ -173,6 +173,8 @@ Next for memory (22 Dec): free a replaced structure that only its own parts reac
 a function that stores into a map of a struct field and `remove`s from it (a cache with eviction: non-text values in every
 mode, texts under `--interpret`), and a loop that rebuilds a linked structure in older data and moves its nodes between
 parts (awfy Towers). Ways: ownership of a linked structure in own.rs, or a collector for the rounds of a loop.
+Syntax (the owner, 28 Dec): `Vec(a, b, c)` makes a struct from its values in the order of its fields. The numbers and the risks
+are in release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1.1.
 
 ## AIVERSE ports
 
