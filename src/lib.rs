@@ -99,6 +99,13 @@ pub fn trace() -> bool {
     TRACE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `build --release --wide`: on x86-64, functions with loops that C compilers make vector code of stand twice, the second
+/// time for AVX2, and the program takes the one for its processor (cgen.rs, `widen`). Set once, before anything is compiled.
+pub static WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn wide() -> bool {
+    WIDE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[allow(clashing_extern_declarations)]
 extern "C" {
     fn tn_set_trace(t: *const std::ffi::c_char);
