@@ -100,6 +100,8 @@ same() { "$py" t.py same "$1" "$2" $4 > log 2>&1 || fail "$3: $(tail -1 log)"; }
 # 1. of zipfile, unpacked by Fledge
 z unpack theirs.zip got; [ "$out" = 8 ] || fail "unpack an archive of zipfile: $out"; same src got "an archive of zipfile"
 [ -d got/void/inner ] || fail "the empty folder is missing"
+# "" is the current folder, not the root of the disk
+mkdir here; out=$(cd here && "$fledge" run ../z.fdg unpack ../theirs.zip "" 2>&1); [ "$out" = 8 ] || fail "unpack into \"\": $out"; same src here "an archive of zipfile, into the current folder"
 # 2. of Fledge, unpacked by the others
 z pack ours.zip src; [ "$out" = 8 ] || fail "pack: $out"
 "$py" t.py unpack ours.zip py > log 2>&1 || fail "zipfile cannot unpack it: $(tail -1 log)"; same src py "an archive of Fledge, by zipfile" files

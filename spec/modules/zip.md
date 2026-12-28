@@ -14,7 +14,7 @@ Every call can fail and returns `T!`; errors start with `zip:`.
 | `zip.list(path)` | `[zip.Entry]!` of the archive, in its order; folders end in `/` |
 | `zip.read(path, name)` | `str!`: the data of one file of the archive |
 | `zip.read_all(path)` | `[zip.File]!`: every file with its data, without folders |
-| `zip.extract(path, dir)` | `int!`: writes all files into dir, making folders; returns how many files |
+| `zip.extract(path, dir)` | `int!`: writes all files into dir (`""`: the current folder), making folders; returns how many files |
 | `zip.decompress_max(data, max)`, `zip.read_max(path, name, max)`, `zip.read_all_max(path, max)`, `zip.extract_max(path, dir, max)` | the same, but an error above max bytes (`long`) of data, all files together, names not counted: for data from strangers, where 10 KB can ask for 2 GB |
 | `zip.write(path, files)` | `!`: makes the archive (or replaces it) from `[zip.File]`, with deflate |
 

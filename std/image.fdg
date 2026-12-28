@@ -105,6 +105,7 @@ fn paste(img: Image, src: Image, x: int, y: int) {
 
 // the pixel at (x, y) as 0xRRGGBBAA
 fn get(img: Image, x: int, y: int) -> long {
+	assert core.fits(img.width, img.height, img.pixels)
 	assert x>=0&&x<img.width&&y>=0&&y<img.height
 	let i = (y*img.width+x)*4
 	let p = img.pixels
@@ -113,6 +114,7 @@ fn get(img: Image, x: int, y: int) -> long {
 
 // sets the pixel at (x, y) to 0xRRGGBBAA
 fn set(img: Image, x: int, y: int, rgba: long) {
+	assert core.fits(img.width, img.height, img.pixels)
 	assert x>=0&&x<img.width&&y>=0&&y<img.height
 	let i = (y*img.width+x)*4
 	let p = img.pixels

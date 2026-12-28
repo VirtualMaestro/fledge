@@ -888,11 +888,18 @@ impl<'a> Gen<'a> {
         let tn = self.tname(t);
         let mut b = String::new();
         // values that hold more of their type count how deep they are: every such ring has a struct or enum, which is no `T?`
-        let mut leave = "";
+        let mut leave = String::new();
         if matches!(t, Ty::Struct(_) | Ty::Enum(..)) && self.opt(t).is_none() && self.recursive(t) {
             let d = self.default(t);
-            let _ = write!(b, "    if !reflect.deeper(r) {{\n        return {d}\n    }}\n");
-            leave = "r.depth -= 1; ";
+            // each field is a variable of the decoder: a wide one takes more of the stack
+            let fields = match t {
+                Ty::Struct(i) => self.p.structs[*i].tys.len(),
+                Ty::Enum(i, _) => self.p.enums[*i].variants.iter().map(|v| v.tys.len()).sum(),
+                _ => 0,
+            };
+            let by = 1 + fields / 16;
+            let _ = write!(b, "    if !reflect.deeper(r, {by}) {{\n        return {d}\n    }}\n");
+            leave = format!("r.depth -= {by}; ");
         }
         match t {
             Ty::Arr(x) => {

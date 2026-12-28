@@ -191,7 +191,8 @@ fn make_dirs(dir: str, name: str) {
 	}
 }
 
-fn extract(path: str, dir: str, max: long) -> int! {
+fn extract(path: str, to: str, max: long) -> int! {
+	let dir = to=="" ? "." : to // "" and a name would be a path from the root of the disk
 	let z = open(path, 16)?
 	let n = zip_get_num_entries(z, 0)
 	for i in 0..n {

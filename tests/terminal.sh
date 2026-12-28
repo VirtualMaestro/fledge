@@ -9,8 +9,8 @@ trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 esc=$'\x1b'
-keys=$(printf 'ab\x1b[A\x1b[B\x1b[C\x1b[D\r\t\x7f \x03\x1b[3~\x1bOP\xc3\xa9Z\x1ba\x1b\xc3\xa9\x1b\r\x1b\x01\x1b[11~\x1b[14~\x1b[[B\x1b[1;5P\x1b[3;5~\x1b[1;2A\x1b[99~\x1b\x1b[A\x1b')
-want=$(printf 'false\na,b,up,down,right,left,enter,tab,backspace,space,ctrl+c,delete,f1,\xc3\xa9,Z,alt+a,alt+\xc3\xa9,alt+enter,alt+ctrl+a,f1,f4,f2,f1,delete,up,unknown,escape,up,escape\n%s[4;3Hx%s[2K\r\nplain' "$esc" "$esc")
+keys=$(printf 'ab\x1b[A\x1b[B\x1b[C\x1b[D\r\t\x7f \x03\x1b[3~\x1bOP\xc3\xa9Z\x1ba\x1b\xc3\xa9\x1b\r\x1b\x01\x1c\x1b\x1f\x1b[11~\x1b[14~\x1b[[B\x1b[1;5P\x1b[3;5~\x1b[1;2A\x1b[99~\x1b\x1b[A\x1b')
+want=$(printf 'false\na,b,up,down,right,left,enter,tab,backspace,space,ctrl+c,delete,f1,\xc3\xa9,Z,alt+a,alt+\xc3\xa9,alt+enter,alt+ctrl+a,unknown,unknown,f1,f4,f2,f1,delete,up,unknown,escape,up,escape\n%s[4;3Hx%s[2K\r\nplain' "$esc" "$esc")
 cd "$here/media" || exit 1
 for mode in run build release; do
     case $mode in
