@@ -15,7 +15,7 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 | `fs.make_dir(path)` | `!`: makes the folder and those above it; one that exists is fine |
 | `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |
 | `fs.copy(from, to)` | `!`: copies a file, or a folder with everything in it (on macOS a new folder of plain files is an APFS clone, as `cp -c`); onto or into itself is an error |
-| `fs.rename(from, to)` | `!`: moves or renames, and replaces a file that is there; a link onto the file that it leads to is an error |
+| `fs.rename(from, to)` | `!`: moves or renames, and replaces a file that is there; a link onto the file that it leads to is an error; two hard links of one file both stay |
 | `fs.read(path, at, n)` | `str!`: up to n bytes from byte `at` on (from 0); fewer at the end, "" past it |
 | `fs.write(path, s)`, `fs.append(path, s)` | `!`: replace or add to a file (made if missing); a failure is an error value |
 | `fs.temp_file()`, `fs.temp_dir()` | `str!`: path of a new empty file or folder in the temporary folder |

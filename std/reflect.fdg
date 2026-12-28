@@ -38,10 +38,11 @@ fn deepest() -> int {
 }
 
 // One value of a type that holds itself begins; false (and an error) when they are nested too deep for the stack.
-fn deeper(r: Reader) -> bool {
-	r.depth += 1
+// by: how much of it such a value takes, 1 for one with few fields.
+fn deeper(r: Reader, by: int) -> bool {
+	r.depth += by
 	if r.depth<=core.deepest() { return true }
-	bad(r, "nesting deeper than "+str(core.deepest()))
+	bad(r, "nesting deeper than "+str(core.deepest()/by))
 	return false
 }
 

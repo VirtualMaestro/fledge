@@ -194,6 +194,7 @@ static const char *fdg_terminal_letter(int c) {
 static const char *fdg_terminal_plain(int c, char *o) {
     const char *name = c == 13 || c == 10 ? "enter" : c == 9 ? "tab" : c == 127 || c == 8 ? "backspace" : c == 32 ? "space" : 0;
     if (name) strcpy(o, name);
+    else if (c == 0 || c > 26 && c < 32) strcpy(fdg_terminal_name, "unknown"); // Ctrl with a sign, not a letter
     else if (c < 32) {
         memcpy(o, "ctrl+", 5);
         o[5] = (char)('a' + c - 1);

@@ -32,6 +32,9 @@ runtime $'use random\nfn main() {\n    let e: [str] = []\n    print(random.pick(
 compile $'use random\nfn f() -> [int] {\n    return [1]\n}\nfn main() {\n    print(random.pick(f()))\n}' 'so it takes a name'
 compile $'use random\nfn main() {\n    random.shuffle("abc")\n}' '`random.shuffle` needs an array, found str'
 compile $'use random\nfn main() {\n    random.shuffle([1], [2])\n}' 'FDG0006'
+# a width or height that the pixels do not have
+runtime $'use image\nfn main() {\n    let img = image.new(3, 2, 0)\n    img.width = 4\n    print(image.get(img, 3, 1))\n}' '"code":"FDG1008"'
+runtime $'use image\nfn main() {\n    let img = image.new(3, 2, 0)\n    img.height = 3\n    image.set(img, 0, 2, 7)\n}' '"code":"FDG1008"'
 runtime $'use unicode\nfn main() {\n    print(unicode.char(0xD800))\n}' '"code":"FDG1007"'
 runtime $'use encoding\nfn main() {\n    print(encoding.from_u32_le("abc", 0))\n}' '"code":"FDG1001"'
 runtime $'use encoding\nfn main() {\n    let b: [u8] = array(6, 0)\n    encoding.put_le(b, 3, u64(1), 4)\n}' '"code":"FDG1001"'
