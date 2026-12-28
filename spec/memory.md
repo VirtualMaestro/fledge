@@ -212,6 +212,13 @@ A loop that stores anything else into older data (a young array held in a variab
 keeps what it gets in other ways, a `parallel for` whose slots or items get texts, arrays or structs) frees nothing per round,
 as before. What it made stays until an enclosing region ends or the program ends.
 
+**Parts of a round.** In such a loop the statements that keep nothing still free what they make: `n += len(report(w))`, or a
+few in a row with variables that no later statement uses. Each such part is a region of its own (src/regions.rs,
+`free_parts`). So only what the other statements make stays. The same goes for a function that such a loop calls and that
+cannot free its own garbage. A part has no `return`, no `break` or `continue` of the loop, no value with a handle, a
+pointer or an `objc.id` in it, no parallel code, and no direct call of a C function. Not under `--interpret` and `--hot`. See
+tests/memory/free_parts.fdg.
+
 This matters for callbacks from C, and for functions that a loop calls each frame when the loop cannot let them free
 (see "Replaced in a called function"). `g.items = []` in such a function leaves the old array behind at every call:
 4 KB for 500 ints, about 0.8 GB an hour at 60 frames a second.
