@@ -150,6 +150,7 @@ entries in one store.
 | `packages_model.py` | versions that `fledge` picks against a model written for the test |
 | `lsp_fuzz.py` | random edits and requests to the language server |
 | `bind_names.py`, `bind_impl.py`, `bind_layout.py` | bindings of random Windows names: they check, compile, and have the layout of mingw |
+| `par_error_fuzz.py` | runtime errors in parallel code: the same error as without `parallel`, with 1, 2 and 8 threads |
 | `reduce.py` | makes a failing program smaller |
 
 ## Mutation testing
@@ -206,5 +207,7 @@ C hosts that link `libfledge.a` (`cc -O2 -I../include X.c ../target/release/libf
 - `threads.c`: calls, coroutines, compile and free, and interrupts from seven threads at once; every answer is checked.
 - `scene.c SCRIPT JIT`: runs `main` of a script. With `tests/semantics/simulation.fdg` (`parallel for` changed to `for`)
   it gives the same digests as the compiled program.
+- `examples.sh FLEDGE SCENE [vg]`: every program of `tests/ok` as a script, against `fledge run`. 28 December: 161 give the
+  same in all three modes, 45 are refused as the spec says (threads, module-level variables).
 
 Found: `fledge_free` kept the machine code of a program (branch `fix-embed-code-memory`).
