@@ -1117,6 +1117,10 @@ impl C<'_> {
         });
         // loads and stores of vectors
         crate::lint::walk(body, &mut |x| {
+            // bytes of a text: its length never changes, but behind a store clang would read it again
+            if let crate::lint::Node::Expr(Expr { k: EK::Index(a, _), .. }) = x {
+                vars.extend(var(a).filter(|v| self.locals[*v] == Ty::Str && !s.changed.contains(v)));
+            }
             let crate::lint::Node::Expr(Expr { k: EK::Call(_, _, args, Callee::User(f)), .. }) = x else { return };
             if self.p.std_at(self.p.funcs[*f].sp) == Some("simd") {
                 vars.extend(args.iter().filter(|a| matches!(a.ty, Ty::Arr(_))).filter_map(var).filter(|v| !s.changed.contains(v)));
@@ -1126,7 +1130,8 @@ impl C<'_> {
             if self.head(&format!("v{v}")).is_none() {
                 self.n += 1;
                 let n = self.n;
-                self.line(format!("int64_t l{n} = v{v}->len; void *d{n} = v{v}->p;"));
+                let items = if self.locals[v] == Ty::Str { "d" } else { "p" };
+                self.line(format!("int64_t l{n} = v{v}->len; void *d{n} = (void *)v{v}->{items};"));
                 self.heads.push((format!("v{v}"), n));
             }
         }

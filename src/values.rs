@@ -71,7 +71,7 @@ pub fn decide(p: &mut Prog) {
             let s = &p.structs[i];
             // a `value struct` is copied where it is stored (copies() below), so it may change
             let vector = is_vector(&s.name) || s.by_value;
-            if !s.tys.is_empty() && (vector || !changed[i]) && s.tys.iter().all(|t| scalar(t) || matches!(t, Ty::Struct(j) if value[*j])) {
+            if !s.tys.is_empty() && (vector || !changed[i]) && s.tys.iter().all(|t| scalar(t) || t.is_128() || matches!(t, Ty::Struct(j) if value[*j])) {
                 let l = Layout::placed(&sizes(p, &s.tys, &value, &[]), 0, s.c);
                 if vector || l.size <= MAX {
                     p.structs[i].vat = l;

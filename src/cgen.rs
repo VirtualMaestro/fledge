@@ -1765,9 +1765,11 @@ impl<'a> C<'a> {
         if e.ty == Ty::Int { format!("(int64_t){v}") } else { v }
     }
     /// The check that the items i{k} to i{k} + n - 1 are inside, with one comparison; the line of each read is in `lines`.
-    fn outside(&mut self, k: usize, len: &str, n: usize, lines: &[String]) {
+    /// `long`: the line of an `int(i)` around the index, whose check is still to be made.
+    fn outside(&mut self, k: usize, len: &str, n: usize, lines: &[String], long: Option<usize>) {
         let m = n - 1;
-        self.line(format!("if (__builtin_expect((uint64_t)i{k} >= (uint64_t)({len} > {m} ? {len} - {m} : 0), 0)) {{ static const int64_t L[] = {{ {} }}; int64_t k = i{k} < 0 || i{k} >= {len} ? 0 : {len} - i{k}; tn_panic(1, L[k], i{k} + k, {len}); }}", lines.join(", ")));
+        let fits = long.map_or(String::new(), |l| format!("if ((int32_t)i{k} != i{k}) tn_panic(17, {l}, i{k}, {}); ", Ty::Int.kind()));
+        self.line(format!("if (__builtin_expect((uint64_t)i{k} >= (uint64_t)({len} > {m} ? {len} - {m} : 0), 0)) {{ {fits}static const int64_t L[] = {{ {} }}; int64_t k = i{k} < 0 || i{k} >= {len} ? 0 : {len} - i{k}; tn_panic(1, L[k], i{k} + k, {len}); }}", lines.join(", ")));
     }
     /// A number put together from bytes that lie side by side, `u64(b[i])|u64(b[i+1])<<8|...` with b of type str or
     /// [u8]: one check for all of them, after which C compilers read the number at once. They do not find that
@@ -1814,12 +1816,13 @@ impl<'a> C<'a> {
         self.n += 1;
         let k = self.n;
         let (len, bytes) = match self.head(&av) {
-            _ if a.ty == Ty::Str => (format!("{av}->len"), format!("(const uint8_t *){av}->d")),
+            Some(h) if a.ty == Ty::Str => (format!("l{h}"), format!("(const uint8_t *)d{h}")),
+            None if a.ty == Ty::Str => (format!("{av}->len"), format!("(const uint8_t *){av}->d")),
             Some(h) => (format!("l{h}"), format!("(const uint8_t *)d{h}")),
             None => (format!("{av}->len"), format!("(const uint8_t *){av}->p")),
         };
         self.line(format!("int64_t i{k} = {iv};"));
-        self.outside(k, &len, n, &lines);
+        self.outside(k, &len, n, &lines, None);
         self.line(format!("const uint8_t *p{k} = {bytes} + i{k};"));
         let v: Vec<String> = (0..n).map(|j| format!("(uint64_t)p{k}[{j}] << {}", 8 * j)).collect();
         Some(self.tmp(&e.ty, format!("({})({})", self.ty(&e.ty), v.join(" | "))))
@@ -2901,8 +2904,9 @@ impl<'a> C<'a> {
             EK::Index(a, i) if a.ty == Ty::Str => {
                 let a = self.peek(a);
                 let i = self.index(i);
-                self.line(format!("if (__builtin_expect((uint64_t){i} >= (uint64_t){a}->len, 0)) tn_panic(1, {ln}, {i}, {a}->len);"));
-                self.tmp(&Ty::Int, format!("(uint8_t){a}->d[{i}]"))
+                let (len, bytes) = self.head(&a).map_or((format!("{a}->len"), format!("{a}->d")), |h| (format!("l{h}"), format!("((char *)d{h})")));
+                self.line(format!("if (__builtin_expect((uint64_t){i} >= (uint64_t){len}, 0)) tn_panic(1, {ln}, {i}, {len});"));
+                self.tmp(&Ty::Int, format!("(uint8_t){bytes}[{i}]"))
             }
             EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                 let m = self.expr(a);
@@ -3304,7 +3308,14 @@ impl<'a> C<'a> {
             }
         });
         assert!(lines.len() == n);
-        let vs: Vec<String> = args.iter().map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
+        // `int(x)` of a long as the index: one that does not fit in an int is outside too, so the check of the index
+        // finds it, and only behind that is told which of both it was
+        let (index, rest) = args.split_last()?;
+        let (index, long) = match &index.k {
+            EK::Call(_, _, x, Callee::Builtin(B::Int)) if x.len() == 1 && x[0].ty == Ty::Long && !within(x[0].rg, Ty::Int.rg()) => (&x[0], Some(self.ln(index.sp.line))),
+            _ => (index, None),
+        };
+        let vs: Vec<String> = rest.iter().chain([index]).map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
         let (a, i) = if store { (&vs[1], &vs[2]) } else { (&vs[0], &vs[1]) };
         self.n += 1;
         let k = self.n;
@@ -3314,7 +3325,7 @@ impl<'a> C<'a> {
             Some(h) => (format!("l{h}"), format!("d{h}")),
             None => (format!("{a}->len"), format!("{a}->p")),
         };
-        self.outside(k, &len, n, &ls);
+        self.outside(k, &len, n, &ls, long);
         // lane by lane, as items of their type: a store then changes no length or address that clang must read again
         let name = &self.p.structs[si].name;
         if store {
