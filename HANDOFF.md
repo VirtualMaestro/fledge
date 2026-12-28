@@ -92,8 +92,9 @@ of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 - **CI on main**: it has to become green on the merge of #71 or later, with the jobs of Intel Macs, which run every four hours
   (`gh workflow run ci.yml --ref main` starts all of them at once). Of the pushes that
   wait only the newest gets a run, so look at the run of the newest commit.
-- **Release rehearsal** on all six targets: run 52317996700 is on 5e5ea62b, before #70 and #71. Start another one after them, and
-  again on the frozen commit. It passed when build, test and install are green for the six systems, and install with glibc 2.34
+- **Release rehearsal** on all six targets: run 52317996700 on 5e5ea62b (before #70 and #71) was red on aarch64-apple-darwin. The suite
+  took longer than 50 minutes there, and tests/link_order.sh and tests/interp_lite.sh compared the order files with a binary of
+  the profile dist. The limits are higher now, and both skip that comparison there. Start another one, and again on the frozen commit. It passed when build, test and install are green for the six systems, and install with glibc 2.34
   (the list is `job_lists.release` in ACCEPTANCE.json); the jobs draft and install-from-release must be skipped.
 - **Before the release commit**: read the section 1.0 of CHANGELOG.md again after the last merges. What each box of the checklist
   still needs is in RELEASE-1.0.md, "What the boxes wait for" (state of 27 Dec). `DOWNLOADS` in tools/site.py stays False, as 1.0
@@ -147,6 +148,9 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
   branch (1081 s). Since #68 the limit is 1800 s there.
 - Features in Cargo.toml change the names in the linker order files and make macos-arm64 red. After such a change, or a new
   version number, run tools/order.sh and tools/order_interp.sh again on a Mac.
+- The linker order files name the functions of `cargo build --release` only. A binary of the profile dist (the archives of release.yml)
+  is linked without them on Apple silicon, so hello world should need about 6 MB there instead of 3.7. It does not touch 1.0, which users
+  build from source.
 - TechEmpower db and fortunes still lose.
 
 Branches for 1.1, not for main before the tag: task-cancel (`cancel(t)` that ends waits; asking a task to stop is in 1.0),

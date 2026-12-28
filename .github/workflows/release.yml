@@ -27,7 +27,7 @@ jobs:
     if: inputs.check_release == ''
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +95,7 @@ jobs:
       # the whole suite against the binary that ships (profile dist differs from the release profile CI tests)
       - name: tests
         if: ${{ !matrix.parts }}
-        timeout-minutes: 50
+        timeout-minutes: 90 # macos-latest was not through after 50 on 28 Dec
         run: bash tests/run.sh "target/${{ matrix.target }}/dist/fledge" 2>&1 | tee tests.log
       # the log as a file too: a runner that hangs while cleaning up may never upload its step logs
       - uses: actions/upload-artifact@v4
@@ -130,7 +130,7 @@ jobs:
     needs: build
     name: test ${{ matrix.target }} ${{ matrix.part }}
     runs-on: ${{ matrix.target == 'x86_64-apple-darwin' && 'macos-15-intel' || matrix.target == 'aarch64-pc-windows-gnullvm' && 'windows-11-arm' || 'windows-latest' }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -141,6 +141,7 @@ jobs:
         shell: bash
     env:
       PART: ${{ matrix.part }}
+      TEST_LIMIT: ${{ matrix.target == 'x86_64-apple-darwin' && 1800 || 900 }} # as in ci.yml
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-arm64
@@ -168,7 +169,7 @@ jobs:
           mv fledge-${{ matrix.target }}/fledge* fledge-embed-${{ matrix.target }}/libfledge.a ../target/release/
           cd .. && rm -r dist && target/release/fledge --version
       - name: tests
-        timeout-minutes: 50
+        timeout-minutes: 80
         run: bash tests/run.sh 2>&1 | tee tests.log
       - uses: actions/upload-artifact@v4
         if: failure()
