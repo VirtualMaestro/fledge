@@ -1115,6 +1115,13 @@ impl C<'_> {
                 vars.extend(var(a).filter(|v| !s.changed.contains(v)));
             }
         });
+        // loads and stores of vectors
+        crate::lint::walk(body, &mut |x| {
+            let crate::lint::Node::Expr(Expr { k: EK::Call(_, _, args, Callee::User(f)), .. }) = x else { return };
+            if self.p.std_at(self.p.funcs[*f].sp) == Some("simd") {
+                vars.extend(args.iter().filter(|a| matches!(a.ty, Ty::Arr(_))).filter_map(var).filter(|v| !s.changed.contains(v)));
+            }
+        });
         for v in vars {
             if self.head(&format!("v{v}")).is_none() {
                 self.n += 1;

@@ -752,7 +752,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 let i = i.parse::<usize>().unwrap();
                 if !open(i) {
                     u.push_str("static ");
-                    if lib.is_none() && dbg.is_none() && !trace && enum_reader(p, &p.funcs[i], sizes[at[i]]) {
+                    if dbg.is_none() && !trace && (lib.is_none() && enum_reader(p, &p.funcs[i], sizes[at[i]]) || leaf(rest)) {
                         u.push_str("inline ");
                     }
                 }
@@ -936,6 +936,12 @@ fn enum_reader(p: &Prog, f: &Func, bytes: usize) -> bool {
         })
     }
     short(&f.body)
+}
+
+/// A small function without loops that calls no other: gcc puts it into its callers only when it is told so, because
+/// it counts the checks of indexes as if they were work.
+fn leaf(text: &str) -> bool {
+    text.len() < 2000 && !text.contains("for (") && idents(text).count() == 1
 }
 
 #[cfg(all(test, not(target_family = "wasm")))]
@@ -1757,6 +1763,66 @@ impl<'a> C<'a> {
         }
         let v = self.expr(e);
         if e.ty == Ty::Int { format!("(int64_t){v}") } else { v }
+    }
+    /// The check that the items i{k} to i{k} + n - 1 are inside, with one comparison; the line of each read is in `lines`.
+    fn outside(&mut self, k: usize, len: &str, n: usize, lines: &[String]) {
+        let m = n - 1;
+        self.line(format!("if (__builtin_expect((uint64_t)i{k} >= (uint64_t)({len} > {m} ? {len} - {m} : 0), 0)) {{ static const int64_t L[] = {{ {} }}; int64_t k = i{k} < 0 || i{k} >= {len} ? 0 : {len} - i{k}; tn_panic(1, L[k], i{k} + k, {len}); }}", lines.join(", ")));
+    }
+    /// A number put together from bytes that lie side by side, `u64(b[i])|u64(b[i+1])<<8|...` with b of type str or
+    /// [u8]: one check for all of them, after which C compilers read the number at once. They do not find that
+    /// themselves, because a check stands before each byte. Stops as the single reads do, at the first byte outside.
+    fn bytes_at_once(&mut self, e: &Expr) -> Option<String> {
+        let bits = match e.ty {
+            Ty::Int => 32,
+            Ty::Long | Ty::U64 => 64,
+            _ => return None,
+        };
+        let mut terms = vec![];
+        ored(e, &mut terms);
+        let (mut of, mut lines) = (None, vec![]);
+        for (k, t) in terms.iter().enumerate() {
+            let k = k as i128;
+            let byte = match &t.k {
+                EK::Bin(Op::Shl, x, n) if k > 0 && t.ty == e.ty && matches!(n.k, EK::Int(n) if n == 8 * k && n < bits) => x,
+                _ if k == 0 => *t,
+                _ => return None,
+            };
+            let byte = byte_read(byte)?;
+            let EK::Index(a, i) = &byte.k else { return None };
+            if self.sure.contains_key(&(byte as *const Expr)) {
+                return None;
+            }
+            let (from, plus) = match &i.k {
+                EK::Bin(Op::Add, x, n) => match n.k {
+                    EK::Int(n) => (&**x, n),
+                    _ => return None,
+                },
+                _ => (&**i, 0),
+            };
+            let place = (var(a)?, var(from)?);
+            if plus != k || of.is_some_and(|(x, _, _)| x != place) {
+                return None;
+            }
+            of = of.or(Some((place, a, from)));
+            lines.push(self.ln(byte.sp.line).to_string());
+        }
+        let (_, a, from) = of?;
+        let n = lines.len();
+        let av = self.expr(a);
+        let iv = self.index(from);
+        self.n += 1;
+        let k = self.n;
+        let (len, bytes) = match self.head(&av) {
+            _ if a.ty == Ty::Str => (format!("{av}->len"), format!("(const uint8_t *){av}->d")),
+            Some(h) => (format!("l{h}"), format!("(const uint8_t *)d{h}")),
+            None => (format!("{av}->len"), format!("(const uint8_t *){av}->p")),
+        };
+        self.line(format!("int64_t i{k} = {iv};"));
+        self.outside(k, &len, n, &lines);
+        self.line(format!("const uint8_t *p{k} = {bytes} + i{k};"));
+        let v: Vec<String> = (0..n).map(|j| format!("(uint64_t)p{k}[{j}] << {}", 8 * j)).collect();
+        Some(self.tmp(&e.ty, format!("({})({})", self.ty(&e.ty), v.join(" | "))))
     }
     /// address of an array item, after the bounds check
     fn item(&mut self, a: &Expr, i: &Expr, t: &Ty, line: usize) -> String {
@@ -2819,6 +2885,11 @@ impl<'a> C<'a> {
                 self.concat(&v)
             }
             EK::Bin(op, l, r) => {
+                if *op == Op::BitOr {
+                    if let Some(v) = self.bytes_at_once(e) {
+                        return v;
+                    }
+                }
                 let a = self.peek(l);
                 let b = self.peek(r);
                 if op.is_cmp() {
@@ -3239,16 +3310,20 @@ impl<'a> C<'a> {
         let k = self.n;
         let ls: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
         self.line(format!("int64_t i{k} = (int64_t){i};"));
-        self.line(format!("if (__builtin_expect((uint64_t)i{k} >= (uint64_t){a}->len || {a}->len - i{k} < {n}, 0)) {{ static const int64_t L[] = {{ {} }}; int64_t k = i{k} < 0 || i{k} >= {a}->len ? 0 : {a}->len - i{k}; tn_panic(1, L[k], i{k} + k, {a}->len); }}", ls.join(", ")));
+        let (len, items) = match self.head(a) {
+            Some(h) => (format!("l{h}"), format!("d{h}")),
+            None => (format!("{a}->len"), format!("{a}->p")),
+        };
+        self.outside(k, &len, n, &ls);
         // lane by lane, as items of their type: a store then changes no length or address that clang must read again
         let name = &self.p.structs[si].name;
         if store {
             let ls: String = (0..n).map(|j| format!(" p[{j}] = {}.s{j:x};", vs[0])).collect();
-            self.line(format!("{{ {t} *p = ({t} *){a}->p + i{k};{ls} }}"));
+            self.line(format!("{{ {t} *p = ({t} *){items} + i{k};{ls} }}"));
             return Some(String::new());
         }
         let ls: Vec<String> = (0..n).map(|j| format!("p{k}[{j}]")).collect();
-        self.line(format!("{t} *p{k} = ({t} *){a}->p + i{k};"));
+        self.line(format!("{t} *p{k} = ({t} *){items} + i{k};"));
         Some(format!("((S_{name}){{ {} }})", ls.join(", ")))
     }
 
@@ -3944,5 +4019,25 @@ mod decl_tests {
     fn runtime_decls_skip_attributes() {
         let rt = "TN __attribute__((noinline)) int once(int *s) {\n    return *s;\n}\nTN int two(void) { return 2; }\n";
         assert_eq!(super::runtime_decls(rt), "TN __attribute__((noinline)) int once(int *s);\nTN int two(void);\n");
+    }
+}
+
+/// The parts of `a|b|c`, from the left.
+fn ored<'a>(e: &'a Expr, to: &mut Vec<&'a Expr>) {
+    match &e.k {
+        EK::Bin(Op::BitOr, l, r) => {
+            ored(l, to);
+            ored(r, to);
+        }
+        _ => to.push(e),
+    }
+}
+/// The read of a byte of a str or [u8] in `u64(b[i])`, `long(b[i])` or `b[i]`.
+fn byte_read(e: &Expr) -> Option<&Expr> {
+    match &e.k {
+        EK::Widen(x) => byte_read(x),
+        EK::Call(_, _, a, Callee::Builtin(B::Int | B::Long | B::U64)) if a.len() == 1 => byte_read(&a[0]),
+        EK::Index(a, _) if a.ty == Ty::Str || matches!(&a.ty, Ty::Arr(t) if **t == Ty::U8) => Some(e),
+        _ => None,
     }
 }

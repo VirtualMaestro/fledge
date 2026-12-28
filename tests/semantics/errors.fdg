@@ -57,6 +57,12 @@ fn t30(x: int, k: int) -> int { let v = simd.i32x4(1, 2, x, 4)
 	if k==1 { return (v*3)[2] }
 	return (-v)[2] }
 fn t31(x: int) -> int = sum(simd.u8x16(250)+simd.u8x16(x))
+// a number made of bytes side by side, which release builds read with one check
+fn t32(i: int) -> u64 { let b: [u8] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 250]
+	return u64(b[i])|u64(b[i+1])<<8|u64(b[i+2])<<16|u64(b[i+3])<<24|u64(b[i+4])<<32|u64(b[i+5])<<40|u64(b[i+6])<<48|u64(b[i+7])<<56 }
+fn t33(s: str, i: int) -> int { return s[i]|s[i+1]<<8|s[i+2]<<16|
+		s[i+3]<<24 }
+fn t34(s: str, i: long) -> long { return long(s[i])|long(s[i+1])<<8 }
 fn main() {
 	let k = args()[0]
 	if k=="1" {
@@ -205,5 +211,38 @@ fn main() {
 	}
 	if k=="31b" {
 		print(t31(5))
+	}
+	if k=="32" {
+		print(t32(1))
+	}
+	if k=="32b" {
+		print(t32(2))
+	}
+	if k=="32c" {
+		print(t32(3))
+	}
+	if k=="32d" {
+		print(t32(-1))
+	}
+	if k=="32e" {
+		print(t32(2147483647))
+	}
+	if k=="33" {
+		print(t33("abcdz", 1))
+	}
+	if k=="33b" {
+		print(t33("abcd", 1))
+	}
+	if k=="33c" {
+		print(t33("ab", 1))
+	}
+	if k=="34" {
+		print(t34("ab", 0))
+	}
+	if k=="34b" {
+		print(t34("ab", 1))
+	}
+	if k=="34c" {
+		print(t34("", 0))
 	}
 }

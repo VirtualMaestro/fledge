@@ -225,6 +225,8 @@ Measurements are in README.md and bench/*/README.md.
   file may now give an error instead of a picture, or the reverse. Frames of Motion JPEG without Huffman tables are read
   with the standard tables; before, they came out grey.
 - `audio`: square, saw and triangle tones are made faster, with the same samples.
+- Release builds read a number made of bytes that lie side by side, `u64(b[i])|u64(b[i+1])<<8|...`, with one check and one load,
+  and `simd` loads and stores in a loop read the length and address of the array once.
 - Breaking: `audio.mix` of a stereo sound into a mono one takes the average of left and right; it took the left one only.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 - `regex`: groups by a bounded backtracker, search from an inner literal.
