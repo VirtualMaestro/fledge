@@ -75,7 +75,7 @@ CHANGELOG.md has the changes that users see.
 
 | When | What |
 |---|---|
-| 28 Dec, end of day | The last risky changes (compiler, runtime, memory, object layout, maps). The owner reads spec/strings.md and spec/values.md: what they say cannot change in 1.x |
+| 28 Dec, end of day | The last risky changes (compiler, runtime, memory, object layout, maps). The owner has read spec/strings.md and spec/values.md (28 Dec, no remarks): what they say cannot change in 1.x |
 | 28 Dec, evening | Release rehearsal on all six targets, when #68 is in main and its CI is green: `gh workflow run release.yml --ref main -f draft=false`. It publishes nothing. The last green one was on 20 Dec (ae084d49) |
 | Night to 29 Dec, or the next quiet night | The full benchmark run on the Mac, about 9 hours: "The benchmark run" below. It is set for 01:00 on 29 Dec. Nothing lands in main while it runs |
 | 29 Dec | Full CI on all systems: `gh workflow run ci.yml --ref main -f systems=all`. Again the long runs on fresh main: tests/soak.py, and tests/threads.sh at 128 threads |
@@ -266,9 +266,8 @@ release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1
 
 ## Waiting on the owner
 
-1. By the end of 28 Dec: read spec/strings.md and spec/values.md. The core of the language cannot change in 1.x.
-2. A quiet Mac for each benchmark run: agree on the night with them, and ask again whether the runners may be stopped.
-3. The written go-ahead to tag v1.0.0, after the readiness report.
+1. A quiet Mac for each benchmark run: agree on the night with them, and ask again whether the runners may be stopped.
+2. The written go-ahead to tag v1.0.0, after the readiness report.
 
 ## Rules
 
