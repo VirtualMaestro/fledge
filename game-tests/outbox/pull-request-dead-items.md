@@ -1,28 +1,40 @@
-# own: targets, pools and dead items no longer grow the memory of a frame loop
+# own: dead items, and targets in functions with loops, no longer grow the memory of a frame loop
 branch: fix-dead-items
 
 Hi Alex,
-this is the part that #54 left open: items that leave an array, and functions that store a value which exists already. It also covers most of issue #3.
+I saw src/splice.rs in main. I had worked on the same gap from the other side, and the two fit together, so this is now what splice leaves over, plus the items that leave an array.
 
 ```
-fn aim(u: Unit, t: Unit) { u.target = t }                     // 1
-fn rest(g: Game) { push(g.pool, pop(g.units)) }               // 1
-g.shots = filter(g.shots, s => s.left>0)                      // 2
-for a in g.actors { a.next = x => x+1 }                       // 3
+fn step(g: Game, i: int) {
+	for u in g.units { u.target = g.units[(u.id+i)%10] }      // 1
+	g.shots = filter(g.shots, s => s.left>0)                  // 2
+	for a in g.actors { a.next = x => x+1 }                   // 3
+}
 ```
 
-1. A function that stores what it got as it is was no function that may store into the arena of the caller. So one `aim` in a frame stopped all freeing in the loop, not only the 16 bytes of the box for `Unit?`. Now such a function counts, and the loop checks what it gives: `aim(u, g.units[k])` is fine, `aim(u, make(i))` is not, there the loop frees nothing as before. The value then has two places, so its type is shared. `pop` for such a store moves the item.
+1. When a function has a loop that frees its own rounds, its body can't go into the loop of the caller, so one store of an existing value in it still stops all freeing there. Now such a function can stay a call, and the loop checks what it gives: `step(g, i)` with data from before the round is fine, `add(g, Unit { .. })` is not. Splice comes first, wherever it can; this takes only the calls that stay. The value then has two places, so its type is shared. `pop` for such a store moves the item.
 2. The shots that `filter` or a slice leaves out are freed. This needs that no other name or place has the old array, and I check that for the whole program: never stored elsewhere, and not in a variable, a parameter or a `for x in` while a function runs that filters one. Otherwise they stay as before.
 3. A function value is made in the arena of the store, like other literals. A struct with a function in a field stopped the freeing before.
 
-My simulation from #54 (2000 units, bullets, 60 frames a second), with `filter` for the dead bullets: 96 MB after 14400 frames with #54, 2.7 MB now, and it stays there. tests/memory/lent_values.fdg has targets, near units, a pool, shots and a log in one loop: about 1 GB before, 2 MB now.
+Bytes that stay after each frame, with ten units and one new shot a frame:
+
+| in `step` | main | here |
+|---|---|---|
+| `for u in g.units { u.target = g.units[k] }` | 160 | 0 |
+| the same and `u.path = [i, 1]` | 410 | 0 |
+| `g.units[k] = unit(k)` | 160 | 0 |
+| `g.shots = filter(..)`, `g.shots[1..]`, `g.shots[k] = pop(g.shots)` | 70 | 0 |
+| `add(g, unit(k))` in `step`, then `g.units = g.units[1..]` | 410 | 0 |
+
+My simulation from #54 (2000 units, bullets, 60 frames a second), with `filter` for the dead bullets: 96 MB after 14400 frames on main, 2.7 MB here, and it stays there. tests/memory/lent_values.fdg has targets, near units, a pool, shots, a log and one `add` for splice in one loop: 440 MB on main, 2 MB here.
 
 I also found that #54 made one case slower. When a program keeps a lot and replaces values too, each freed value looked through the list of chunks to find its own: with 800 MB kept, 6 million values took 57 million steps, nearly each one a cache miss. Now each loop remembers the last chunk that matched. Freed blocks are used again, so most values lie in the same few chunks.
 
 What still grows, so that you don't look for it:
 - Moving the living items down by hand (`g.shots[n] = g.shots[i]`), and a new array that `push` fills with the living ones: the dead item stays. `filter`, `remove` and `g.shots[i] = pop(g.shots)` do not have this, and spec/memory.md says so now.
-- Nodes that move between a free and a used list (`n.next = p.used`, the pool in issue #3): the box of the `Node?` stays.
 - A replaced closure that captures something: its size is not known at the store.
+
+In src/splice.rs only the choice changed: a function that can stay a call no longer keeps the other bodies out of the loop. tests/memory/moved_items.fdg stays at 2 MB.
 
 `--hot`: a reload that gives an array a second name, or makes the first capturing function of a type in a struct, starts the program again. tests/hot.sh has both. The text of one reason changed ("gives other values a second place than before").
 
