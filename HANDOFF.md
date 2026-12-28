@@ -34,8 +34,7 @@ Where the work is done:
 - CI is green on 919b15cd (#61), and on Intel Macs on 5ff0e30a (#61 with the shader work). #68 was green on all systems but Macs.
   The run on main after #68 waits for machines.
 - One issue is open, #72: three small programs whose frame loops still grow. It is for 1.1 by its own words.
-- Open pull requests: #70 and #71 (VirtualMaestro), more memory freed in loops. They change src/own.rs and add a pass to
-  src/regions.rs on the last day for risky changes, so they are left for 1.1; the owner was told on 28 Dec and can still take them.
+- No open pull requests but those that came after this text.
 - The planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
 
 ### In main since 25 Dec
@@ -66,6 +65,9 @@ Where the work is done:
 - 28 Dec, #68: `fn f() = g()` without a result type is an error when `g` gives a value (FDG0008), so that 1.1 can infer the type.
   The check is `lost_value` in src/check.rs, its cases are in tests/short.sh. With it: one test may take 1800 s on Intel Macs in CI.
 - 28 Dec, #69 (VirtualMaestro): `zip.extract` into "" wrote to the root of the disk; limits in reflect, image and terminal.
+- 28 Dec, #70 and #71 (VirtualMaestro; the owner: «Бери в 1.0»): a loop may store a choice between literals, and a loop that cannot free
+  its rounds frees what its other statements make (`free_parts` in src/regions.rs). Checked together with main: full CI, all tests on
+  the Mac, and about 2,300 random programs under ASan, 1,800 of them made for these two. Look at their speed in the benchmark run.
 
 CHANGELOG.md has the changes that users see.
 
@@ -85,15 +87,14 @@ CHANGELOG.md has the changes that users see.
 The benchmark run was put off on 26, 27 and 28 Dec because the Mac was busy, so the tables in main are still those
 of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 
-## In flight on 28 Dec, 17:00
+## In flight on 28 Dec, evening
 
-- **CI on main**: it has to become green on the merge of #69 or later, with the jobs of Intel Macs, which run every four hours
+- **CI on main**: it has to become green on the merge of #71 or later, with the jobs of Intel Macs, which run every four hours
   (`gh workflow run ci.yml --ref main` starts all of them at once). Of the pushes that
   wait only the newest gets a run, so look at the run of the newest commit.
-- **Release rehearsal** on all six targets: not started. Start it when CI on main is green (the command is in the table), and
+- **Release rehearsal** on all six targets: run 52317996700 is on 5e5ea62b, before #70 and #71. Start another one after them, and
   again on the frozen commit. It passed when build, test and install are green for the six systems, and install with glibc 2.34
-  (the list is `job_lists.release` in ACCEPTANCE.json); the jobs draft and install-from-release must be skipped. The last green
-  one is run 50607980467.
+  (the list is `job_lists.release` in ACCEPTANCE.json); the jobs draft and install-from-release must be skipped.
 - **Before the release commit**: read the section 1.0 of CHANGELOG.md again after the last merges. What each box of the checklist
   still needs is in RELEASE-1.0.md, "What the boxes wait for" (state of 27 Dec). `DOWNLOADS` in tools/site.py stays False, as 1.0
   is only a tag.
