@@ -13,8 +13,9 @@ the known limits, the owner's decisions, the rules, and how to resume. Older sta
 
 ## State on 28 Dec
 
-- Main is afc3df45 (04:32). CI and the nightly run on it are green.
-- No open issues. Two shader branches wait for a decision (below).
+- Main at 14:20 is 919b15cd (#61 and its notes), and #68 comes with this text. The last commit whose CI and nightly run were
+  all green is afc3df45 (04:32); the run on 919b15cd was still waiting for machines.
+- No open issues. One other pull request is open, #63 (below).
 - The planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
 
 ### In main since 25 Dec
@@ -39,6 +40,7 @@ the known limits, the owner's decisions, the rules, and how to resume. Older sta
 - 28 Dec, #61 (VirtualMaestro): loops free the items that `filter` or a slice leaves out, and their rounds also when they
   call a function that has a freeing loop of its own. All test jobs of CI, with macOS and iOS, were green; about 13,000 random programs gave what
   the interpreter gives. The speed on the Mac is not measured yet: look at havlak, bench/big and the flagship.
+- 28 Dec, #68: `fn f() = g()` without a result type is an error when `g` gives a value (FDG0008), so that 1.1 can infer the type.
 
 CHANGELOG.md has the changes that users see.
 
@@ -58,16 +60,14 @@ CHANGELOG.md has the changes that users see.
 The benchmark run was put off three times (26, 27 and 28 Dec) because the Mac was busy, so the tables in main are still those
 of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 
-## Waiting for a decision
+## On the way into main
 
-Two branches, new since the morning of 28 Dec. Both change the compiler.
+- **#63, the shader work** (from `claude/shader-gaps-2`, which contains `claude/shader-structs`): repairs (`x >> n` lost the sign on the
+  GPU, NaN in SPIR-V, structs of other files), HLSL for Direct3D 11 and 9, `@slot`, shaders compiled at run time from C
+  (`fledge_shader`), buffer addresses, draws encoded on the GPU. All but the repairs is experimental. The code was read and tested;
+  on 28 Dec at 14:14 every system but some of the Macs was green. It lands when they are, before 00:55 on 29 Dec.
 
-- **`claude/shader-structs`**: shaders copy structs of other files, use their operators, and take `array(N, x)` of a value
-  struct. It is contained in the next branch.
-- **`claude/shader-gaps`** (about 4,600 lines): HLSL for Direct3D 11 and 9, `@slot`, shaders compiled at run time from C
-  (`fledge_shader`), buffer addresses, draws encoded on the GPU, and a repair: `x >> n` of an int by a u32 lost the sign on the GPU.
-  Its last commits say that the owner decides about main. On 28 Dec at noon macos-x86-64-std was red and two jobs were still running. Two
-  commits are called "wip" and "tmp". The repair of the shift is a wrong result in main and can land without the rest.
+No question waits for a decision, apart from the points under "Waiting on the owner".
 
 ## Known open points
 
@@ -77,6 +77,7 @@ Two branches, new since the morning of 28 Dec. Both change the compiler.
 - Intel Mac: the objc tests froze in about a third of the CI runs. Each part is a step of its own, which is a workaround.
 - #56 made the test with loops in functions use 14 MB instead of 257, but 0.39 s of CPU instead of 0.22, and reading JSON keys
   0.040 s instead of 0.030 to 0.036. Look at both in the benchmark run.
+- Intel Macs in CI are slow: tests/memory.sh took 599 and 860 s of its limit of 900 s on main on 28 Dec. #63 makes the limit 1800 s.
 - TechEmpower db and fortunes still lose.
 
 Branches for 1.1, not for main before the tag: task-cancel (`cancel(t)` that ends waits; asking a task to stop is in 1.0),
@@ -123,6 +124,8 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 - 27 Dec: finished work is merged into main without asking again («И вливай все в мейн без доп запросов»). The tag still
   needs a written yes.
 - 27 Dec: all open issues go into 1.0 («Давай все в 1.0»). Done.
+- 28 Dec: #61 and the shader work go into 1.0. 1.0 refuses `fn f() = g()` when a value would be dropped. The syntax for 1.1 is
+  under "Plan for 1.1".
 - 27 Dec: the benchmark run moved to 01:00 on 29 Dec. The published tables come from the Mac only; the Windows PC is for tests.
 
 ## The owner's decisions of 21 Dec
@@ -191,8 +194,7 @@ release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1
 
 1. By the end of 28 Dec: read spec/strings.md and spec/values.md.
 2. Before 00:55 on 29 Dec: a quiet Mac until about 10:30.
-3. The shader branches: 1.0 or 1.1.
-4. The written go-ahead to tag v1.0.0, after the readiness report.
+3. The written go-ahead to tag v1.0.0, after the readiness report.
 
 ## Rules
 
