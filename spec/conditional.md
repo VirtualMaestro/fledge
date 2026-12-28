@@ -31,6 +31,9 @@ fn draw() {
 - `--feature a,b` or `--feature a --feature b` on `run`, `test`, `check`, `build` and `fix`. Without it every
   feature is false. `--target-os ios` and `--target-arch` set the target, so that `fledge check --target-os ios`
   checks the iOS branches on a Mac; the build still makes code for this machine.
+- Only `if` and `else if` leave code out, and only when their whole condition is known. Everything else is checked for every
+  target: both sides of `target.os == "ios" ? a() : b()`, and `b()` in `if target.os == "ios" && b()`. Write the `if`
+  around such a call.
 - A top-level `if` may use only `target.*`, `feature(...)`, literals, `==`, `!=`, `!`, `&&` and `||`, and holds
   `fn`, `struct`, `enum`, `const`, `test`, `extern fn` and `link` items. The other branches are parsed, not checked.
 - In a function, an `if` whose condition is made only of literals, constants, `target.*` and `feature(...)` keeps

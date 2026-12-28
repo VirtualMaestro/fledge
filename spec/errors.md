@@ -29,6 +29,7 @@ let i = find(xs, 7)??-1       // the value, or -1
 - A `T?` is never used as a `T`: `x + 1` on an `int?` is an error. Get the value with `if let`, `??`, `?` or `match`.
 - `match` on a `T?` has the arms `some(x)` and `none`.
 - `T` may be any type except another `T?` or `T!`: `[int?]`, `{str: str?}`, `Point?` and `[str]?` are fine.
+  A function type needs parentheses: `(fn(int) -> int)?` is a function or none, `fn(int) -> int?` a function that gives an `int?`.
 
 ## T!: a value or an error
 

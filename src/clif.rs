@@ -38,6 +38,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_over_i128", &[W, W, I, I], Some(W)), ("tn_over_u128", &[W, W, I, I], Some(W)),
     ("tn_div_i128", &[W, W, I, I], Some(W)), ("tn_div_u128", &[W, W, I, I], Some(W)), ("tn_i128_f", &[W], Some(F)), ("tn_u128_f", &[W], Some(F)),
     ("tn_str_i128", &[W], Some(I)), ("tn_str_u128", &[W], Some(I)), ("tn_no_fit", &[W, I, I, I], None), ("tn_box", &[W], Some(I)),
+    ("tn_parse_i128", &[I, I], Some(W)), ("tn_parse_u128", &[I, I], Some(W)), ("tn_f2i128", &[F], Some(W)), ("tn_f2u128", &[F], Some(W)),
     ("tn_fold_i128", &[I, I, I], Some(W)), ("tn_fold_u128", &[I, I, I], Some(W)), ("tn_index_i128", &[I, W], Some(I)),
     ("tn_fold", &[I, I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
     ("tn_unique", &[I, I, I], Some(I)), ("tn_index", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
@@ -3851,7 +3852,15 @@ impl<'a> G<'_, 'a> {
             }
             B::Float if args[0].ty.is_128() => self.rt(if args[0].ty == Ty::I128 { "tn_i128_f" } else { "tn_u128_f" }, a).unwrap(),
             B::I128 | B::U128 if args[0].ty.is_128() => a[0],
-            B::I128 | B::U128 => self.b.ins().uextend(W, a[0]), // a u64; others were widened
+            B::I128 | B::U128 if args[0].ty == Ty::Str => {
+                let l = self.int(ln as i64);
+                self.rt(if b == B::I128 { "tn_parse_i128" } else { "tn_parse_u128" }, &[a[0], l]).unwrap()
+            }
+            B::I128 | B::U128 if args[0].ty.is_float() => {
+                let x = if args[0].ty == Ty::F32 { self.b.ins().fpromote(F, a[0]) } else { a[0] };
+                self.rt(if b == B::I128 { "tn_f2i128" } else { "tn_f2u128" }, &[x]).unwrap()
+            }
+            B::I128 | B::U128 => self.b.ins().uextend(W, a[0]), // a u64 or a bool; others were widened
             B::U64 if args[0].ty.is_128() => self.b.ins().ireduce(I, a[0]),
             B::Int | B::Long if args[0].ty.is_128() => {
                 let of = &args[0].ty;

@@ -101,6 +101,8 @@ extern "C" {
     fn tn_str_i128(x: i128) -> P;
     fn tn_str_u128(x: u128) -> P;
     fn tn_no_fit(x: u128, neg: i64, kind: i64, line: i64) -> !;
+    fn tn_parse_i128(s: P, line: i64) -> i128;
+    fn tn_parse_u128(s: P, line: i64) -> u128;
     fn tn_box(x: i128) -> P;
     fn tn_fold_i128(a: P, op: i64, line: i64) -> i128;
     fn tn_fold_u128(a: P, op: i64, line: i64) -> u128;
@@ -2826,6 +2828,10 @@ impl<'a> C<'a> {
             B::F32 => unreachable!(),
             B::Float if t0 == Ty::I128 => one!(|x| fv(tn_i128_f(x))),
             B::Float if t0 == Ty::U128 => one!(|x| fv(tn_u128_f(x as u128))),
+            B::I128 if t0 == Ty::Str => one!(|x| tn_parse_i128(ptr(x), ln)),
+            B::U128 if t0 == Ty::Str => one!(|x| tn_parse_u128(ptr(x), ln) as V),
+            B::I128 if t0.is_float() => one!(|x| fl(x) as i128),
+            B::U128 if t0.is_float() => one!(|x| fl(x) as u128 as V),
             B::I128 | B::U128 => one!(|x| x),
             B::U64 if t0.is_128() => one!(|x| x as u64 as V),
             B::Int | B::Long if t0.is_128() => {

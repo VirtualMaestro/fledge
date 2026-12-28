@@ -24,6 +24,13 @@
 #include "part_encoding.c"
 char *sh_module_room(int64_t n) { (void)n; abort(); }
 void sh_module_room_end(char *p, int64_t k) { (void)p; (void)k; abort(); }
+#if __has_include("part_json.c")
+#define tn_panic sh_panic
+#include "part_json.c"
+#undef tn_panic
+void sh_panic(int64_t code, int64_t line, int64_t a, int64_t b) { (void)code; (void)line; (void)a; (void)b; abort(); }
+#define HAS_JSON 1
+#endif
 #if __has_include("part_crypto.c")
 #ifdef _WIN32
 #define sched_yield() SwitchToThread()
@@ -113,6 +120,9 @@ static int64_t give(int64_t r, uint8_t *o, size_t room, int how, uint8_t *out, s
 int32_t sh_level(void) { const char *e = getenv("ASM_LEVEL"); return e ? atoi(e) : tn_simd_init(); }
 int32_t sh_has(int32_t part) {
     switch (part) {
+#ifdef HAS_JSON
+    case 10: return 1;
+#endif
 #ifdef HAS_CRYPTO
     case 0: return 1;
     case 1: return cr_sha_level() != 0; // SHA instructions
@@ -199,6 +209,25 @@ int64_t sh_from_hex(int32_t level, const uint8_t *s, int32_t n, int32_t sp, uint
     return give(r, o, room, op, out, r < 0 ? 0 : (size_t)r);
 }
 _Bool sh_is_utf8(const uint8_t *s, int32_t n, int32_t sp) { return en_is_utf8(place(0, s, n, sp), n); }
+
+// ---- std/json.c: s as a JSON string, after `before` bytes in the block, which decide where a new one begins
+int64_t sh_json_text(const uint8_t *s, int32_t n, int32_t sp, int32_t before, uint8_t *out) {
+    int64_t k = 0;
+#ifdef HAS_JSON
+    js_out *o = shf_json_out();
+    for (int i = 0; i < before; i++) js_raw(o, ",", 1);
+    js_quoted(o, (const char *)place(0, s, (size_t)n, sp), (size_t)n);
+    o->last->len = (size_t)(o->p - o->last->d);
+    for (js_block *b = o->first, *next; b; b = next) {
+        next = b->next;
+        memcpy(out + k, b->d, b->len);
+        k += (int64_t)b->len;
+        js_free(b);
+    }
+    free(o);
+#endif
+    return k;
+}
 
 // ---- std/crypto.c: the state after n blocks; level 0 the C version, else the SHA instructions
 void sh_sha256(int32_t level, uint32_t *state, const uint8_t *p, int32_t blocks, int32_t pp) {

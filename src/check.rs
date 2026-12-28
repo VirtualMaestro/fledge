@@ -1436,9 +1436,14 @@ impl<'a> Checker<'a> {
             Ty::Struct(i) => self.called(&self.structs[*i].0, self.homes.0[*i]),
             Ty::Enum(i, _) => match self.wraps.get(*i) {
                 Some(Some(w)) => match &w.err {
+                    None if matches!(w.val, Ty::Fn(..)) => format!("({})?", self.name(&w.val)),
                     None => format!("{}?", self.name(&w.val)),
                     Some(e) => {
-                        let v = if w.val == Ty::Void { String::new() } else { self.name(&w.val) };
+                        let v = match w.val {
+                            Ty::Void => String::new(),
+                            Ty::Fn(..) => format!("({})", self.name(&w.val)),
+                            _ => self.name(&w.val),
+                        };
                         format!("{v}!{}", if *e == Ty::Str { String::new() } else { self.name(e) })
                     }
                 },
@@ -3490,7 +3495,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 if matches!(callee, Callee::Unresolved) {
-                    if let Some(is) = self.imethods.get(n.as_str()).cloned() {
+                    if let Some(is) = self.imethods.get(n.as_str()).cloned().filter(|is| !self.keeps_builtin(is, n, args)) {
                         let (n, nsp) = (n.clone(), *nsp);
                         return self.iface_call(&is, &n, nsp, args, callee, sp, hint);
                     }
@@ -3764,7 +3769,12 @@ impl<'a> Checker<'a> {
             return Ty::Err;
         };
         if self.funs > 0 {
-            self.err("FDG0006", qsp, "`?` cannot return from an inline function; use `x ?? default`, or a loop");
+            if self.stream_end {
+                // no `?` of the program: the end of a loop over a stream (src/check/stream.rs)
+                self.err("FDG0006", qsp, "a stream may end with an error, which an inline function cannot return; read the stream in a function of its own that returns a T!, and call that");
+            } else {
+                self.err("FDG0006", qsp, "`?` cannot return from an inline function; use `x ?? default`, or a loop");
+            }
             return w.val;
         }
         let ret = self.ret.clone();
@@ -4812,11 +4822,18 @@ impl<'a> Checker<'a> {
                 let t = if b == B::I128 { Ty::I128 } else { Ty::U128 };
                 let number = matches!(a[0].k, EK::Int(0..) | EK::Huge(_));
                 self.expr(&mut a[0], Some(if number { &t } else { &Ty::I128 }));
+                if let Ty::Param(..) = a[0].ty {
+                    self.need(&a[0].ty.clone(), "num", &format!("`{n}`"), a[0].sp);
+                    return t;
+                }
+                if matches!(a[0].ty, Ty::Str | Ty::Float | Ty::F32 | Ty::Bool) {
+                    return t;
+                }
                 // u128(x) of a negative number keeps the bits
                 let to = if a[0].ty == Ty::U64 { &t } else { &Ty::I128 };
                 self.widen(&mut a[0], to);
                 if !a[0].ty.is_integer() && !has_err(&a[0].ty) {
-                    self.err("FDG0006", a[0].sp, format!("`{n}` takes an integer, found {}", self.name(&a[0].ty)));
+                    self.err("FDG0006", a[0].sp, format!("`{n}` takes a number, bool or str, found {}", self.name(&a[0].ty)));
                 }
                 t
             }

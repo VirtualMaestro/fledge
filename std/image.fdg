@@ -60,7 +60,8 @@ fn encode(img: Image, format: str, quality: int) -> [u8]! {
 
 // a new image of one colour 0xRRGGBBAA
 fn new(width: int, height: int, rgba: long) -> Image {
-	let px: [u8] = array(max(width, 0)*max(height, 0)*4, 0)
+	assert width>=0&&height>=0
+	let px: [u8] = array(width*height*4, 0)
 	if rgba!=0 {
 		core.fill(px, long(len(px)), rgba)
 	}
@@ -104,6 +105,7 @@ fn paste(img: Image, src: Image, x: int, y: int) {
 
 // the pixel at (x, y) as 0xRRGGBBAA
 fn get(img: Image, x: int, y: int) -> long {
+	assert x>=0&&x<img.width&&y>=0&&y<img.height
 	let i = (y*img.width+x)*4
 	let p = img.pixels
 	return long(p[i])<<24|long(p[i+1])<<16|long(p[i+2])<<8|long(p[i+3])
@@ -111,6 +113,7 @@ fn get(img: Image, x: int, y: int) -> long {
 
 // sets the pixel at (x, y) to 0xRRGGBBAA
 fn set(img: Image, x: int, y: int, rgba: long) {
+	assert x>=0&&x<img.width&&y>=0&&y<img.height
 	let i = (y*img.width+x)*4
 	let p = img.pixels
 	p[i] = int(rgba>>24&255)

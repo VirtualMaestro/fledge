@@ -32,6 +32,8 @@ fn main() {
 		var paths: [str] = []
 		for f in fs.files(at)? { push(paths, f.path) }
 		print(join(paths, ",")==join(fs.walk(at)?, ","))
+	} else if what=="rename" {
+		if let _ = fs.rename(at, args()[2]) { print("renamed") } else e { print("refused") }
 	} else if what=="copy" {
 		if let _ = fs.copy(at, args()[2]) { print("copied") } else { print("refused") }
 	} else {
@@ -46,6 +48,7 @@ fn main() {
 	if let n = zip.extract(args()[0], args()[1]) { print(n) } else m { print(m) }
 }
 END
+rename() { out=$("$fledge" run "$d/t.fdg" rename "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 copy() { out=$("$fledge" run "$d/t.fdg" copy "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 run() { out=$("$fledge" run "$d/t.fdg" "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 # a link of kind $1 at $3 to the folder $2; kind file: to the file $2
@@ -128,6 +131,19 @@ true" "$k walk"
     stays "$k zip.extract into a folder with a link"
     run remove "$d/top" removed "$k at the end"; stays "$k at the end"
 done
+# a link renamed onto the file that it leads to would take its place and lead to itself
+fresh
+if link file "$dir/keep/other" "$dir/top/file" && [ -f "$dir/top/file" ]; then
+    rename "$d/top/file" "$d/keep/other" refused "rename of a link onto its file"; stays "rename of a link onto its file"
+    rename "$d/top/file" "$d/top/file" renamed "rename of a link onto itself"
+    link file "$dir/keep/other" "$dir/top/two"
+    rename "$d/top/file" "$d/top/two" renamed "rename of a link onto another link"; stays "rename of a link onto another link"
+    rename "$d/top/two" "$d/top/in/own" renamed "rename of a link onto another file"; stays "rename of a link onto another file"
+    [ "$(cat "$dir/top/in/own")" = y ] || fail "rename of a link onto another file: it leads elsewhere"
+    run remove "$d/top" removed "the renamed links"; stays "the renamed links"
+else
+    echo "SKIP fs_links: symbolic links to files, which this user may not make"
+fi
 if [ -n "$zip" ]; then
     fresh; unzip_ linked.zip "$d/unpacked"; stays "zip.extract of an archive with a link"
     [ ! -L "$dir/unpacked/link" ] || fail "zip.extract made the link of the archive"

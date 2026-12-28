@@ -7,7 +7,7 @@ use terminal/internal/core
 extern fn write(s: str) = "fdg_terminal_write"
 // turns colours on or off, whatever the environment says
 extern fn set_color(on: bool) = "fdg_terminal_set_color"
-// the next key: "a", "A", "enter", "up", "ctrl+c", ...; "" when none came within ms (ms < 0: wait); "eof" at the end
+// the next key: "a", "A", "enter", "up", "ctrl+c", "alt+a", ..., "unknown"; "" when none came within ms (ms < 0: wait); "eof" at the end
 extern fn key(ms: int) -> str = "fdg_terminal_key"
 
 // whether stdout is a terminal, not a file or a pipe
@@ -99,33 +99,12 @@ fn underline(s: str) -> str {
 	return core.wrap(s, "4")
 }
 
-// s without escape codes, for measuring
+// s without escape codes, for measuring: colours, cursor, titles, links
 fn strip(s: str) -> str {
-	let codes = core.codes(s, len(s))
-	if codes==0 {
+	if !core.codes(s, len(s)) {
 		return s
 	}
-	if codes==1 {
-		return core.strip(s, len(s))
-	}
-	var out: [str] = []
-	var i = 0
-	var start = 0
-	while i<len(s) {
-		if s[i]==27&&i+1<len(s)&&s[i+1]=='[' {
-			push(out, slice(s, start, i))
-			i += 2
-			while i<len(s)&&(s[i]<64||s[i]>126) {
-				i += 1
-			}
-			i += 1
-			start = i
-		} else {
-			i += 1
-		}
-	}
-	push(out, slice(s, min(start, len(s)), len(s)))
-	return join(out, "")
+	return core.strip(s, len(s))
 }
 
 // clears the screen and puts the cursor at the top left

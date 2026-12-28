@@ -497,12 +497,9 @@ fn skip(r: Reader) {
 
 // Text of `s` as a JSON string, with quotes.
 fn quote(s: str) -> str {
-	let n = len(s)
-	for i in 0..n {
-		let c = s[i]
-		if c<32||c=='"'||c=='\\' { return core.escape_from(s, i) }
-	}
-	return "\""+s+"\""
+	let out = writer()
+	put_str(out, s)
+	return written(out)
 }
 
 // Text of a number: whole numbers without `.0`; NaN and infinity become null.

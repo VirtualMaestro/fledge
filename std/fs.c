@@ -748,7 +748,6 @@ const char *fdg_fs_read(int64_t at, int64_t n, const char *path) {
     return p;
 }
 int32_t fdg_fs_read_failed(void) { return fs_read_bad; }
-int32_t fdg_fs_rename(const char *from, const char *to) { tn_cap_path(from, 3); tn_cap_path(to, 3); return rename(from, to) ? (int32_t)fs_fail() : 0; }
 // Is path a link? Folders are removed without following links. -1 when its last part is `.` or `..`, which would lead
 // through a link and cannot be removed anyway.
 int32_t fdg_fs_is_link(const char *path) {
@@ -922,6 +921,25 @@ static int fs_same(const char *a, const char *b) {
     struct stat i, j;
     return !stat(a, &i) && !stat(b, &j) && i.st_ino && i.st_ino == j.st_ino && i.st_dev == j.st_dev;
 #endif
+}
+static int fs_a_link(const char *path) {
+#ifdef _WIN32
+    return fs_win_link(path) > 0;
+#else
+    struct stat st;
+    return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+#endif
+}
+int32_t fdg_fs_rename(const char *from, const char *to) {
+    tn_cap_path(from, 3);
+    tn_cap_path(to, 3);
+    // the system would put the link in the place of its own file: a link to itself, and the file is gone
+    if (fs_a_link(from) && !fs_a_link(to) && fs_same(from, to)) {
+        fs_errno = EINVAL;
+        snprintf(fs_err, sizeof fs_err, "the first is a link to the second");
+        return -1;
+    }
+    return rename(from, to) ? (int32_t)fs_fail() : 0;
 }
 // Whether the folder from is to, or a folder above it; to need not be there yet.
 int32_t fdg_fs_inside(const char *from, const char *to) {

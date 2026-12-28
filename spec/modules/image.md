@@ -35,6 +35,7 @@ Colours as one number are `0xRRGGBBAA` longs.
 | `get(img, x, y)`, `set(img, x, y, rgba)` | one pixel |
 
 `width` and `height` must fit `pixels`: after a change of one of them, others of these functions stop with FDG1008.
+So do `new` and `resize` with a size below 0, and `get` and `set` with a place outside the picture.
 Errors are texts such as `photo.png: Unable to open file`.
 
 A JPEG file that is cut off in its image data gives a picture: the part that could be read, the rest grey; a

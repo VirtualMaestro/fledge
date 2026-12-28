@@ -5,7 +5,7 @@ extern fn color_on() -> bool = "fdg_terminal_color_on"
 extern fn size(which: int) -> int = "fdg_terminal_size"
 extern fn raw(on: bool) -> bool = "fdg_terminal_raw"
 extern fn strip(s: str, n: long) -> str = "fdg_terminal_strip"
-extern fn codes(s: str, n: long) -> int = "fdg_terminal_codes"
+extern fn codes(s: str, n: long) -> bool = "fdg_terminal_codes"
 extern fn progress(done: long, total: long, width: int) -> str = "fdg_terminal_progress"
 
 // the escape character (byte 27), here as it is in the text, and what starts and ends a style

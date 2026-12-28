@@ -10,7 +10,7 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 | `process.pipe(command, args, input)` | `Output!`: the same with `input` as stdin |
 | `process.shell(line)` | `Output!`: runs `line` with `/bin/sh -c`, for pipes and redirection |
 | `process.env(name)` | `str?`: an environment variable, or none if it is not set |
-| `process.set_env(name, value)` | `!`: sets it for this program and those it runs |
+| `process.set_env(name, value)` | `!`: sets it for this program and those it runs; an error for a name with `=` and for a zero byte |
 | `process.unset_env(name)` | removes it |
 | `process.cwd()` | the current folder |
 | `process.cd(dir)` | `!`: changes the current folder |

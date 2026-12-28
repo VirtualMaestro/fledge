@@ -31,7 +31,8 @@ let page = $@"<h1>{title}</h1>
   are an error (FDG0006); for a `[str]` write `{join(items, ", ")}`.
 - In a `$` string a lone `{` or `}` is an error (FDG0001), and so is text in braces that is no value, such as
   JSON: `fledge fix` makes `$"{\"a\": 1}"` into `$"{{\"a\": 1}}"`. `{}` alone is an error too.
-- A value stays on one line and may hold strings of its own: `$"<{upper($"n{n}")}>"`.
+- A value stays on one line and may hold strings of its own: `$"<{upper($"n{n}")}>"`, `$"{"-"+s}"`. A text alone, `{"a"}`,
+  is an error like JSON: write it without the braces.
 - The string is built once, like `a + str(x) + b`; `s += $"{i},"` in a loop grows `s` in place.
 - A `$` string with values is not a constant and not a `match` pattern.
 - A plain string that holds `{name}` or `${name}`, where name is a variable in scope, gets warning FDG2002 with

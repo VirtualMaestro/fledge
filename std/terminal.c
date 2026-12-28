@@ -166,88 +166,77 @@ static int fdg_terminal_byte(int ms) {
     return fdg_terminal_buf[0];
 }
 
-static _Thread_local char fdg_terminal_name[16];
+static _Thread_local char fdg_terminal_name[24];
 static const char *fdg_terminal_tilde(int n) {
-    switch (n) {
-    case 1: case 7: return "home";
-    case 2: return "insert";
-    case 3: return "delete";
-    case 4: case 8: return "end";
-    case 5: return "pageup";
-    case 6: return "pagedown";
-    case 15: return "f5";
-    case 17: return "f6";
-    case 18: return "f7";
-    case 19: return "f8";
-    case 20: return "f9";
-    case 21: return "f10";
-    case 23: return "f11";
-    case 24: return "f12";
+    static const char *const names[] = { [1] = "home", [2] = "insert", [3] = "delete", [4] = "end", [5] = "pageup", [6] = "pagedown",
+        [7] = "home", [8] = "end", [11] = "f1", [12] = "f2", [13] = "f3", [14] = "f4", [15] = "f5", [17] = "f6", [18] = "f7", [19] = "f8",
+        [20] = "f9", [21] = "f10", [23] = "f11", [24] = "f12" };
+    return n < (int)(sizeof names / sizeof *names) && names[n] ? names[n] : "unknown";
+}
+// The key of the sign that ends ESC O or ESC [.
+static const char *fdg_terminal_letter(int c) {
+    switch (c) {
+    case 'A': return "up";
+    case 'B': return "down";
+    case 'C': return "right";
+    case 'D': return "left";
+    case 'H': return "home";
+    case 'F': return "end";
+    case 'P': return "f1";
+    case 'Q': return "f2";
+    case 'R': return "f3";
+    case 'S': return "f4";
+    case 'Z': return "shift+tab";
     }
     return "unknown";
 }
-// the next key as a name: "a", "A", "é", "enter", "up", "ctrl+c", ...; "" when none came within ms; "end" of input
+// The key that starts with the byte c, which is no ESC, after what `o`, a place in fdg_terminal_name, holds before it.
+static const char *fdg_terminal_plain(int c, char *o) {
+    const char *name = c == 13 || c == 10 ? "enter" : c == 9 ? "tab" : c == 127 || c == 8 ? "backspace" : c == 32 ? "space" : 0;
+    if (name) strcpy(o, name);
+    else if (c < 32) {
+        memcpy(o, "ctrl+", 5);
+        o[5] = (char)('a' + c - 1);
+        o[6] = 0;
+    } else { // one UTF-8 character
+        int len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1, k = 1;
+        o[0] = (char)c;
+        for (; k < len; k++) {
+            int d = fdg_terminal_byte(30);
+            if (d < 0) break;
+            o[k] = (char)d;
+        }
+        o[k] = 0;
+    }
+    return fdg_terminal_name;
+}
+// the next key as a name: "a", "A", "é", "enter", "up", "ctrl+c", "alt+a", ...; "" when none came within ms; "eof" at the
+// end of input. A terminal sends Alt and a key as ESC and the key at once; an ESC with nothing behind it is Escape.
 const char *fdg_terminal_key(int32_t ms) {
     int c = fdg_terminal_byte(ms);
     if (c == -2) return "";
     if (c == -1) return "eof";
-    if (c == 27) {
-        int d = fdg_terminal_byte(30);
-        if (d < 0) return "escape";
-        if (d == 'O') {
-            int e = fdg_terminal_byte(30);
-            switch (e) {
-            case 'P': return "f1";
-            case 'Q': return "f2";
-            case 'R': return "f3";
-            case 'S': return "f4";
-            case 'A': return "up";
-            case 'B': return "down";
-            case 'C': return "right";
-            case 'D': return "left";
-            case 'H': return "home";
-            case 'F': return "end";
-            }
-            return "unknown";
-        }
-        if (d != '[') return "escape";
-        int n = 0, e;
-        while ((e = fdg_terminal_byte(30)) >= '0' && e <= '9' || e == ';') n = e == ';' ? n : n * 10 + (e - '0');
-        switch (e) {
-        case 'A': return "up";
-        case 'B': return "down";
-        case 'C': return "right";
-        case 'D': return "left";
-        case 'H': return "home";
-        case 'F': return "end";
-        case 'Z': return "shift+tab";
-        case '~': return fdg_terminal_tilde(n);
-        }
-        return "unknown";
+    if (c != 27) return fdg_terminal_plain(c, fdg_terminal_name);
+    int d = fdg_terminal_byte(30);
+    if (d < 0) return "escape";
+    if (d == 27) { // the next key starts there
+        fdg_terminal_at--;
+        return "escape";
     }
-    switch (c) {
-    case 13: case 10: return "enter";
-    case 9: return "tab";
-    case 127: case 8: return "backspace";
-    case 32: return "space";
+    memcpy(fdg_terminal_name, "alt+", 4);
+    if (d != 'O' && d != '[') return fdg_terminal_plain(d, fdg_terminal_name + 4);
+    int e = fdg_terminal_byte(30);
+    if (e < 0) return fdg_terminal_plain(d, fdg_terminal_name + 4);
+    if (d == 'O') return fdg_terminal_letter(e);
+    if (e == '[') { // F1 to F5 of the Linux console
+        static const char *const keys[] = { "f1", "f2", "f3", "f4", "f5" };
+        e = fdg_terminal_byte(30);
+        return e >= 'A' && e <= 'E' ? keys[e - 'A'] : "unknown";
     }
-    if (c < 32) {
-        memcpy(fdg_terminal_name, "ctrl+", 5);
-        fdg_terminal_name[5] = (char)('a' + c - 1);
-        fdg_terminal_name[6] = 0;
-        return fdg_terminal_name;
-    }
-    // one UTF-8 character
-    int len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
-    fdg_terminal_name[0] = (char)c;
-    int k = 1;
-    for (; k < len; k++) {
-        int d = fdg_terminal_byte(30);
-        if (d < 0) break;
-        fdg_terminal_name[k] = (char)d;
-    }
-    fdg_terminal_name[k] = 0;
-    return fdg_terminal_name;
+    int n = 0; // the first number; those after it say which of Shift, Alt and Ctrl is held
+    for (; e >= '0' && e <= '9'; e = fdg_terminal_byte(30)) n = n < 100 ? n * 10 + (e - '0') : n;
+    while (e >= 0 && e < 64) e = fdg_terminal_byte(30);
+    return e == '~' ? fdg_terminal_tilde(n) : fdg_terminal_letter(e);
 }
 
 // The text of terminal.progress: "[====      ]  40%", the bar `width` cells wide.
@@ -277,32 +266,44 @@ const char *fdg_terminal_progress(int64_t done, int64_t total, int32_t width) {
     return buf;
 }
 
-// For terminal.strip, in one call: 0 when s[0..n) has no ESC [, 2 when it has one and a zero byte (which the text
-// of fdg_terminal_strip cannot hold), else 1.
-int64_t fdg_terminal_codes(const char *s, int64_t n) {
-    const char *e = s + n, *p = s;
-    while ((p = memchr(p, 27, (size_t)(e - p))) && !(p + 1 < e && p[1] == '[')) p++;
-    if (!p) return 0;
-    return memchr(s, 0, (size_t)n) ? 2 : 1;
+// The length of the escape code at s (s[0] is ESC, n bytes are left), or 0 when none starts there. One that is cut off
+// goes to the end of the text, as a terminal takes it.
+static int64_t fdg_terminal_code(const char *s, int64_t n) {
+    if (n < 2) return 0;
+    int64_t i = 2;
+    switch (s[1]) {
+    case '[': // colours, cursor: up to a letter or sign from @ to ~
+        while (i < n && ((unsigned char)s[i] < 64 || (unsigned char)s[i] > 126)) i++;
+        return i < n ? i + 1 : n;
+    case ']': case 'P': case '_': case '^': case 'X': // titles, links and other texts: up to BEL or ESC \.
+        for (; i < n; i++) {
+            if (s[i] == 7) return i + 1;
+            if (s[i] == 27) return i + 1 < n && s[i + 1] != '\\' ? i : i + 2 < n ? i + 2 : n; // another ESC ends it too
+        }
+        return n;
+    case '(': case ')': case '*': case '+': case '#': case '%': case ' ': // character sets and the like, with one sign more
+        return n > 2 ? 3 : 2;
+    case '7': case '8': case '=': case '>': case 'c': case 'D': case 'E': case 'H': case 'M': case '\\':
+        return 2;
+    }
+    return 0;
+}
+// Whether s[0..n) has escape codes.
+_Bool fdg_terminal_codes(const char *s, int64_t n) {
+    const char *e = s + n;
+    for (const char *p = s; (p = memchr(p, 27, (size_t)(e - p))); p++) if (fdg_terminal_code(p, e - p)) return 1;
+    return 0;
 }
 
-// s[0..n) without escape codes (ESC [ ... final byte), for terminal.strip; s has no zero byte.
+// s[0..n) without escape codes, for terminal.strip.
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
 const char *fdg_terminal_strip(const char *s, int64_t n) {
-    static _Thread_local char *buf;
-    static _Thread_local size_t cap;
-    if ((size_t)n + 1 > cap) {
-        char *b = realloc(buf, (size_t)n + 1);
-        if (!b) return 0;
-        buf = b; cap = (size_t)n + 1;
-    }
-    char *o = buf;
+    char *to = tn_module_room(n), *o = to;
     for (int64_t i = 0; i < n;) {
-        if (s[i] == 27 && i + 1 < n && s[i + 1] == '[') {
-            i += 2;
-            while (i < n && ((unsigned char)s[i] < 64 || (unsigned char)s[i] > 126)) i++;
-            i++;
-        } else *o++ = s[i++];
+        int64_t k = s[i] == 27 ? fdg_terminal_code(s + i, n - i) : 0;
+        if (k) i += k; else *o++ = s[i++];
     }
-    *o = 0;
-    return buf;
+    tn_module_room_end(to, o - to);
+    return to;
 }

@@ -31,6 +31,31 @@ struct Item {
 	parent: long?
 }
 
+struct Node {
+	value: int
+	next: Node?
+}
+enum Tree { Leaf(int), Many([Tree]) }
+
+// n nodes in a list, and n Many around a Leaf, as reflect.encode writes them
+fn list_of(n: int) -> [u8] {
+	let b: [u8] = []
+	for i in 0..n {
+		for x in [7, 0, 0, 0, 1] { push(b, x) }
+	}
+	b[len(b)-1] = 0
+	return b
+}
+
+fn tree_of(n: int) -> [u8] {
+	let b: [u8] = []
+	for i in 0..n {
+		for x in [1, 0, 0, 0, 1, 0, 0, 0] { push(b, x) }
+	}
+	for x in [0, 0, 0, 0, 5, 0, 0, 0] { push(b, x) }
+	return b
+}
+
 fn sample() -> Entity {
 	return Entity { id: 7, name: "orc", pos: Pos { x: 1.5, y: -2.0 }, kind: Enemy, shape: Box(Pos { x: 0.0, y: 0.0 }, Pos { x: 2.0, y: 3.0 }), tags: ["a", "bb"], stats: {"hp": 10, "mp": -3}, small: 250, tiny: -5, big: u128(1)<<100, parent: none, ratio: 0.5, alive: true }
 }
@@ -104,6 +129,44 @@ test "bad data is an error" {
 	} else e {
 		assert contains(e, "no variant 9 of Shape")
 	}
+}
+
+test "nesting has a limit" {
+	let n = Node { value: 7, next: Node { value: 7, next: none } }
+	assert join(map(reflect.encode(n), x => str(x)), ",")==join(map(list_of(2), x => str(x)), ",")
+	let most = reflect.deepest() // 10000, and 500 in WebAssembly
+	assert most==10000||most==500
+	var count = 0
+	var at: Node? = reflect.decode(Node, list_of(most))?
+	while true {
+		if let x = at {
+			count += x.value
+			at = x.next
+		} else {
+			break
+		}
+	}
+	assert count==7*most
+	if let x = reflect.decode(Node, list_of(most+1)) {
+		assert false
+	} else e {
+		assert e==$"reflect: nesting deeper than {most} at byte {5*most}"
+	}
+	if let t = reflect.decode(Tree, tree_of(most-1)) {
+		assert true
+	} else e {
+		assert e==""
+	}
+	if let t = reflect.decode(Tree, tree_of(1000000)) {
+		assert false
+	} else e {
+		assert starts_with(e, $"reflect: nesting deeper than {most}")
+	}
+	// values beside each other are not nested
+	let many: [Tree] = []
+	for i in 0..30000 { push(many, Many([Leaf(i)])) }
+	let back = reflect.decode([Tree], reflect.encode(many))?
+	assert len(back)==30000
 }
 
 test "json of enums with values and optionals" {

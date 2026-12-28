@@ -86,6 +86,12 @@ test "growing text" {
 	assert t=="x[0][1][2]"
 }
 
+test "a value that starts with a text" {
+	let s = "x"
+	assert $"{"-"+s}"=="-x"&&$"<{"ab"[0..1]}{"x"==s ? "y" : "n"}>"=="<ay>"
+	assert $"{"+"+s} {"{"+s+"}"}"=="+x {x}"
+}
+
 fn main() {
 	let who = "world"
 	let n = 3

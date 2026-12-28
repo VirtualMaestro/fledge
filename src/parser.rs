@@ -185,11 +185,16 @@ pub fn show_ty(t: &TyEx) -> String {
         TyEx::Name(n, _) => n.clone(),
         TyEx::Arr(t) => format!("[{}]", show_ty(t)),
         TyEx::Map(k, _, v) => format!("{{{}: {}}}", show_ty(k), show_ty(v)),
-        TyEx::Opt(t, _) => format!("{}?", show_ty(t)),
+        TyEx::Opt(t, _) => format!("{}?", show_val(t)),
         TyEx::Fn(ps, r) => format!("fn({}){}", ps.iter().map(show_ty).collect::<Vec<_>>().join(", "), r.as_ref().map_or(String::new(), |r| format!(" -> {}", show_ty(r)))),
-        TyEx::Res(v, e, _) => format!("{}!{}", v.as_ref().map_or(String::new(), |v| show_ty(v)), e.as_ref().map_or(String::new(), |e| show_ty(e))),
+        TyEx::Res(v, e, _) => format!("{}!{}", v.as_ref().map_or(String::new(), |v| show_val(v)), e.as_ref().map_or(String::new(), |e| show_ty(e))),
         TyEx::Gen(n, _, a) => format!("{n}[{}]", a.iter().map(show_ty).collect::<Vec<_>>().join(", ")),
     }
+}
+
+/// A type before `?` or `!`: a function type needs parentheses there.
+fn show_val(t: &TyEx) -> String {
+    if matches!(t, TyEx::Fn(..)) { format!("({})", show_ty(t)) } else { show_ty(t) }
 }
 
 /// The Fledge constraint for a bound of another language: Some(None) for one that Fledge does not need.
@@ -1206,6 +1211,7 @@ impl Parser {
 
     fn ty_before_clauses(&mut self, clauses: bool) -> R<TyEx> {
         let st = self.cur().sp;
+        let paren = self.at("(");
         let mut t = if self.eat("!") {
             let e = self.error_ty(clauses)?;
             TyEx::Res(None, e, st.to(self.prev()))
@@ -1216,7 +1222,7 @@ impl Parser {
             if self.at("?") && !self.cur().nl {
                 self.bump();
                 t = TyEx::Opt(Box::new(t), st.to(self.prev()));
-            } else if self.at("!") && !self.cur().nl && matches!(t, TyEx::Name(..) | TyEx::Arr(_) | TyEx::Map(..) | TyEx::Opt(..) | TyEx::Gen(..)) {
+            } else if self.at("!") && !self.cur().nl && (paren || matches!(t, TyEx::Name(..) | TyEx::Arr(_) | TyEx::Map(..) | TyEx::Opt(..) | TyEx::Gen(..))) {
                 self.bump();
                 let e = self.error_ty(clauses)?;
                 t = TyEx::Res(Some(Box::new(t)), e, st.to(self.prev()));
@@ -1320,6 +1326,18 @@ impl Parser {
             let r = if self.eat("->") { Some(Box::new(self.ty_before_clauses(clauses)?)) } else { None };
             self.nest -= 1;
             return Ok(TyEx::Fn(ps, r));
+        }
+        if self.at("(") && !matches!(self.next().t, T::P(")")) {
+            // (fn(int) -> int)?: the `?` belongs to the function type, not to its result
+            let st = self.bump().sp;
+            self.deeper()?;
+            let t = self.ty()?;
+            self.nest -= 1;
+            if self.at(",") {
+                return Err(Diag::new("FDG0002", st.to(self.cur().sp), "there are no tuples; write a struct with a field for each value"));
+            }
+            self.expect(")", "after the type in parentheses")?;
+            return Ok(t);
         }
         let (n, s) = self.ident("a type")?;
         if matches!(n.as_str(), "Box" | "Rc" | "Arc") && self.at("<") {
