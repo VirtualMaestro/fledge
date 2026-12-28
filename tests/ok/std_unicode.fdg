@@ -75,6 +75,14 @@ test "count" {
 	assert unicode.count("", unicode.is_digit)==0
 }
 
+test "utf-16" {
+	let text = "a"+chr(0)+chr(0xE9)+chr(0)+chr(0x3D)+chr(0xD8)+chr(0)+chr(0xDE)
+	assert unicode.from_utf16(text, false)=="aé"+unicode.char(0x1F600)
+	assert unicode.from_utf16(chr(0)+"a"+chr(0x65)+chr(0xE5), true)=="a日"
+	assert unicode.from_utf16(chr(0xD8)+chr(0x3D)+chr(0)+"b", true)==unicode.char(0xFFFD)+"b"
+	assert unicode.from_utf16(chr(0xDE)+chr(0), true)==unicode.char(0xFFFD)&&unicode.from_utf16("x", true)==""
+}
+
 fn main() {
 	// a text made in place by C, with a zero byte, also across the units of a release build
 	print(len(unicode.upper("a"+chr(0)+"é"))==4)
