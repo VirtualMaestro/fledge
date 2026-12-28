@@ -1,0 +1,16 @@
+// Functions that give a number: their memory goes when they return, and what the call before gave stays.
+@export(numbers_total)
+fn total(n: int, at: int) -> int {
+	let a = array(n, 1)
+	var s = 0
+	for v in a { s += v }
+	return s+a[at]
+}
+@export(numbers_text)
+fn text(n: int) -> str = $"number {n}"
+@export(numbers_changed)
+fn changed(a: [int], n: int) -> bool {
+	for i in 0..n { push(a, i) } // moves the items from C memory to memory of the call
+	a[0] = -1
+	return len(a)==n+2
+}

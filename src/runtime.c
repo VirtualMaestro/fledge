@@ -9204,10 +9204,10 @@ typedef struct {
     sigjmp_buf j;
     sigjmp_buf *before;
     int held, nforeign, depth;
-    int own; // a call from the host, which has the whole arena from its base
     void *sides;
     tn_cstr_slot *outer_slots;
     unsigned outer_next;
+    char *mark; // of a call whose result is a number: its memory goes when it returns, see tn_lib_enter_num
 } tn_lib_frame;
 TN_VAR int tn_lib_state;                // 0 not ready, 1 getting ready, 2 ready
 TN_TLS(int, tn_lib_ready, )       // this thread has made a call
@@ -9455,7 +9455,12 @@ TN_FAR void tn_lib_turn(void) {
         tn_lib_retire();
         tn_lib_by = tn_lib_fn;
         tn_lib_by_gen = ++tn_lib_gen;
-    } else tn_release(tn_lib_base);
+    } else {
+        // an arena without a chunk gets one that stays: else the first memory of every call took it from the spare
+        // ones, and the next call gave it back
+        if (__builtin_expect(!tn_now_chunk, 0)) { tn_alloc(8); tn_lib_base = tn_mark(); }
+        tn_release(tn_lib_base);
+    }
     tn_del_close(-1);
 }
 // Inline, as small functions are called often: the arenas turn only after a call that left something in its own.
@@ -9465,8 +9470,8 @@ TN_INLINE void tn_lib_enter(tn_lib_frame *f, int top) {
     if (!top && !__atomic_load_n(&tn_cb_ran, __ATOMIC_RELAXED)) __atomic_store_n(&tn_cb_ran, 1, __ATOMIC_RELAXED);
     if (__builtin_expect(!tn_lib_ready, 0)) tn_lib_first();
     // a thread of Fledge (a task, a worker of `parallel`, a module's) that reaches here through C holds live data
-    f->own = top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part;
-    if (f->own && (tn_cur != tn_lib_base || tn_ar.dels || tn_lib_check)) tn_lib_turn();
+    if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part && (tn_cur != tn_lib_base || !tn_now_chunk || tn_ar.dels || tn_lib_check)) tn_lib_turn();
+    f->mark = 0;
     tn_lib_status = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
     if (f->depth) {
@@ -9490,11 +9495,28 @@ TN_INLINE void tn_lib_leave(tn_lib_frame *f) {
     if (f->depth) tn_lib_nested(f);
     tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign;
 }
-// The same after a function whose result is a number, and which had no way to give its memory away: that is free now,
-// so the next call has nothing to clear, and the arenas do not turn.
+// A call from the host that gives a number, a bool or nothing: no one can hold its memory after it. So it works above
+// the result of the call before, in the same arena, and gives its memory back when it returns; the arenas do not take
+// turns, and what earlier calls gave stays valid. All that is rare goes to tn_lib_enter. A task that is left running can
+// read the memory of the call that started it: then nothing is given back here, and the next calls take turns again.
+static inline int tn_lib_tasks(void) { return __atomic_load_n(&tn_tasks, __ATOMIC_RELAXED) != 0; }
+TN_INLINE void tn_lib_enter_num(tn_lib_frame *f) {
+    if (TN_LIKELY(tn_lib_ready && !tn_lib_check && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part && tn_now_chunk && !tn_ar.dels && !tn_lib_tasks())) {
+        f->mark = tn_mark();
+        tn_lib_status = 0;
+        f->before = 0; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = 0; f->sides = tn_sides_now();
+        tn_lib_depth = 1;
+        tn_guard = &f->j;
+    } else tn_lib_enter(f, 1);
+}
 TN_INLINE void tn_lib_leave_num(tn_lib_frame *f) {
-    tn_lib_leave(f);
-    if (f->own && tn_cur != tn_lib_base && !tn_ar.dels && !tn_lib_check) tn_release(tn_lib_base);
+    if (TN_LIKELY(f->mark != 0)) {
+        if (!__builtin_expect(tn_lib_tasks(), 0)) {
+            if (__builtin_expect(tn_ar.dels != 0, 0)) tn_del_close(-1);
+            if (tn_cur != f->mark) tn_release(f->mark);
+        }
+        tn_guard = 0; tn_lib_depth = 0; tn_lib_nforeign = f->nforeign;
+    } else tn_lib_leave(f);
 }
 // after a runtime error, which jumped to f->j
 TN void tn_lib_failed(tn_lib_frame *f) {
@@ -9502,6 +9524,7 @@ TN void tn_lib_failed(tn_lib_frame *f) {
     tn_sides_back(f->sides);
     tn_unlock_to(f->held);
     snprintf(tn_lib_msg, sizeof tn_lib_msg, "%s", tn_err);
+    if (f->mark && !tn_lib_tasks()) { tn_del_close(-1); tn_release(f->mark); }
     tn_lib_status = 101;
     void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
     if (h) h(tn_lib_handler_ctx, tn_lib_msg);
@@ -9558,7 +9581,7 @@ TN const char *tn_lib_cstr(tn_str *s) {
 }
 // An array whose items are C memory: changes go there; a push copies the items first (tn_grow). Items of `size`
 // bytes; past 64 such arrays in the open calls of this thread they are copied at once.
-TN tn_arr *tn_lib_view(void *p, int64_t len, int64_t size) {
+TN_FAR tn_arr *tn_lib_view_slow(void *p, int64_t len, int64_t size) {
     if (len < 0 || len > INT32_MAX) tn_panic(5, 0, len, 0);
     if (len && (!p || tn_lib_nforeign >= 64)) {
         tn_arr *a = tn_arr_new(len, size, 0);
@@ -9570,6 +9593,20 @@ TN tn_arr *tn_lib_view(void *p, int64_t len, int64_t size) {
     a->p = len ? p : 0;
     if (len) tn_lib_foreign[tn_lib_nforeign++] = p;
     return a;
+}
+// Inline: a small function with several arrays spends most of its call here.
+TN_INLINE tn_arr *tn_lib_view(void *p, int64_t len, int64_t size) {
+    int64_t n = (int64_t)(sizeof(tn_arr) + 7) & ~(int64_t)7;
+    if (TN_LIKELY(p && len > 0 && len <= INT32_MAX && tn_lib_nforeign < 64 && n <= tn_end - tn_cur)) {
+        tn_arr *a = (tn_arr *)tn_cur;
+        tn_cur += n;
+        TN_UNPOISON(a, n);
+        a->len = a->cap = (int32_t)len;
+        a->p = p;
+        tn_lib_foreign[tn_lib_nforeign++] = p;
+        return a;
+    }
+    return tn_lib_view_slow(p, len, size);
 }
 static int tn_lib_is_foreign(const void *p) {
     for (int i = 0; i < tn_lib_nforeign; i++) if (tn_lib_foreign[i] == p) return 1;
