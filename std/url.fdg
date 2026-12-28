@@ -346,6 +346,26 @@ fn _decode(s: str, plus: bool) -> _Decoded {
 	return _Decoded { s: join(parts, ""), err: "" }
 }
 
+fn decode_loose(s: str) -> str {
+	if !contains(s, "%") { return s }
+	var parts: [str] = []
+	let n = len(s)
+	var from = 0
+	var i = 0
+	while i<n {
+		if s[i]!='%'||i+2>=n||_hex(s[i+1])<0||_hex(s[i+2])<0 {
+			i += 1
+			continue
+		}
+		if from<i { push(parts, slice(s, from, i)) }
+		push(parts, chr(_hex(s[i+1])*16+_hex(s[i+2])))
+		i += 3
+		from = i
+	}
+	if from<n { push(parts, slice(s, from, n)) }
+	return join(parts, "")
+}
+
 fn decode(s: str) -> str! {
 	let d = _decode(s, false)
 	if d.err!="" { fail("url: "+d.err) }
