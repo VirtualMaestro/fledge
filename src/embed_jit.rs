@@ -7,7 +7,7 @@
 //! Limits of steps and time and fledge_interrupt need the interpreter: machine code does not count steps.
 use crate::ast::{Prog, B};
 use crate::embed::{error, of_raw, raw, Native, Sh, Sig, Stop};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::Ordering::Relaxed;
 use crate::interp::{Deny, V};
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
@@ -24,6 +24,8 @@ extern "C" {
     fn tn_init_embedded();
     fn tn_embed_traps();
     fn tn_embed_set_traps(t: *const u8) -> *const u8;
+    fn tn_embed_keep_traps();
+    fn tn_embed_kept(t: *const u8) -> i32;
     fn tn_catch(f: extern "C" fn()) -> *const c_char;
     fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
     fn tn_conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64;
@@ -35,14 +37,15 @@ macro_rules! denied {
     ($($k:literal),*) => { [$({ extern "C" fn d() { unsafe { tn_panic(27, 0, $k, 0) } } d as extern "C" fn() }),*] };
 }
 const DENIED: [extern "C" fn(); 2] = denied!(0, 1);
-/// How many handlers have been given away so far: a server may call one after fledge_free, see `Jit::keep`.
-static HANDED: AtomicU64 = AtomicU64::new(0);
 /// tn_conc for embedded programs: only the copy of a handler for http.start and the like, which starts no thread
 extern "C" fn conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64 {
     unsafe {
         match op as i128 == crate::ast::op::HAND {
             true => {
-                HANDED.fetch_add(1, Relaxed);
+                // not in a handler that gives another one away: its program is kept already, and `tn_traps` is not its table
+                if crate::embed::DEPTH.get() > 0 || crate::embed_co::inside() {
+                    tn_embed_keep_traps();
+                }
                 tn_conc(op, a, b, c, d)
             }
             false => tn_panic(27, 0, crate::caps::NO_THREADS, 0),
@@ -56,10 +59,7 @@ extern "C" {
 }
 
 pub struct Jit {
-    /// None only while it is dropped
-    module: Option<JITModule>,
-    /// a call has started a server: its threads may still run this code after fledge_free
-    keep: AtomicBool,
+    _code: Code,
     /// per function: the address of its entry, or 0
     entries: Vec<usize>,
     /// the table of traps, for tn_set_traps
@@ -69,10 +69,11 @@ pub struct Jit {
 unsafe impl Send for Jit {}
 unsafe impl Sync for Jit {}
 
-/// Cranelift never frees finished code by itself: a host that compiles a script again after each edit would keep them all.
-impl Drop for Jit {
+/// Cranelift never frees finished code by itself: a host that compiles a script again after each edit would keep it all.
+struct Code(Option<JITModule>);
+impl Drop for Code {
     fn drop(&mut self) {
-        if let (Some(m), false) = (self.module.take(), *self.keep.get_mut()) {
+        if let Some(m) = self.0.take() {
             unsafe { m.free_memory() };
         }
     }
@@ -142,9 +143,10 @@ impl Jit {
         }
         // C functions of the host (fledge_extern), of `link` and of the system
         b.symbol_lookup_fn(Box::new(crate::native::lookup));
-        let mut m = JITModule::new(b);
+        let mut code = Code(Some(JITModule::new(b)));
+        let m = code.0.as_mut().unwrap();
         let outside: Vec<usize> = natives.iter().map(|n| n.0).collect();
-        let c = crate::clif::compile(&mut m, prog, false, None, &outside, (stop, fledge_jit_stopped as *const () as usize));
+        let c = crate::clif::compile(m, prog, false, None, &outside, (stop, fledge_jit_stopped as *const () as usize));
         let mut ctx = m.make_context();
         let mut fbc = FunctionBuilderContext::new();
         let fc = m.isa().frontend_config();
@@ -234,7 +236,12 @@ impl Jit {
             entries[i] = m.get_finalized_function(e) as usize;
         }
         let traps = m.get_finalized_data(c.traps).0;
-        Ok(Jit { module: Some(m), keep: AtomicBool::new(false), entries, traps })
+        Ok(Jit { _code: code, entries, traps })
+    }
+
+    /// Whether a call has started a server: its threads run this code also after fledge_free.
+    pub(crate) fn kept(&self) -> bool {
+        unsafe { tn_embed_kept(self.traps) != 0 }
     }
 
     /// Call function `i` with `vals` (of shapes `params`) inside a call (embed::enter).
@@ -260,14 +267,10 @@ impl Jit {
             tn_embed_traps();
         }
         let old = unsafe { tn_embed_set_traps(self.traps) };
-        let handed = HANDED.load(Relaxed);
         let before = JCALL.replace((entry, words.as_ptr(), &mut out));
         let e = unsafe { tn_catch(jit_one) };
         after_call(before);
         unsafe { tn_embed_set_traps(old) };
-        if HANDED.load(Relaxed) != handed {
-            self.keep.store(true, Relaxed);
-        }
         if e.is_null() {
             Ok(of_raw(out, ret))
         } else {
