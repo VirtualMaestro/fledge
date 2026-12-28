@@ -32,7 +32,7 @@ value struct Place {
 
 struct Pages {
 	sizes: [int] // width and height of each
-	places: [Place] // of each sprite, where its picture begins, without the repeated edge
+	places: [Place] // of each sprite, where its picture begins, without the repeated edge; may be below 0 where a shape has an empty border
 }
 
 // Pages of up to 2048 pixels, 2 empty pixels between rectangles, sides that are powers of two.
@@ -626,7 +626,7 @@ fn _pack(j: _Job, beat: long) -> Pages! {
 	let most = j.set.most_page
 	for i in 0..len(j.items) {
 		let it = j.items[i]
-		if it.w<=0||it.h<=0||it.w>most||it.h>most { fail("'"+j.keys[i]+"' does not fit into a "+str(most)+" page") }
+		if it.w<=0||it.h<=0||it.w>_MOST||it.h>_MOST { fail("'"+j.keys[i]+"' does not fit into a "+str(most)+" page") }
 	}
 	_prepare(j)
 	for i in 0..len(j.items) {
@@ -740,6 +740,19 @@ test "shapes share a rectangle" {
 	let items = [Sprite { w: 48, h: 48, rotate: 1, first: 0, last: 96 }, _square(16)]
 	let p = pack(Order { sprites: items, rows: stairs, names: ["a", "b"], groups: ["", ""], settings: _set(1, 0) })?
 	assert join(map(p.sizes, x => str(x)), " ")=="56 52"
+}
+
+test "an empty border does not count for shapes" {
+	let rows: [int] = []
+	for y in 0..80 {
+		push(rows, 20)
+		push(rows, y<10 ? 20 : 50)
+	}
+	let wide = Sprite { w: 80, h: 80, rotate: 0, first: 0, last: 160 }
+	if let _ = pack(Order { sprites: [wide], rows: rows, names: [], groups: [], settings: _set(1, 0) }) { assert false }
+	let low = Sprite { w: 80, h: 60, rotate: 0, first: 0, last: 120 }
+	let p = pack(Order { sprites: [low], rows: rows[0..120], names: [], groups: [], settings: _set(1, 0) })?
+	assert p.places[0].x==-18&&p.places[0].y==-8
 }
 
 test "the taken part of a row" {
