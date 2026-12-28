@@ -493,8 +493,8 @@ fn main() {
         die("--hot works only with run and watch".into());
     }
     if wide {
-        if !release {
-            die("--wide works only with --release".into());
+        if !release && target.is_none() {
+            die("--wide works only with --release or --target".into());
         }
         if native {
             die("--wide is for programs that run on other machines; --native already uses all of this one".into());
