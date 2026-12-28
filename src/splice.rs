@@ -20,7 +20,7 @@ const MOST: usize = 1000;
 const PROGRAM: usize = 2000;
 
 /// For tests (tools/movefuzz.py): FLEDGE_SPLICE=all rewrites wherever it can be done, not only where it helps.
-fn everything() -> bool {
+pub(crate) fn everything() -> bool {
     static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ALL.get_or_init(|| std::env::var_os("FLEDGE_SPLICE").is_some_and(|v| v == "all"))
 }

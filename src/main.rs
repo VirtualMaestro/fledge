@@ -629,6 +629,9 @@ fn main() {
                 fledge::splice::splice(&mut prog);
             }
             fledge::splice::rebox(&mut prog);
+            if !debug {
+                fledge::regions::free_parts(&mut prog);
+            }
         }
     }
     match cmd {
