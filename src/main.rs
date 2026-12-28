@@ -499,7 +499,7 @@ fn main() {
         if native {
             die("--wide is for programs that run on other machines; --native already uses all of this one".into());
         }
-        fledge::WIDE.store(true, std::sync::atomic::Ordering::Relaxed);
+        fledge::cgen::WIDE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     if native && !release {
         die("--native works only with --release".into());

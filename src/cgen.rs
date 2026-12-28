@@ -633,7 +633,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         (fs, sizes)
     };
     // functions that --wide may compile for AVX2 as well
-    let wide = if crate::wide() && dbg.is_none() && !trace { widened(p, &names_of, &all) } else { vec![] };
+    let wide = if wide() && dbg.is_none() && !trace { widened(p, &names_of, &all) } else { vec![] };
     let new_c = || C { wide: &wide, ..new_c() };
     // Retain cross-function optimisation on small closed programs with
     // indirect calls. Bound the total C body size and keep large builds split.
@@ -775,6 +775,13 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     }
     let start = if one { String::new() } else { head.start };
     Units { units, start, header, parts }
+}
+
+/// `build --release --wide`: on x86-64, functions with loops that C compilers make vector code of stand twice, the second
+/// time for AVX2, and the program takes the one for its processor (`widen`). Set once, before anything is compiled.
+pub static WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn wide() -> bool {
+    WIDE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Where `--wide` makes a second copy of a function: x86-64 without AVX2 in every processor it is compiled for.
