@@ -17,4 +17,32 @@ for line in 'b[0] += (-166)' 'b[0] -= 6' 'b[1] *= 5000000000' 's.n += (-166)' 's
         [[ $? = 101 && $out == *'"code":"FDG1017"'* ]] || { echo "FAIL [$cmd] $line: $out"; bad=1; }
     done
 done
+# In code of a shader it wraps and int(x) keeps the bits, also in an operator of a struct, which no call names.
+cat > op.fdg <<'F'
+value struct Wide {
+	low: u32
+	high: u32
+}
+fn -(a, b: Wide) -> Wide { return Wide { low: a.low-b.low, high: a.high-b.high-select(u32(0), u32(1), a.low<b.low) } }
+fn _negative(a: Wide) -> bool { return int(a.high)<0 }
+fn <(a, b: Wide) -> bool { return _negative(a-b) }
+@compute(1)
+fn go(@builtin(global_invocation_id) id: uvec3, xs: [u32]) {
+	let d = Wide { low: xs[0], high: xs[1] }-Wide { low: xs[2], high: xs[3] }
+	xs[0] = d.low
+	xs[1] = d.high
+	let none = Wide { low: 0, high: 0 }
+	if d>none { xs[2] = u32(7) }
+}
+fn main() {
+	let xs: [u32] = [3, 1, 5, 1]
+	go(uvec3(0, 0, 0), xs)
+	print($"{xs[0]} {xs[1]} {xs[2]}")
+}
+F
+"$fledge" build op.fdg -o fast > log && "$fledge" build --release op.fdg -o release > log || { echo "FAIL build op.fdg: $(cat log)"; bad=1; }
+for cmd in "$fledge run op.fdg" "$fledge run --interpret op.fdg" ./fast ./release; do
+    out=$($cmd 2>&1)
+    [[ $out == "4294967294 4294967295 5" ]] || { echo "FAIL [$cmd] op.fdg: $out"; bad=1; }
+done
 exit $bad
