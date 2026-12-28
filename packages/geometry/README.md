@@ -45,6 +45,8 @@ size; in `space`, the questions with yes or no say `false`.
 | `cubes(corners, triangles, low, side, x, y, z)` | a closed mesh as a grid of small cubes |
 | `parts(cubes, settings)` | the hulls of its parts; `settings()` says how much empty space they may hold and how many there may be |
 
+`use geometry/fit`: `turned(points)` gives a small turned box around points, never larger than the plain one.
+
 `use geometry/plane`: `Vec { x, y }` with f64.
 
 | | Result |
