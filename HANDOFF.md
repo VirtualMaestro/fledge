@@ -31,9 +31,11 @@ Where the work is done:
 
 ## State on 28 Dec
 
-- Main at 15:25 is dc5548c7, and then this file. Its CI was waiting, and the run on 919b15cd (#61) was still going. The last commit
-  whose CI and nightly run were all green is afc3df45 (04:32).
-- No open issues. #68 comes with this text; #63 is closed, as its work is in main.
+- CI is green on 919b15cd (#61), and on Intel Macs on 5ff0e30a (#61 with the shader work). #68 was green on all systems but Macs.
+  The run on main after #68 waits for machines.
+- One issue is open, #72: three small programs whose frame loops still grow. It is for 1.1 by its own words.
+- Open pull requests: #70 and #71 (VirtualMaestro), more memory freed in loops. They change src/own.rs and add a pass to
+  src/regions.rs on the last day for risky changes, so they are left for 1.1; the owner was told on 28 Dec and can still take them.
 - The planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
 
 ### In main since 25 Dec
@@ -72,7 +74,7 @@ CHANGELOG.md has the changes that users see.
 |---|---|
 | 28 Dec, end of day | The last risky changes (compiler, runtime, memory, object layout, maps). The owner reads spec/strings.md and spec/values.md: what they say cannot change in 1.x |
 | 28 Dec, evening | Release rehearsal on all six targets, when #68 is in main and its CI is green: `gh workflow run release.yml --ref main -f draft=false`. It publishes nothing. The last green one was on 20 Dec (ae084d49) |
-| Night to 29 Dec, or the next quiet night | The full benchmark run on the Mac, about 9 hours: "The benchmark run" below. **Nothing is scheduled: you start it.** Nothing lands in main while it runs |
+| Night to 29 Dec, or the next quiet night | The full benchmark run on the Mac, about 9 hours: "The benchmark run" below. It is set for 01:00 on 29 Dec. Nothing lands in main while it runs |
 | 29 Dec | Full CI on all systems: `gh workflow run ci.yml --ref main -f systems=all`. Again the long runs on fresh main: tests/soak.py, and tests/threads.sh at 128 threads |
 | 30 Dec, end of day | All other work in main, then the freeze: only repairs from here on |
 | 31 Dec to 2 Jan | On the frozen commit: `bench/final.sh`, full CI, 24 hours of random tests, 4 hours of http and websocket, another rehearsal |
@@ -82,11 +84,11 @@ CHANGELOG.md has the changes that users see.
 The benchmark run was put off on 26, 27 and 28 Dec because the Mac was busy, so the tables in main are still those
 of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 
-## In flight on 28 Dec, 15:25
+## In flight on 28 Dec, 17:00
 
-- **CI on main**: it has to become green on dc5548c7 or later, with the jobs of Intel Macs, which run every four hours
-  (`gh workflow run ci.yml --ref main` starts all of them at once). #61 and the shader work have not been through it together.
-  Of the pushes that wait only the newest gets a run, so look at the run of the newest commit, not at dc5548c7 itself.
+- **CI on main**: it has to become green on 58345542 (#68) or later, with the jobs of Intel Macs, which run every four hours
+  (`gh workflow run ci.yml --ref main` starts all of them at once). Of the pushes that
+  wait only the newest gets a run, so look at the run of the newest commit.
 - **Release rehearsal** on all six targets: not started. Start it when CI on main is green (the command is in the table), and
   again on the frozen commit. It passed when build, test and install are green for the six systems, and install with glibc 2.34
   (the list is `job_lists.release` in ACCEPTANCE.json); the jobs draft and install-from-release must be skipped. The last green
@@ -94,8 +96,10 @@ of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 - **Before the release commit**: read the section 1.0 of CHANGELOG.md again after the last merges. What each box of the checklist
   still needs is in RELEASE-1.0.md, "What the boxes wait for" (state of 27 Dec). `DOWNLOADS` in tools/site.py stays False, as 1.0
   is only a tag.
-- **The benchmark run** was planned for 01:00 on 29 Dec and was called off at 15:21 on 28 Dec with the handover, so that you start
-  it. Nothing of the agents before you runs on the Mac, and no HOLD is set there.
+- **The benchmark run** starts by itself on 29 Dec (the owner, 28 Dec: «Сегодня ночью бери»):
+  `/Volumes/KINGSTON/fledge-build/night-1229b.sh`, its pid, log, exit code and output folder beside it as `night-1229b.pid`, `.log`,
+  `.rc` and `.out`. At 00:55 it sets HOLD, stops the AIVERSE and nemi runners when they have no job (the owner allowed it for this night),
+  builds main and measures from 01:00. When it ends it removes HOLD and starts both runners again. Merge nothing from 00:55 until then.
 
 ## The benchmark run
 
@@ -121,7 +125,7 @@ How to run it:
    `bench/final.sh COMMIT --out /Volumes/KINGSTON/fledge-build/final-COMMIT`. It has 115 steps; `--list` prints them.
 3. Exit code 5 means that the Mac is not quiet, and 1 that some steps failed. In both cases run it again with the same `--out`:
    finished steps are left out. The other codes are in the head of the script.
-4. `/Volumes/KINGSTON/fledge-build/night-1229.sh` does all of this at night: it builds at 00:55, starts at 01:00 and tries again
+4. `/Volumes/KINGSTON/fledge-build/night-1229b.sh` does all of this at night: it builds at 00:55, starts at 01:00 and tries again
    every 15 minutes until 04:30. Copy it, change the dates and the file names in it, start it detached with nohup, and keep
    the Mac awake with `caffeinate -ims`. `pmset -g assertions` shows that.
 
@@ -189,7 +193,7 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 - 27 Dec: all open issues go into 1.0 («Давай все в 1.0»). Done.
 - 28 Dec: #61 and the shader work go into 1.0. 1.0 refuses `fn f() = g()` when a value would be dropped. The syntax for 1.1 is
   under "Plan for 1.1".
-- 28 Dec: the benchmark run set for 29 Dec at 01:00 was called off; the agent who takes over starts it.
+- 28 Dec: the benchmark run is in the night to 29 Dec after all, and the AIVERSE and nemi runners may be stopped for it.
 - 27 Dec: the published tables come from the Mac only; the Windows PC is for tests.
 
 ## The owner's decisions of 21 Dec
@@ -257,8 +261,7 @@ release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1
 ## Waiting on the owner
 
 1. By the end of 28 Dec: read spec/strings.md and spec/values.md. The core of the language cannot change in 1.x.
-2. A quiet Mac for the benchmark run: agree on the night with them, and ask whether they stop their own computations and the AIVERSE
-   CI runner or you may.
+2. A quiet Mac for each benchmark run: agree on the night with them, and ask again whether the runners may be stopped.
 3. The written go-ahead to tag v1.0.0, after the readiness report.
 
 ## Rules
