@@ -1,169 +1,100 @@
-# Fledge 1.0: handoff (25 Dec 2026)
+# Fledge 1.0: handoff (28 Dec 2026)
 
-The state of the 1.0 effort, for whoever picks it up: what is in main, what is open and when it lands, the known limits,
-the owner's decisions, what waits on the owner, the rules, and how to resume. Older states of this file are in git.
+The state of the 1.0 effort, for whoever picks it up: what is in main, what is left until the tag, what needs a decision,
+the known limits, the owner's decisions, the rules, and how to resume. Older states of this file are in git
+(the integration notes of 19 to 24 Dec: `git show 2367d019:HANDOFF.md`). Times are Moscow time (MSK).
 
 - The plan: `release-1.0-rev2/` (RELEASE-1.0.md, ROADMAP-1.0.md, ACCEPTANCE.json). Where it contradicts this file, the
-  owner's decisions here win.
-- The work queue, with one line for each branch that waits: `~/Projects/fledge-wt/QUEUE.md` on the owner's Mac.
+  owner's decisions here win. ACCEPTANCE.json quotes sentences of this file word for word: keep them when you edit.
+- The steps of release day: RELEASE-1.0.md, "Release itself".
 - **The tag stays on 3 to 5 January; what is not ready goes to 1.1** (the owner, 22 Dec: «Срок - давай сделаем что можем
-  без сдвига, остальное в 1.1»). Winning or tying every benchmark row is no longer a condition of the tag; lost rows are
-  reported with a reason (417 of 1,228 on 22 Dec). Risky changes (compiler, runtime, memory, object layout, maps) in main
-  by the end of 28 Dec, all other work by the end of 30 Dec; then only repairs, the freeze, final benchmarks and CI on the
-  frozen commit, 24 hours of random tests and 4 hours of http and websocket, the evidence and the readiness report, the
-  owner's yes.
-  The release is a git tag only: nothing is signed, notarized or published.
+  без сдвига, остальное в 1.1»). The release is a git tag only: nothing is signed, notarized or published, and users
+  build from source with Rust and a C compiler.
 
-## State on 25 Dec
+## State on 28 Dec
 
-- Main is ded7db5a (24 Dec 21:12 MSK); CI on main green four times on 25 Dec. No landings from 24 Dec 21:12 to the
-  afternoon of 25 Dec: the sessions stopped at the usage limit. Nothing was lost; no branch has commits newer than 24 Dec.
-- The dates of 22 Dec hold: risky changes in main by the end of 28 Dec, everything else by the end of 30 Dec, tag on 3 to
-  5 January.
-- The full benchmark run (`bench/final.sh`) on ded7db5a started on 25 Dec on the quiet machine, with Ruby for arm64. Its
-  tables are preliminary until the run on the frozen commit.
+- Main is afc3df45 (04:32). CI and the nightly run on it are green.
+- No open issues. One open pull request, #61, and two shader branches wait for a decision (below).
+- The planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
 
-### In main from 22 to 24 Dec
+### In main since 25 Dec
 
-- Memory: `delete x` by hand for structs, arrays and maps (FDG0035, FDG0036, FDG1035; 23 Dec). The compiler frees nodes of
-  linked structures that have one owner (27a84be8 and before, 24 Dec; tests/movefuzz.sh). Db and Stream objects that a
-  handler, task or part of parallel opens are closed when that work ends. Release memory of a 1M-line build 4.9 to 2.1 GB.
-- HTTP: every request runs in a coroutine; waits in a handler (http.get, postgres, time.sleep) do not hold the thread;
-  idle connections hold no buffers. TechEmpower server memory 36.5 MB against axum's 42.9.
-- postgres in http handlers waits without the thread, also for server names (fd7b5eb0, owner: into 1.0); works on Windows.
-- Parallel code: value structs stored by parts keep no memory; graph jobs that capture structs keep memory only when they
-  store into them; spare chunks reused (binarytrees 5,875 to 472 MB).
-- Maps keep key and value in the slot; short forms (spec/short.md); `fledge run --interpret` starts the light
-  interpreter `fledge-interp`; `fledge profile -o x.trace.json`; `fledge add URL --path DIR`.
-- std/fixed.fdg and packages/linear; libdeflate 1.27 for PNG and zip (owner's yes); image.encode_small on 3 threads.
-- Extern functions return structs of numbers by value; Objective-C loops drain their pool every 64 rounds.
-- Texture tables on D3D12 WARP and on Intel Macs (NAME_direct entries); rust-toolchain.toml pins Rust 1.99.1.
-- Benchmark tables measured again in the quiet windows of 23 and 24 Dec (modules, objects, TechEmpower, scale).
+- 25 Dec: the internal parts of the standard modules moved to `std/NAME/internal/`; the debugger and the fuzzers work with
+  Xcode 27.3; names that Metal has taken (`level`, `mesh`, ...) work in shaders.
+- 26 Dec: `fledge` asks the package index again after 429 or 5xx, then uses the kept copy; the packages bignum, glyphs, zstd,
+  decimate and unwrap.
+- 27 to 28 Dec: 39 pull requests of VirtualMaestro, landed through #47, #48, #50, #52 and #56: wrong results, compiler panics,
+  modules, and memory of loops.
+- 27 Dec: three tests repaired for Windows PCs with real GPUs (#49). The whole suite ran on such a PC (RTX 5080 and
+  UHD 770, main 87030b35) and showed no fault in Fledge; libsodium, PostgreSQL, sanitizers and memory growth were not covered.
+- 27 to 28 Dec, all eight open issues (#2 to #5, #13, #14, #17, #30):
+  - #55: `http://` proxies without libcurl, and `no_proxy`. In a handler, SOCKS and `https://` proxies, and https on
+    Windows, still hold the thread.
+  - #56: functions with loops free what they replace in the data of their caller; five cases that passed silently are errors.
+  - #57: `T!E` with a type parameter `E`; `[]`, `{}` and `none` as arguments take their type from the rest.
+  - #58: the open points of the language and the modules. `json.write` writes U+FFFD for bytes that are not UTF-8.
+  - #59: a loop frees its rounds when it calls a function that moves or stores an existing value (`src/splice.rs`).
+- 28 Dec, #60: gaps of the release checklist in install, docs and the VS Code extension, which CI now runs in VS Code 1.82
+  and the newest one.
 
-### Who works on what
+CHANGELOG.md has the changes that users see.
 
-The work of 21 to 24 Dec was done by threads of the claude.ai project "Fledge", one per worktree in
-`~/Projects/fledge-wt` and `/Volumes/KINGSTON/fledge-wt`: core, io, co-http, owner-track, par, object-layout, media, cabi,
-arm64, ci, reliability, mem3-fn, delete, std, agentapi, packages, fixed-math, interp-lite, size, navigation. Each one's last
-line in QUEUE.md is its next step. The coordinator wakes them or starts new threads from those lines.
+## Left until the tag
 
-## Scope change on 20 Dec
+| When | What |
+|---|---|
+| 28 Dec, end of day | The last risky changes (compiler, runtime, memory, object layout, maps). The owner reads spec/strings.md and spec/values.md: what they say cannot change in 1.x |
+| 28 Dec, evening | Release rehearsal on all six targets: `gh workflow run release.yml --ref main -f draft=false`. It publishes nothing. The last green one was on 20 Dec (ae084d49) |
+| 29 Dec, 00:55 | The Mac builds main; the full benchmark run starts at 01:00, tries again every 15 minutes until 04:30 if the Mac is busy, and ends at about 10:00 to 10:30. **Before 00:55 every other heavy job on the Mac has to stop** (the owner's computations, the AIVERSE CI runner). Nothing lands through the Mac until the run ends |
+| 29 Dec | Full CI on all systems: `gh workflow run ci.yml --ref main -f systems=all`. Again the long runs on fresh main: tests/soak.py, and tests/threads.sh at 128 threads |
+| 30 Dec, end of day | All other work in main, then the freeze: only repairs from here on |
+| 31 Dec to 2 Jan | On the frozen commit: `bench/final.sh`, full CI, 24 hours of random tests, 4 hours of http and websocket, another rehearsal |
+| 2 to 3 Jan | The evidence (`tools/release_evidence.py check`) and the readiness report; lost benchmark rows with their reasons |
+| 3 to 5 Jan | The owner's written yes, the release commit, the tag v1.0.0 and its release run |
 
-The owner moved all work planned for 1.1 into 1.0 except the compiler written in Fledge.
-The [roadmap](release-1.0-rev2/ROADMAP-1.0.md) and ACCEPTANCE.json list the work by stage.
-Every new item needs evidence before the tag. A planned feature can still be missing from the current preview.
+The benchmark run was put off three times (26, 27 and 28 Dec) because the Mac was busy, so the tables in main are still those
+of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 
-- Since `17664c7d`, local checks have removed all 1,482 entries from `tests/growth_known.txt`.
-  Recheck growth on the release commit.
-- Finish memory in system callbacks. Check sharing before adding
-  parallel row fills or marking C libraries safe for concurrent calls.
-- Work on fixed-point numbers, invariants, cancellation, shader helpers and the tools in parallel.
-- Agree on the C ABI, then check plugins with types unknown to the host. Exercise Windows ARM64 before freezing the ABI.
-- Measure interning and the JIT index proof separately. Keep the overflow check whenever the proof fails.
-- Include the public package index, the expanded agent API and Windows ARM64 from the roadmap's release boundaries.
-  The owner approved slug and four standalone modules at 0.1.0. Further live index changes need separate approval. The AI benchmark and the large AIVERSE demo stay in 1.x.
+## Waiting for a decision
 
-## Now: everything goes into main
+Nobody has decided about these three. All are new since the morning of 28 Dec, and all change the compiler.
 
-The owner, 19 Dec 23:19 MSK: merge everything into main. Finished and tested branches land tonight and in the morning;
-tonight's measurements are put off until 20 Dec 09:00. Nothing lands that is known to give wrong results or to be worse
-than main, and main keeps building.
+- **Pull request #61** (VirtualMaestro, branch fix-dead-items, 1,206 lines, 436 of them in src/own.rs): frees items that `filter` or a
+  slice leaves out, and lets a loop free its rounds when it calls a function that has a freeing loop of its own. The author
+  reports 173 MB down to 1.8 MB for a game loop. CI is green on Linux, Windows, Android and WebAssembly; it ran no macOS
+  jobs. No review of it is recorded. It is a risky change, so it is either in main by the end of 28 Dec or in 1.1.
+- **`claude/shader-structs`**: shaders copy structs of other files, use their operators, and take `array(N, x)` of a value
+  struct. It is contained in the next branch.
+- **`claude/shader-gaps`** (about 4,600 lines): HLSL for Direct3D 11 and 9, `@slot`, shaders compiled at run time from C
+  (`fledge_shader`), buffer addresses, draws encoded on the GPU, and a repair: `x >> n` of an int by a u32 lost the sign on the GPU.
+  Its last commits say that the owner decides about main. On 28 Dec at noon macos-x86-64-std was red and two jobs were still running. Two
+  commits are called "wip" and "tmp". The repair of the shift is a wrong result in main and can land without the rest.
 
-## Integration on 20 Dec
+## Known open points
 
-- Batches 4 and 5, the oldest Linux checks and the late HTTP reader are together. This includes the stream APIs,
-  hot reload, the profiler, the stability pages, CI logs and the steady clock.
-- Keep stream cleanup on early returns even in functions without threads. The memory checks now cover the new stream
-  calls. Four CSV and SQLite cases stopped growing in all three modes.
-- The image fuzzer runs with all its undefined behaviour checks. The HTTP upload test lets the OS pick the port.
-- The callback fix covers unused Objective-C arguments and address checks through helpers. The frame memory limit below
-  still applies. Shader tests cover nested buffer arguments and check the output against the CPU on Metal.
-- Benchmark rankings compare the same metric and mode, count ties and show gaps within 3% separately.
-- [Manual CI](https://github.com/chromealex/fledge/actions/runs/50603774110) and the
-  [archive trial](https://github.com/chromealex/fledge/actions/runs/50607980467) passed on ae084d49.
-  All six targets built and installed. Repeat on the frozen commit. A trial does not tag or publish.
-- Read-only globals are in main. See spec/globals.md and tests/export/{tables,badinit,reenter,retry}.
-- Generated C headers check layout in the host. The independent clients and the nested mutable struct
-  passed on macOS ARM64 and x86-64 under Rosetta. Check native CI on both architectures before the ABI freeze.
-- PostgreSQL pools are released on close and failed open. Keep transactions on a single thread.
-- Integer modes are experimental. Run tests/modes.sh, tests/hot.sh, tests/export.sh and tests/shaders.sh together.
-  A Fledge function named checked or unchecked must be renamed. Use @export(checked) to keep an existing C symbol.
-- `array(2, [0])` now builds independent rows. For a shared row use `map(range(0, 2), i => row)`.
-  In both interpreters an integer grid can be replaced in a loop with a scalar update. See spec/memory.md.
-- Locked fetch works on a read-only project with vendored dependencies and an empty cache.
-- The memory tests have no known growth entries for run or release. Replacing a field of a fresh local in a
-  counted loop removed 40 interpreter entries. A direct setter on the same kind of local removed 40 more.
-  Both interpreters now reclaim discarded pushes on private stacks, removing another 40 entries.
-  Independent assignments to globals removed 40 more, including a generated JSON reader in fixed code.
-  A periodic store to a private array removed 40 more. The last full period of values stays live.
-  Writes to a field or cell of a fresh element removed another 80.
-  Bounded private queues and periodic writes to private maps removed the last 80.
-  Both interpreters passed all 838 cases on the local memory branch.
-  On the integrated build, VM zip.read and zip.read_max exceeded the short-run threshold
-  within the test margin. Both were below it on repeat and through 64,000 calls.
-  The growth suite now covers 840 cases. The private callback field in frame_value stays flat.
-  A leading text update in frame_replace also stays flat in all five modes through 320,000 rounds.
-  In the combined run sqlite.close in VM and sqlite.open, process.run and process.pipe in Tree
-  crossed the short-run threshold within the test margin. Both interpreters stayed below it
-  through 64,000 SQLite calls and 6,400 process calls in the longer checks.
-  Isolated calls with private callbacks stay flat through 40,000 rounds in both interpreters.
-  This includes calls with scalar or text inputs and standard math functions. The scores in
-  tests/rounds/isolated_text.fdg survive while temporary arrays are freed. Keep the guards for fixed
-  code, global state, threads and other foreign functions.
-  Check system callbacks separately.
-  The growth test does not replace a long-running server test.
-- Embedded reload can discard superseded code and its constants between calls. See spec/hot.md for limits.
-  Check suspended coroutines across two programs in tests/hot.sh before changing this rule.
-- The channel charts compare both Fledge builds with Go, Rust, C and C++ on elapsed time, CPU and p99.
-  Repeat on a quiet machine before the freeze.
+- Windows ARM64: tests/data/postgres_transactions failed once in CI and the cause was not found. Main tries the
+  connection again (ded7db5a), and CI has been green since.
+- Linux arm64: the HTTP test server failed once; 322 runs on the Mac did not repeat it. Perhaps the port was taken.
+- Intel Mac: the objc tests froze in about a third of the CI runs. Each part is a step of its own, which is a workaround.
+- #56 made the test with loops in functions use 14 MB instead of 257, but 0.39 s of CPU instead of 0.22, and reading JSON keys
+  0.040 s instead of 0.030 to 0.036. Look at both in the benchmark run.
+- TechEmpower db and fortunes still lose.
 
-## In main since the morning of 19 Dec
+Branches for 1.1, not for main before the tag: task-cancel (`cancel(t)` that ends waits; asking a task to stop is in 1.0),
+opt-pointer, map-cache, geometry-solids, verify, ai-bench, demo-aiverse, selfhost-probe, lent-wip.
+The branches of 21 to 24 Dec that the last handoff listed as not in main were checked on 25 Dec: they were older copies of
+commits that main has.
 
-`/tmp/fledge-land/log` on the Mac lists every landing (78 on this day). The main ones:
-
-- Merge batch 3 (21 branches) and rev2, the owner's second line of work; `internal/` folders; `for r in q` streaming loops.
-- Compile errors: a package that uses a capability it does not declare (FDG0028), changeable data shared with another
-  thread (FDG0012), an index that is always out of range (FDG0030). Values with C pointers stay on their thread.
-- Texts: two repairs for texts that were lost in loops (small files, `+=`), and repairs for faults that random tests found.
-- `parallel for`, first step: what a part stores through its own item stays (6c2629e3). It is not the complete rule.
-- AIVERSE shaders and texture tables (experimental); Metal tests on Intel and Apple Macs; bindings from windows-bindgen.
-- Windows: zip works, file names in any letters, paths over 260 characters.
-- Builds with GCC 11, clang 14 and glibc 2.34; clear time limits and SKIP lines in tests; CI in parts.
-- The website with docs, playground and all benchmark tables: https://chromealex.github.io/fledge/
-- Memory, steps 1 and 2: new values that calls give back, functions that store into the data of their parameters.
-- Memory, step 3: a function that a keep loop calls frees what it replaces in the caller's data, also a struct or array
-  from its own variable; a call of a function value whose functions all make what they give back gives new data
-  (tests/ok/keep_callee.fdg, tests/ok/keep_fn_value.fdg, tests/memory/callee.fdg and fn_value.fdg: 0.1 to 1 GB before,
-  1 MB now). What stays (spec/memory.md, Limits): function values that C gives or that give back data they got, and a
-  variable stored more than once or declared inside an `if` or a loop.
-
-## Open for 1.0
-
-| What | Owner | When |
-|---|---|---|
-| Full benchmark run on a quiet machine; README charts and the bench page (preliminary) | this handoff | 25 to 26 Dec |
-| Windows ARM64 CI: one failure of tests/data/postgres_transactions, cause unknown | co-http | 28 Dec |
-| TechEmpower db and fortunes rows still lose | io | 30 Dec |
-| Win or tie lost rows; a reason for each gap (`bench/losses.py`) | each thread for its tables | 28 Dec (risky), 30 Dec |
-| Intel Mac: the objc tests freeze in about a third of CI runs (each part is its own step, a workaround) | ci | before the freeze |
-| Branches with commits not in main by content: rel-d3d12-tables (6, logged as landed: check), media-tables2 (2), night-bench, object-layout2, simd-box, co-http, rel-agentapi (1 each) | their threads | 28 Dec |
-| Soak (tests/soak.py) and tests/threads.sh at 128 threads on fresh main | reliability | 29 Dec |
-| Full manual CI on main (`gh workflow run ci.yml --ref main -f systems=all`) | ci | 29 Dec, and on the release commit |
-| `std` into internal/, the freeze, bench/final.sh on the frozen commit, 24 h + 4 h random tests, evidence, readiness report | coordinator | 30 Dec to 2 Jan |
-| The owner's written yes, then the tag v1.0.0 | owner | 3 to 5 Jan |
-
-On branches for 1.1, not for main before the tag: task-cancel, opt-pointer, map-cache, geometry-solids, verify, ai-bench,
-demo-aiverse, io-pgdns (its 1.0 part landed as io-pgdns-r2), selfhost-probe.
-
-## Current preview limits
+## Known limits of 1.0
 
 - Memory in frames that the system calls (iOS, MTKView): lists, maps and texts replaced there live until the program
-  ends. The way around is `pop`. Fix before the 1.0 freeze.
-- A loop that stores a value in a second place and replaces it later may grow. Loops under `--interpret` need not be flat;
-  one known case for 1.1: a map in a struct field that a function fills and empties with `remove` (a cache with eviction)
-  keeps the arrays, maps and structs stored there in every mode; texts stay flat except under `--interpret` (spec/memory.md).
-  A second case: a loop that rebuilds a linked structure in older data and moves nodes between its parts (awfy Towers,
-  about 0.5 KB a round) keeps the old nodes until the loop ends (spec/memory.md).
+  ends. The way around is to use them again and empty them with `pop`. In 1.1.
+- What a loop does not free is in spec/memory.md, "Limits", and the cases that tests know in tests/growth_known.txt. The main ones:
+  a cache in a struct field that a function fills and empties with `remove`; linked structures whose nodes move between
+  parts (awfy Towers, about 0.5 KB a round); functions that recurse or return from inside a loop and store existing values.
+  Loops under `--interpret` need not be flat.
+- Large texts stored into older data stay until that data or the program ends (SPEC.md, "Limits of version 1.0"). Read a large
+  file once, before the loop, or store only what you need from it.
 - An object of a user's own C library stays in one task (FDG0012); other tasks talk to it through a channel.
 - Parallel loops can update an item's fields through helpers. The compiler checks aliases and rejects changes to
   shared data. Duplicate items in a loop that updates them give FDG1034. See spec/concurrency.md for limits.
@@ -184,6 +115,26 @@ contracts, the C interface, packages and permissions, conditional code, shaders,
 marked so in the list. The exported C ABI keeps its number check; a change gives a new number.
 `tests/stability.py` keeps the marks of the pages the same. When threads become stable: set the row `concurrency` to stable,
 take out its row of what may change, the mark in spec/concurrency.md and "(*experimental*)" in README.md.
+
+## The owner's decisions of 25 to 28 Dec
+
+- By 25 Dec: memory in frames that the system calls goes to 1.1, with the way around in the docs. This replaces the line of
+  20 Dec below.
+- 26 Dec: algorithms go into packages of the language; bignum, glyphs, zstd, decimate and unwrap are in 1.0.
+- 27 Dec: finished work is merged into main without asking again («И вливай все в мейн без доп запросов»). The tag still
+  needs a written yes.
+- 27 Dec: all open issues go into 1.0 («Давай все в 1.0»). Done.
+- 27 Dec: the benchmark run moved to 01:00 on 29 Dec. The published tables come from the Mac only; the Windows PC is for tests.
+
+## The owner's decisions of 21 Dec
+
+- Release = git tag only: no signed or notarized binaries and no publication; notarytool and changes to the live fledge-index are not needed.
+- Benchmarks: since 22 Dec the tag no longer waits until every comparison is won or tied; lost rows go to 1.1 with a reason.
+- WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU.
+- The third step of memory (loops that call function values, replacing inside a called function) is in 1.0.
+- Threads: left to us; they stay preview in 1.0 and become stable in 1.x after the sharing check and 128 threads.
+- No own ChaCha20; encryption stays libsodium. C ABI 1 stays and is checked, but is experimental in 1.0 (22 Dec: a change gives a new number). The short forms of spec/short.md are in 1.0.
+- @verify (Z3) goes to 1.1, on claude/verify.
 
 ## The owner's decisions of 19 Dec
 
@@ -210,16 +161,6 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 - From 18 Dec and still valid: value structs and interfaces as recommended, `fs.write`/`fs.append`, no memory caps or
   watchdogs, tag only after the random tests, AIVERSE moves to Fledge after 1.0.
 
-## The owner's decisions of 21 Dec
-
-- Release = git tag only: no signed or notarized binaries and no publication; notarytool and changes to the live fledge-index are not needed.
-- Benchmarks: since 22 Dec the tag no longer waits until every comparison is won or tied; lost rows go to 1.1 with a reason.
-- WARP, software renderers and phone emulators are enough; no Windows PC with a GPU and no Intel Mac with its own GPU.
-- The third step of memory (loops that call function values, replacing inside a called function) is in 1.0.
-- Threads: left to us; they stay preview in 1.0 and become stable in 1.x after the sharing check and 128 threads.
-- No own ChaCha20; encryption stays libsodium. C ABI 1 stays and is checked, but is experimental in 1.0 (22 Dec: a change gives a new number). The short forms of spec/short.md are in 1.0.
-- @verify (Z3) goes to 1.1, on claude/verify.
-
 ## Plan for 1.1
 
 The compiler written in Fledge stays in 1.1. Start after 1.0. First build a subset that compiles itself,
@@ -245,11 +186,16 @@ parts (awfy Towers). Ways: ownership of a linked structure in own.rs, or a colle
 
 ## Waiting on the owner
 
-1. The written go-ahead to tag v1.0.0, after the readiness report.
+1. By the end of 28 Dec: read spec/strings.md and spec/values.md.
+2. Before 00:55 on 29 Dec: a quiet Mac until about 10:30.
+3. Pull request #61 and the shader branches: 1.0 or 1.1.
+4. The written go-ahead to tag v1.0.0, after the readiness report.
 
 ## Rules
 
-- Into main only with `~/Projects/fledge-wt/land`; never force-push main. No PR unless asked.
+- Two ways into main: on the Mac `~/Projects/fledge-wt/land`, elsewhere a pull request that is merged when its CI is green. Take
+  the newest main into the branch first. Never force-push main.
+- `[macos]` in the message of the last commit makes CI run the macOS jobs for a branch.
 - Destructive or irreversible steps, downloads, tagging and publishing need the owner's explicit yes.
 - The repository is public: details of security faults stay out of commits, tests and messages until the repair is in main.
 - Builds and worktrees go to /Volumes/KINGSTON. Leave Bunker Wars, the caches of npm, gradle and nuget, the simulators and
@@ -267,6 +213,7 @@ parts (awfy Towers). Ways: ownership of a linked structure in own.rs, or a colle
 - Final benchmarks: `bench/final.sh`, 8 to 9 hours, from a commit with the steady clock, 20 GB free on KINGSTON.
 - Final random tests: `python3 tools/difffuzz/final.py prepare --commit HASH`, then
   `caffeinate -is python3 tools/difffuzz/final.py run`.
+  For http and websocket: `FUZZ_SECONDS=14400 tests/fuzz.sh` (`FUZZ_JOBS=4` for more at once).
 - Release: RELEASE-1.0.md, "Release itself". With the owner's yes, push the tag v1.0.0 and check its release run
   (`release_evidence.py check --tag v1.0.0`). Its draft job attaches the standings of the benchmarks
   (bench/losses.py); the draft is not published.
