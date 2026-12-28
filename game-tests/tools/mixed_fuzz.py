@@ -51,7 +51,7 @@ fn see(g: Game, s: State) {
 	}
 }
 ''')
-o=[]; cnt=[0]
+cnt=[0]; OLD=r.choice([.05,.05,.3,.7,1])
 def unit(): return c(['u','v','g.units[i%4]','g.units[(i+1)%4]'])
 def ints(new): return c(['path(i)','[i, 1]','copy(u.path)','v.path[0..len(v.path)/2]','map(u.path, x => x+1)','filter(v.path, x => x%2==0)','[]']) if new else c(['u.path','v.path','u.bag.xs','ps'])
 def bg(new): return c(['bag(i)','deep(i)','Bag { n: i, xs: [i], name: "n", back: none }',f'Bag {{ n: 1, xs: {ints(1)}, name: "m"+str(i), back: none }}']) if new else c(['u.bag','v.bag','g.bags[i%3]','bb'])
@@ -62,15 +62,16 @@ def cond(): return c(['i%2==0','i%3==0','len(u.path)>2','v.id>1','g.sum%3==0'])
 def val(d,style):
     k=r.random()
     if d<3 and k<.55: return f'{cond()} ? {val(d+1,style)} : {val(d+1,style)}'
-    if k<.62: return c(['u.state','v.last','g.best'])
+    if r.random()<OLD: return c(['u.state','v.last','g.best','v.state'])
     return lit(style)
+def bags(d=0): return f'{cond()} ? {bags(d+1)} : {bags(d+1)}' if d==0 or d<3 and r.random()<.4 else bg(r.random()>OLD)
 def stmts(d=0):
     k=r.randrange(12); style=c([1,1,1,.8,.5]); to=c(['u.state','u.state','u.last','v.state','g.best','g.units[i%4].last'])
     if k<5: return f'{to} = {val(0,style)}'
     if k==5: return f'match i%4 {{ 0 => {{ {to} = {val(1,style)} }} 1 => {{ {to} = {val(1,style)} }} _ => {{}} }}'
     if k==6: cnt[0]+=1; return f'let m{cnt[0]} = {val(0,style)}\n\t\t{to} = m{cnt[0]}\n\t\tsee(g, m{cnt[0]})'
     if k==7: return f'push(u.log, {val(0,style)})\n\t\tif len(u.log)>4 {{ {c(["u.log = []","remove(u.log, 0)","pop(u.log)","u.log = u.log[2..]"])} }}'
-    if k==8: return c([f'u.path = {cond()} ? {ints(1)} : {ints(r.random()<.8)}',f'u.bag = {cond()} ? {bg(1)} : {bg(r.random()<.8)}',f'u.bag = Bag {{ n: i, xs: {ints(1)}, name: "k", back: {cond()} ? none : {c(["bag(i)","u.bag","deep(i)"])} }}',f'u.bag = spare(u, i) ?? {bg(r.random()<.7)}',f'u.spare = {cond()} ? none : some_bag(i)'])
+    if k==8: return c([f'u.path = {cond()} ? {ints(1)} : {ints(r.random()<.8)}',f'u.bag = {bags()}',f'g.bags[i%3] = {bags()}',f'u.bag = Bag {{ n: i, xs: {ints(1)}, name: "k", back: {cond()} ? none : {c(["bag(i)","u.bag","deep(i)"])} }}',f'u.bag = spare(u, i) ?? {bg(r.random()<.7)}',f'u.spare = {cond()} ? none : some_bag(i)'])
     if k==9: return c(['push(u.path, i)\n\t\tif len(u.path)>9 { u.path = [] }','g.bags[i%3] = bag(i)','push(ps, 7)\n\t\tif len(ps)>12 { u.path = [1] }'])
     if k==10: cnt[0]+=1; return f'let n{cnt[0]} = i%4\n\t\t{to} = match n{cnt[0]} {{ 0 => {lit(style)}, 1 => {lit(style)}, _ => {lit(style)} }}'
     return f'if {cond()} {{ {stmts(d+1)} }}' if d<2 else f'{to} = {lit(1)}'

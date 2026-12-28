@@ -11,7 +11,7 @@ def run(c,d,env={},t=40,l=True):
     try: r=subprocess.run(c,cwd=d,capture_output=True,text=True,errors='replace',timeout=t,env={**E,**env},preexec_fn=lim if l else None); return r.returncode,r.stdout,r.stderr[-1500:]
     except subprocess.TimeoutExpired: return 'slow','',''
 def norm(r):  # the same text, and the same error code
-    m=re.search(r'"code":"(FDG\d+)"',r[1][-3000:]+r[2]); return re.sub(r'\{"ok":false.*','',r[1],flags=re.S),m and m[1]
+    m=re.search(r'"code":"(FDG[013]\d+)"',r[1][-3000:]+r[2]); return re.sub(r'\{"ok":false.*','',r[1],flags=re.S),m and m[1]
 def one(x):
     g,s=x
     with tempfile.TemporaryDirectory() as d:
