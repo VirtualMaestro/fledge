@@ -1,0 +1,91 @@
+// what an engine asks of its scripts, tick after tick; the host is long.c
+fn numbers(t: int) -> int {
+	var n = t
+	for i in 0..20 { n = (n*31+i)%1000003 }
+	return n
+}
+
+fn texts(name: str, t: int) -> str {
+	let parts = map(range(0, 5), i => name+" "+str(t+i))
+	return join(parts, ", ")
+}
+
+fn move(u: Unit, t: int) {
+	u.x += f32(t%7)*0.25
+	u.z -= f32(t%5)*0.5
+	u.hp = u.hp>0 ? u.hp-t%3 : 100
+}
+
+fn think(us: [Unit], t: int) -> int {
+	let near: {int: [int]} = {}
+	for i in 0..len(us) {
+		let c = int(us[i].x)%8
+		if !has(near, c) { near[c] = [] }
+		push(near[c], i)
+	}
+	let names = map(keys(near), k => $"cell {k}: {len(near[k])}")
+	sort(names)
+	var n = len(join(names, ";"))
+	for u in filter(us, u => u.hp>50) { u.hp -= 1; n += u.hp }
+	us[t%len(us)].alive = !us[t%len(us)].alive
+	return n
+}
+
+fn grow(us: [int], t: int) -> int {
+	for i in 0..50 { push(us, t+i) }
+	return len(us)+us[len(us)-1]
+}
+
+fn back(t: int) -> int {
+	let u = unit(t%4)
+	say($"tick {t} of {u.hp}")
+	return again("numbers", t)+u.hp
+}
+
+fn wrong(t: int) -> int {
+	let xs = map(range(0, 30), i => "item "+str(i+t))
+	return len(xs[t%5+30])
+}
+
+fn refused(t: int) -> int {
+	let xs = map(range(0, 30), i => "item "+str(i+t))
+	no(xs[3])
+	return len(xs)
+}
+
+fn made(t: int) -> [int] = map(range(0, 20), i => i*t)
+
+fn made_unit(t: int) -> Unit = Unit { x: f32(t), z: 1.5, hp: t%100, team: 2, alive: true }
+
+fn texture(t: int) -> int {
+	let a = load("tex "+str(t%9))
+	let b = load("other")
+	return size(a)+size(b)
+}
+
+fn patrol(id: int) -> int {
+	var n = id
+	let seen = [str(id)]
+	for i in 0..3 {
+		push(seen, $"point {i} of {id}")
+		n += pause(i)
+	}
+	return n+len(join(seen, " "))
+}
+
+fn spin(t: int) -> int {
+	let xs: [str] = []
+	var i = t
+	while i>=0 {
+		if len(xs)<100 { push(xs, "round "+str(i)) }
+		i += 1
+		if i>2000000000 { i = 0 }
+	}
+	return len(xs)
+}
+
+fn hold(t: int) -> int {
+	let xs: [str] = []
+	while len(xs)>=0 { push(xs, "round "+str(t+len(xs))) }
+	return len(xs)
+}
