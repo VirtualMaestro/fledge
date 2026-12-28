@@ -131,9 +131,27 @@ fn _turned_by(points: [space.Vec], u, v, axis: space.Vec, t: f64) -> space.Turne
 
 // The points that can touch a box with this axis: the corners seen along it, and the lowest and the highest.
 fn _rim(points: [space.Vec], u, v, axis: space.Vec) -> [space.Vec] {
-	let order = range(0, len(points))
 	let x = map(points, p => space.dot(p, u))
 	let y = map(points, p => space.dot(p, v))
+	// What is inside of the four points farthest to each side is no corner.
+	let far = [0, 0, 0, 0] // left, down, right, up
+	for i in 0..len(points) {
+		if x[i]<x[far[0]] { far[0] = i }
+		if y[i]<y[far[1]] { far[1] = i }
+		if x[i]>x[far[2]] { far[2] = i }
+		if y[i]>y[far[3]] { far[3] = i }
+	}
+	let order: [int] = []
+	for i in 0..len(points) {
+		for k in 0..4 {
+			let a = far[k]
+			let b = far[(k+1)%4]
+			if (x[b]-x[a])*(y[i]-y[a])-(y[b]-y[a])*(x[i]-x[a])<=0.0 {
+				push(order, i)
+				break
+			}
+		}
+	}
 	sort_by(order, (a, b) => x[a]<x[b]||x[a]==x[b]&&(y[a]<y[b]||y[a]==y[b]&&a<b))
 	let out: [space.Vec] = []
 	for side in 0..2 {

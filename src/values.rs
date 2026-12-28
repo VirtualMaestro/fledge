@@ -91,7 +91,7 @@ pub fn decide(p: &mut Prog) {
     for e in 0..p.enums.len() {
         let en = &p.enums[e];
         let tys: Vec<Ty> = en.variants.iter().flat_map(|v| v.tys.clone()).collect();
-        if tys.is_empty() || seen_enums[e] || !tys.iter().all(|t| scalar(t) || matches!(t, Ty::Struct(j) if value[*j])) {
+        if tys.is_empty() || seen_enums[e] || !tys.iter().all(|t| scalar(t) || t.is_128() || matches!(t, Ty::Struct(j) if value[*j])) {
             continue;
         }
         let mut l = Layout::sized(&sizes(p, &tys, &value, &[]), 4);
