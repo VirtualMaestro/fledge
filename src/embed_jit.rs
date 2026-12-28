@@ -7,7 +7,7 @@
 //! Limits of steps and time and fledge_interrupt need the interpreter: machine code does not count steps.
 use crate::ast::{Prog, B};
 use crate::embed::{error, of_raw, raw, Native, Sh, Sig, Stop};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use crate::interp::{Deny, V};
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
@@ -35,11 +35,16 @@ macro_rules! denied {
     ($($k:literal),*) => { [$({ extern "C" fn d() { unsafe { tn_panic(27, 0, $k, 0) } } d as extern "C" fn() }),*] };
 }
 const DENIED: [extern "C" fn(); 2] = denied!(0, 1);
+/// How many handlers have been given away so far: a server may call one after fledge_free, see `Jit::keep`.
+static HANDED: AtomicU64 = AtomicU64::new(0);
 /// tn_conc for embedded programs: only the copy of a handler for http.start and the like, which starts no thread
 extern "C" fn conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64 {
     unsafe {
         match op as i128 == crate::ast::op::HAND {
-            true => tn_conc(op, a, b, c, d),
+            true => {
+                HANDED.fetch_add(1, Relaxed);
+                tn_conc(op, a, b, c, d)
+            }
             false => tn_panic(27, 0, crate::caps::NO_THREADS, 0),
         }
     }
@@ -51,7 +56,10 @@ extern "C" {
 }
 
 pub struct Jit {
-    _module: JITModule,
+    /// None only while it is dropped
+    module: Option<JITModule>,
+    /// a call has started a server: its threads may still run this code after fledge_free
+    keep: AtomicBool,
     /// per function: the address of its entry, or 0
     entries: Vec<usize>,
     /// the table of traps, for tn_set_traps
@@ -60,6 +68,15 @@ pub struct Jit {
 // The code is made once and only read after.
 unsafe impl Send for Jit {}
 unsafe impl Sync for Jit {}
+
+/// Cranelift never frees finished code by itself: a host that compiles a script again after each edit would keep them all.
+impl Drop for Jit {
+    fn drop(&mut self) {
+        if let (Some(m), false) = (self.module.take(), *self.keep.get_mut()) {
+            unsafe { m.free_memory() };
+        }
+    }
+}
 
 const I: Type = types::I64;
 
@@ -217,7 +234,7 @@ impl Jit {
             entries[i] = m.get_finalized_function(e) as usize;
         }
         let traps = m.get_finalized_data(c.traps).0;
-        Ok(Jit { _module: m, entries, traps })
+        Ok(Jit { module: Some(m), keep: AtomicBool::new(false), entries, traps })
     }
 
     /// Call function `i` with `vals` (of shapes `params`) inside a call (embed::enter).
@@ -243,10 +260,14 @@ impl Jit {
             tn_embed_traps();
         }
         let old = unsafe { tn_embed_set_traps(self.traps) };
+        let handed = HANDED.load(Relaxed);
         let before = JCALL.replace((entry, words.as_ptr(), &mut out));
         let e = unsafe { tn_catch(jit_one) };
         after_call(before);
         unsafe { tn_embed_set_traps(old) };
+        if HANDED.load(Relaxed) != handed {
+            self.keep.store(true, Relaxed);
+        }
         if e.is_null() {
             Ok(of_raw(out, ret))
         } else {

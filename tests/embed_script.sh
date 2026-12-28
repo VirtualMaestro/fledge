@@ -63,6 +63,52 @@ case "$out" in
 "200 from the handler"*'"code":"FDG1027"'*'`spawn` and `parallel` do not run'*) ;;
 *) echo "FAIL server in machine code: $out"; bad=1 ;;
 esac
+# fledge_free gives the machine code back: a host that compiles a script again after each edit keeps its size. A server
+# that a script started goes on after fledge_free, so its code stays
+cat > "$dir/code.c" <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/resource.h>
+#include "fledge.h"
+static long peak(void) { // KB
+    struct rusage r;
+    getrusage(RUSAGE_SELF, &r);
+#ifdef __APPLE__
+    return r.ru_maxrss / 1024;
+#else
+    return r.ru_maxrss;
+#endif
+}
+static const char *serve = "use http\nfn start(word: str) -> int {\n\tif let s = http.start(0, r => http.text(200, word+\" \"+r.path)) { return s.port }\n\treturn 0\n}\n";
+static const char *ask = "use http\nfn ask(port: int, i: int) -> str {\n\tif let r = http.get($\"http://127.0.0.1:{port}/{i}\") { return r.body }\n\treturn \"no answer\"\n}\n";
+int main(void) {
+    char *err = 0, *many = malloc(1 << 16), *at = many;
+    for (int i = 0; i < 100; i++) at += sprintf(at, "fn f%d(t: int) -> int {\n\tlet xs = map(range(0, 9), i => \"item %d \"+str(i+t))\n\tvar n = 0\n\tfor x in xs { n += len(x) }\n\treturn n\n}\n", i, i);
+    fledge_context *c = fledge_context_new();
+    if (fledge_context_jit(c, 1) || fledge_allow(c, "all", 0)) return 2;
+    fledge_program *s = fledge_context_compile(c, serve, &err), *q = fledge_context_compile(c, ask, &err);
+    if (!s || !q) { puts(err); return 3; }
+    fledge_value word = fledge_str("still here"), port, a[2], v;
+    if (fledge_call(s, "start", &word, 1, &port, &err)) { puts(err); return 4; }
+    fledge_free(s);
+    long early = 0;
+    for (int i = 0; i < 440; i++) {
+        if (i == 40) early = peak();
+        fledge_program *p = fledge_context_compile(c, many, &err);
+        a[0] = fledge_int(i);
+        if (!p || fledge_call(p, "f7", a, 1, &v, &err)) { puts(err); return 5; }
+        fledge_free(p);
+    }
+    if (peak() - early > 6000) printf("400 programs more: %ld KB more\n", peak() - early);
+    a[0] = fledge_int(port.i); a[1] = fledge_int(7);
+    if (fledge_call(q, "ask", a, 2, &v, &err)) { puts(err); return 6; }
+    printf("%.*s\n", (int)v.len, v.s);
+    return 0;
+}
+C
+cc -O2 -I"$root/include" "$dir/code.c" "$lib" $libs -o "$dir/code" || { echo "FAIL build code"; bad=1; }
+out=$(limit 120 "$dir/code" 2>&1)
+[ "$out" = "still here /7" ] || { echo "FAIL machine code after fledge_free: $out"; bad=1; }
 # a coroutine that waits in a transaction of sqlite keeps it when it goes on on another thread, and one that is freed
 # there gives it back
 cat > "$dir/tx.c" <<'C'
