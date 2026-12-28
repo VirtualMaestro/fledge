@@ -1,5 +1,5 @@
-// Ways over a sphere, such as a planet: `use navigation/sphere`. The cells are hexagons and twelve pentagons of nearly
-// the same size, so no direction is better than another. All costs come from whole numbers: results are the same on
+// Ways over a sphere, such as a planet: `use navigation/sphere`. The cells of `sphere` are hexagons and twelve pentagons of
+// nearly the same size, so no direction is better than another. Those of `cube` are the squares of a grid on each side of a cube. All costs come from whole numbers: results are the same on
 // every machine.
 use collections
 use flock
@@ -14,14 +14,16 @@ value struct _Point {
 }
 
 struct Sphere {
-	frequency: int
+	frequency: int // cells along an edge
 	grid: navigation.Grid // `grid.cost` of each cell, 0 is blocked; links as on a grid
 	_center: [_Point]
 	_first: [int] // of each cell in `_to`
 	_to: [int]
 	_far: [long] // the distance to each neighbour, rounded down
 	_shortest: long
-	_faces: [_Point] // the middle of each of 20 parts
+	_side: [int] // on a cube two for each neighbour: the cells beside a diagonal step, else -1
+	_edges: [long] // on a cube the lines between cells, seen from its middle; UNIT is the end of a side
+	_faces: [_Point] // the middle of each part
 	_starts: [int] // and a cell there
 }
 
@@ -122,7 +124,7 @@ fn sphere(frequency: int) -> Sphere? {
 	let n = len(m.points)
 	let cost: [u8] = array(n, 1)
 	let grid = navigation.grid(n, 1, cost)?
-	let s = Sphere { frequency: frequency, grid: grid, _center: map(m.points, _unit), _first: [0], _to: [], _far: [], _shortest: 1000000, _faces: faces, _starts: starts }
+	let s = Sphere { frequency: frequency, grid: grid, _center: map(m.points, _unit), _first: [0], _to: [], _far: [], _shortest: 1000000, _side: [], _edges: [], _faces: faces, _starts: starts }
 	for u in 0..n {
 		sort(beside[u])
 		for v in beside[u] {
@@ -148,6 +150,83 @@ fn _pair(beside: [[int]], a, b: int) {
 	if !contains(beside[b], a) { push(beside[b], a) }
 }
 
+// ---- The cells of a cube ----
+
+// The sides of a cube: where they are, and the directions of x and y on them. Each number plus 1 in 2 bits, 18 for a side.
+const _SIDES: long = 0x25599465511156
+const _SIDES_3: long = 0x11505456945591 // from side 3 on
+
+fn _axis(face, i: int) -> _Point {
+	let all = (face<3 ? _SIDES : _SIDES_3)>>face%3*18+i*6
+	return _Point { x: (all&3)-1, y: (all>>2&3)-1, z: (all>>4&3)-1 }
+}
+
+fn _sum(a: _Point, x: long, b: _Point, y: long, c: _Point, z: long) -> _Point {
+	return _Point { x: a.x*x+b.x*y+c.x*z, y: a.y*x+b.y*y+c.y*z, z: a.z*x+b.z*y+c.z*z }
+}
+
+// UNIT*tan(x) for x from -pi/4 to pi/4, only by operations that are the same on every machine.
+fn _tangent(x: f64) -> long {
+	let y = x*x
+	return long(floor(65536.0*x/(1.0-y/(3.0-y/(5.0-y/(7.0-y/(9.0-y/(11.0-y/(13.0-y/15.0)))))))+0.5))
+}
+
+// The cell `dx`, `dy` away, also over the edge to another side; -1 beyond a corner of the cube.
+fn _over(size, cell, dx, dy: int) -> int {
+	let face = cell/(size*size)
+	let p = 2*(cell%size+dx)+1-size
+	let q = 2*(cell/size%size+dy)+1-size
+	let out = abs(p)>size
+	if !out&&abs(q)<=size { return cell+dy*size+dx }
+	if out&&abs(q)>size { return -1 }
+	// What is beyond the edge goes down the next side.
+	let far = out ? p : q
+	let to = far>0 ? 1 : -1
+	let over = _axis(face, out ? 1 : 2)
+	let at = _sum(over, to*size, _axis(face, 0), 2*size-far*to, _axis(face, out ? 2 : 1), out ? q : p)
+	for i in 0..6 {
+		if _dot(_axis(i, 0), over)==to { return i*size*size+int((_dot(at, _axis(i, 2))+size-1)/2)*size+int((_dot(at, _axis(i, 1))+size-1)/2) }
+	}
+	return -1
+}
+
+// A sphere from a cube with size*size cells on each side, each with cost 1: cell x, y of side s is s*size*size+y*size+x. The sides look
+// to +x, -x, +y, -y, +z, -z. A cell has 8 neighbours, at the corners of the cube 7. A diagonal step needs both cells beside it open.
+// None if size is not from 1 to FINEST.
+fn cube(size: int) -> Sphere? {
+	if size<1||size>FINEST { return none }
+	let n = 6*size*size
+	let cost: [u8] = array(n, 1)
+	let grid = navigation.grid(n, 1, cost)?
+	let bent = map(range(0, size), i => _tangent(0.7853981633974483*f64(2*i+1-size)/f64(size)))
+	let center = map(range(0, n), c => _unit(_sum(_axis(c/(size*size), 0), UNIT, _axis(c/(size*size), 1), bent[c%size], _axis(c/(size*size), 2), bent[c/size%size])))
+	let edges = map(range(0, size+1), i => _tangent(0.7853981633974483*f64(2*i-size)/f64(size)))
+	let s = Sphere { frequency: size, grid: grid, _center: center, _first: [0], _to: [], _far: [], _shortest: 1000000, _side: [], _edges: edges, _faces: [], _starts: [] }
+	for u in 0..n {
+		for k in 0..9 {
+			let dx = k%3-1
+			let dy = k/3-1
+			if k==4 { continue }
+			let v = _over(size, u, dx, dy)
+			if v<0 { continue }
+			let far = _distance(center[u], center[v])
+			push(s._to, v)
+			push(s._far, far)
+			s._shortest = min(s._shortest, far)
+			push(s._side, dx!=0&&dy!=0 ? _over(size, u, dx, 0) : -1)
+			push(s._side, dx!=0&&dy!=0 ? _over(size, u, 0, dy) : -1)
+		}
+		push(s._first, len(s._to))
+	}
+	return s
+}
+
+// Whether the step to neighbour j of `_to` touches no blocked cell beside it. The same for the step back.
+fn _passes(s: Sphere, j: int) -> bool {
+	if len(s._side)==0||s._side[2*j]<0 { return true }
+	return s.grid.cost[s._side[2*j]]!=0&&s.grid.cost[s._side[2*j+1]]!=0
+}
+
 fn cells(s: Sphere) -> int {
 	return len(s._center)
 }
@@ -164,10 +243,35 @@ fn cell_at(s: Sphere, direction: flock.Vec) -> int {
 	return _nearest(s, _Point { x: long(floor(direction.x*by+0.5)), y: long(floor(direction.y*by+0.5)), z: long(floor(direction.z*by+0.5)) })
 }
 
+// The cell of a cube that a direction goes through. Of two sides or cells that it touches x goes before y and z, and the larger.
+fn _through(s: Sphere, d: _Point) -> int {
+	let x = abs(d.x)
+	let y = abs(d.y)
+	let z = abs(d.z)
+	let axis = x>=y&&x>=z ? 0 : y>=z ? 1 : 2
+	let face = 2*axis+int((axis==0 ? d.x : axis==1 ? d.y : d.z)<0)
+	let far = max(max(max(x, y), z), 1)
+	return (face*s.frequency+_between(s, _dot(d, _axis(face, 2)), far))*s.frequency+_between(s, _dot(d, _axis(face, 1)), far)
+}
+
+fn _between(s: Sphere, at, far: long) -> int {
+	let place = at*UNIT/far
+	var low = 0
+	var high = s.frequency
+	while high-low>1 {
+		let middle = (low+high)/2
+		if s._edges[middle]<=place { low = middle } else { high = middle }
+	}
+	return low
+}
+
 // Goes from the middle of a part to the cell whose center is nearest.
-fn _nearest(s: Sphere, d: _Point) -> int {
+fn _nearest(s: Sphere, direction: _Point) -> int {
+	var d = direction
+	if len(s._edges)>0 { return _through(s, d) }
+	while max(max(abs(d.x), abs(d.y)), abs(d.z))>=16777216 { d = _Point { x: d.x>>1, y: d.y>>1, z: d.z>>1 } }
 	var face = 0
-	for i in 1..20 {
+	for i in 1..len(s._faces) {
 		if _dot(s._faces[i], d)>_dot(s._faces[face], d) { face = i }
 	}
 	var at = s._starts[face]
@@ -187,7 +291,7 @@ fn _nearest(s: Sphere, d: _Point) -> int {
 	return at
 }
 
-// The 5 or 6 cells beside a cell.
+// The cells beside a cell: 5 or 6, on a cube 7 or 8.
 fn neighbours(s: Sphere, cell: int) -> [int] {
 	return s._to[s._first[cell]..s._first[cell+1]]
 }
@@ -299,7 +403,7 @@ fn _find(s: Sphere, start, goal, most: int, mask: _Mask) -> Path {
 		if !_allows(mask, u) { continue }
 		for j in s._first[u]..s._first[u+1] {
 			let v = s._to[j]
-			if g.cost[v]!=0&&_allows(mask, v) { _offer(s, q, bound, v, cost+(s._far[j]+1)*g.cost[v], u, -1) }
+			if g.cost[v]!=0&&_passes(s, j)&&_allows(mask, v) { _offer(s, q, bound, v, cost+(s._far[j]+1)*g.cost[v], u, -1) }
 		}
 		for j in navigation._leaving(g, u) {
 			if navigation._usable(g, j)&&_allows(mask, g.edges[j].to) { _offer(s, q, bound, g.edges[j].to, cost+g.edges[j].cost, u, j) }
@@ -343,7 +447,7 @@ fn distances(s: Sphere, goals: [int]) -> [long] {
 		for j in s._first[u]..s._first[u+1] {
 			let v = s._to[j]
 			let c = cost+(s._far[j]+1)*g.cost[u]
-			if g.cost[v]!=0&&c<far[v] {
+			if g.cost[v]!=0&&c<far[v]&&_passes(s, j) {
 				far[v] = c
 				push(open, navigation._entry(c, 0, v))
 			}
@@ -368,7 +472,7 @@ fn next(s: Sphere, distance: [long], cell: int) -> int {
 	if distance[cell]==best { return -1 }
 	for j in s._first[cell]..s._first[cell+1] {
 		let v = s._to[j]
-		if distance[v]<distance[cell]&&distance[v]+(s._far[j]+1)*g.cost[v]<best {
+		if distance[v]<distance[cell]&&distance[v]+(s._far[j]+1)*g.cost[v]<best&&_passes(s, j) {
 			best = distance[v]+(s._far[j]+1)*g.cost[v]
 			to = v
 		}
@@ -403,8 +507,7 @@ fn walk(s: Sphere, a, b: int) -> Walk {
 	if n>_LONGEST { return w }
 	var at = a
 	for i in 1..int(n)+1 {
-		var d = _Point { x: p.x*(n-i)+q.x*i, y: p.y*(n-i)+q.y*i, z: p.z*(n-i)+q.z*i }
-		while max(max(abs(d.x), abs(d.y)), abs(d.z))>=16777216 { d = _Point { x: d.x>>1, y: d.y>>1, z: d.z>>1 } }
+		let d = _Point { x: p.x*(n-i)+q.x*i, y: p.y*(n-i)+q.y*i, z: p.z*(n-i)+q.z*i }
 		let c = _nearest(s, d)
 		if c==at { continue }
 		let step = _step(s, at, c)
@@ -421,7 +524,7 @@ fn walk(s: Sphere, a, b: int) -> Walk {
 fn _step(s: Sphere, a, b: int) -> long {
 	if s.grid.cost[b]==0 { return -1 }
 	for j in s._first[a]..s._first[a+1] {
-		if s._to[j]==b { return (s._far[j]+1)*s.grid.cost[b] }
+		if s._to[j]==b&&_passes(s, j) { return (s._far[j]+1)*s.grid.cost[b] }
 	}
 	return -1
 }
@@ -480,7 +583,7 @@ fn levels(s: Sphere) -> Levels {
 	let l = Levels { fine: s, _coarse: [], _up: [] }
 	for i in 1..4 {
 		if s.frequency>>i<2 { break }
-		if let c = sphere(s.frequency>>i) {
+		if let c = len(s._side)>0 ? cube(s.frequency>>i) : sphere(s.frequency>>i) {
 			// from level to level, so that each cell has one parent
 			var lower = s
 			if i>1 { lower = l._coarse[i-2] }
@@ -617,4 +720,61 @@ test "long ways" {
 	for c in neighbours(s, b) { s.grid.cost[c] = 0 }
 	refresh(l)
 	assert !(far_path(l, a, b, 1000000)?).reached
+}
+
+test "cells of a cube" {
+	assert cube(0)==none&&cube(FINEST+1)==none
+	for n in [1, 2, 3, 8, 13] {
+		let s = cube(n)?
+		assert cells(s)==6*n*n&&len(s._to)==(n==1 ? 24 : 48*n*n-24)
+		for c in 0..cells(s) {
+			assert cell_at(s, center(s, c))==c
+			let beside = neighbours(s, c)
+			for i in 0..len(beside) {
+				assert contains(neighbours(s, beside[i]), c)
+				for k in i+1..len(beside) { assert beside[i]!=beside[k] }
+			}
+			for j in s._first[c]..s._first[c+1] { // both cells beside a diagonal touch both of its ends
+				if s._side[2*j]<0 { continue }
+				for x in [s._side[2*j], s._side[2*j+1]] { assert contains(beside, x)&&contains(neighbours(s, s._to[j]), x) }
+			}
+		}
+	}
+	let s = cube(12)?
+	for face in 0..6 { // a point near each corner of a cell, inside of it
+		for i in 0..144 {
+			let x = f64(i%12)+(i%5<2 ? 0.02 : 0.98)
+			let y = f64(i/12)+(i%7<3 ? 0.02 : 0.98)
+			let bent: fn(f64) -> long = v => _tangent(0.7853981633974483*(2.0*v-12.0)/12.0)
+			let d = _sum(_axis(face, 0), UNIT, _axis(face, 1), bent(x), _axis(face, 2), bent(y))
+			assert _nearest(s, d)==face*144+i
+		}
+	}
+}
+
+test "ways over a cube" {
+	let s = cube(16)?
+	let north = cell_at(s, flock.vec(0.01, 0.01, 1.0))
+	let south = cell_at(s, flock.vec(0.01, 0.01, -1.0))
+	let p = path(s, north, south, 100000)?
+	assert p.reached&&p.cost>3*UNIT&&p.cost<4*UNIT&&distances(s, [south])[north]==p.cost
+	// two blocked cells that touch at a corner stop a diagonal step
+	for x in 0..16 {
+		for face in [0, 1, 2, 3] {
+			for y in 0..16 {
+				let c = face*256+y*16+x
+				if abs(center(s, c).z)<0.09 { s.grid.cost[c] = 0 }
+			}
+		}
+	}
+	assert !(path(s, north, south, 100000)?).reached&&distances(s, [south])[north]==navigation.INFINITE
+	let gap = cell_at(s, flock.vec(1.0, 0.03, 0.05))
+	let other = cell_at(s, flock.vec(1.0, 0.03, -0.05))
+	s.grid.cost[gap] = 1
+	s.grid.cost[other] = 1
+	let around = path(s, north, south, 100000)?
+	assert around.reached&&contains(around.cells, gap)&&contains(around.cells, other)
+	let short = pull(s, around, 100)
+	assert short.cost<=around.cost&&len(short.cells)<len(around.cells)
+	assert (far_path(levels(s), north, south, 100000)?).reached
 }

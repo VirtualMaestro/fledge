@@ -200,6 +200,8 @@ fn main() {
 
 - `sphere(n)` has 10*n*n+2 cells, hexagons and twelve pentagons of nearly the same size. `s.grid.cost` has their costs,
   0 is blocked; links are added to `s.grid`
+- `cube(n)` has n*n square cells on each of six sides, for a world that is made of square pieces. All below works on it too. A
+  diagonal step needs both cells beside it open
 - `path`, `distances`, `next`, `sight`, `pull`: as on a grid; `walk` gives the cells on the shortest arc. `levels` and
   `far_path` find long ways faster, call `refresh` after a change
 - `sphere_route`: `route` makes round turns of a radius where there is space, `at` gives a place on it, `follow` tells an
