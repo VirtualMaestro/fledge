@@ -11,11 +11,29 @@ the known limits, the owner's decisions, the rules, and how to resume. Older sta
   без сдвига, остальное в 1.1»). The release is a git tag only: nothing is signed, notarized or published, and users
   build from source with Rust and a C compiler.
 
+## Start here
+
+Everything needed to go on is in this repository; no chat has to be read. "The owner" is the owner of this repository. They
+decide about the language, dates, tag and publishing. Write to them in Russian, short, and ask one question at a time.
+
+1. Read AGENTS.md (where things are, how to build and test), then this file, then RELEASE-1.0.md, "Release itself".
+2. Look at what moved since this text: `git log origin/main`, the open pull requests, and the CI runs of main. The agents before
+   you stopped on 28 Dec at the owner's word; all of the work below is yours now, with the two open pull requests.
+3. Go through "In flight" below, then the table "Left until the tag".
+
+Where the work is done:
+
+- **Any machine, and CI**: work on a `claude/TOPIC` branch, open a pull request, merge it when its CI is green. This is enough for
+  code, tests, documents and the release rehearsal.
+- **The owner's Mac** (M3 Ultra, 28 cores; the repository is in `~/Projects/fledge`): only it gives the benchmark tables that are published
+  and the 24 hours of random tests. Before any work there read `~/Projects/fledge-wt/RULES.md`; "Resuming" below has the commands.
+- **A Windows PC with real GPUs** was used once for tests. Ask the owner before using it.
+
 ## State on 28 Dec
 
-- Main at 14:20 is 919b15cd (#61 and its notes), and #68 comes with this text. The last commit whose CI and nightly run were
-  all green is afc3df45 (04:32); the run on 919b15cd was still waiting for machines.
-- No open issues. One other pull request is open, #63 (below).
+- Main at 15:25 is dc5548c7, and then this file. Its CI was waiting, and the run on 919b15cd (#61) was still going. The last commit
+  whose CI and nightly run were all green is afc3df45 (04:32).
+- No open issues. #68 comes with this text; #63 is closed, as its work is in main.
 - The planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
 
 ### In main since 25 Dec
@@ -40,7 +58,11 @@ the known limits, the owner's decisions, the rules, and how to resume. Older sta
 - 28 Dec, #61 (VirtualMaestro): loops free the items that `filter` or a slice leaves out, and their rounds also when they
   call a function that has a freeing loop of its own. All test jobs of CI, with macOS and iOS, were green; about 13,000 random programs gave what
   the interpreter gives. The speed on the Mac is not measured yet: look at havlak, bench/big and the flagship.
+- 28 Dec, d906292b to dc5548c7: the shader work. Repairs: `x >> n` lost the sign on the GPU, NaN in SPIR-V, structs of other
+  files. New and experimental: HLSL for Direct3D 11 and 9, `@slot`, shaders compiled at run time from C (`fledge_shader`),
+  buffer addresses, draws encoded on the GPU.
 - 28 Dec, #68: `fn f() = g()` without a result type is an error when `g` gives a value (FDG0008), so that 1.1 can infer the type.
+  The check is `lost_value` in src/check.rs, its cases are in tests/short.sh. With it: one test may take 1800 s on Intel Macs in CI.
 
 CHANGELOG.md has the changes that users see.
 
@@ -49,25 +71,63 @@ CHANGELOG.md has the changes that users see.
 | When | What |
 |---|---|
 | 28 Dec, end of day | The last risky changes (compiler, runtime, memory, object layout, maps). The owner reads spec/strings.md and spec/values.md: what they say cannot change in 1.x |
-| 28 Dec, evening | Release rehearsal on all six targets: `gh workflow run release.yml --ref main -f draft=false`. It publishes nothing. The last green one was on 20 Dec (ae084d49) |
-| 29 Dec, 00:55 | The Mac builds main; the full benchmark run starts at 01:00, tries again every 15 minutes until 04:30 if the Mac is busy, and ends at about 10:00 to 10:30. **Before 00:55 every other heavy job on the Mac has to stop** (the owner's computations, the AIVERSE CI runner). Nothing lands through the Mac until the run ends |
+| 28 Dec, evening | Release rehearsal on all six targets, when #68 is in main and its CI is green: `gh workflow run release.yml --ref main -f draft=false`. It publishes nothing. The last green one was on 20 Dec (ae084d49) |
+| Night to 29 Dec, or the next quiet night | The full benchmark run on the Mac, about 9 hours: "The benchmark run" below. **Nothing is scheduled: you start it.** Nothing lands in main while it runs |
 | 29 Dec | Full CI on all systems: `gh workflow run ci.yml --ref main -f systems=all`. Again the long runs on fresh main: tests/soak.py, and tests/threads.sh at 128 threads |
 | 30 Dec, end of day | All other work in main, then the freeze: only repairs from here on |
 | 31 Dec to 2 Jan | On the frozen commit: `bench/final.sh`, full CI, 24 hours of random tests, 4 hours of http and websocket, another rehearsal |
 | 2 to 3 Jan | The evidence (`tools/release_evidence.py check`) and the readiness report; lost benchmark rows with their reasons |
 | 3 to 5 Jan | The owner's written yes, the release commit, the tag v1.0.0 and its release run |
 
-The benchmark run was put off three times (26, 27 and 28 Dec) because the Mac was busy, so the tables in main are still those
+The benchmark run was put off on 26, 27 and 28 Dec because the Mac was busy, so the tables in main are still those
 of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 
-## On the way into main
+## In flight on 28 Dec, 15:25
 
-- **#63, the shader work** (from `claude/shader-gaps-2`, which contains `claude/shader-structs`): repairs (`x >> n` lost the sign on the
-  GPU, NaN in SPIR-V, structs of other files), HLSL for Direct3D 11 and 9, `@slot`, shaders compiled at run time from C
-  (`fledge_shader`), buffer addresses, draws encoded on the GPU. All but the repairs is experimental. The code was read and tested;
-  on 28 Dec at 14:14 every system but some of the Macs was green. It lands when they are, before 00:55 on 29 Dec.
+- **CI on main**: it has to become green on dc5548c7 or later, with the jobs of Intel Macs, which run every four hours
+  (`gh workflow run ci.yml --ref main` starts all of them at once). #61 and the shader work have not been through it together.
+  Of the pushes that wait only the newest gets a run, so look at the run of the newest commit, not at dc5548c7 itself.
+- **Release rehearsal** on all six targets: not started. Start it when CI on main is green (the command is in the table), and
+  again on the frozen commit. It passed when build, test and install are green for the six systems, and install with glibc 2.34
+  (the list is `job_lists.release` in ACCEPTANCE.json); the jobs draft and install-from-release must be skipped. The last green
+  one is run 50607980467.
+- **Before the release commit**: read the section 1.0 of CHANGELOG.md again after the last merges. What each box of the checklist
+  still needs is in RELEASE-1.0.md, "What the boxes wait for" (state of 27 Dec). `DOWNLOADS` in tools/site.py stays False, as 1.0
+  is only a tag.
+- **The benchmark run** was planned for 01:00 on 29 Dec and was called off at 15:21 on 28 Dec with the handover, so that you start
+  it. Nothing of the agents before you runs on the Mac, and no HOLD is set there.
 
-No question waits for a decision, apart from the points under "Waiting on the owner".
+## The benchmark run
+
+The published tables were measured before 25 Dec with clang 17.0.0 and node 22.23. A full run with Xcode 27.3 (clang 21.0.0) has
+never finished; never mix the two in one table or chart. Use nothing from the folders `final-3a66fcb9`, `final-ded7db5a`,
+`final-rehearsal-1225`, `final-fixes-26` and `final-tuning` on KINGSTON: they are broken off, or only rehearsals. A run before
+the freeze is preliminary, as the final one is on the frozen commit; it shows whether #56, #59 and #61 cost speed.
+
+Before it:
+
+- The Mac has to be quiet for about 9 hours. The owner's computations and the AIVERSE CI runner have to be stopped. Stop them
+  only if the owner says so for that night; the runner only when it has no job.
+- Hold landings: write a reason into `/tmp/fledge-land/HOLD`, and remove the file after the run. Merge no pull request either.
+- Xcode 27.3 with the Metal toolchain (`xcrun metal --version`), and 20 GB free on KINGSTON. All output and temporary files go there.
+- Unset `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL`. Start it from `/bin/bash`, not in the background of zsh, which gives nice +5.
+
+How to run it:
+
+1. The worktree is `/Volumes/KINGSTON/fledge-wt/quiet-bench`. It keeps sources of rivals that git ignores (bench/public and others); a copy
+   for a new worktree is in `/Volumes/KINGSTON/fledge-build/bench-public-upstream`. Check out the commit there and run
+   `cargo build --release -j 12`.
+2. `export TMPDIR=/Volumes/KINGSTON/fledge-build/tmp-final`, then
+   `bench/final.sh COMMIT --out /Volumes/KINGSTON/fledge-build/final-COMMIT`. It has 115 steps; `--list` prints them.
+3. Exit code 5 means that the Mac is not quiet, and 1 that some steps failed. In both cases run it again with the same `--out`:
+   finished steps are left out. The other codes are in the head of the script.
+4. `/Volumes/KINGSTON/fledge-build/night-1229.sh` does all of this at night: it builds at 00:55, starts at 01:00 and tries again
+   every 15 minutes until 04:30. Copy it, change the dates and the file names in it, start it detached with nohup, and keep
+   the Mac awake with `caffeinate -ims`. `pmset -g assertions` shows that.
+
+After it: the script merges the tables, charts and bench/LOSSES.md into the worktree and commits nothing. Look at the failed steps,
+set `COMPILERS` in bench/reproduce.py to clang 21.0.0 and node 26.14 in the commit of the tables, mark the figures as preliminary until
+the run on the frozen commit, update this file, and land it. Lost rows do not hold the tag; they stay in bench/LOSSES.md.
 
 ## Known open points
 
@@ -77,7 +137,10 @@ No question waits for a decision, apart from the points under "Waiting on the ow
 - Intel Mac: the objc tests froze in about a third of the CI runs. Each part is a step of its own, which is a workaround.
 - #56 made the test with loops in functions use 14 MB instead of 257, but 0.39 s of CPU instead of 0.22, and reading JSON keys
   0.040 s instead of 0.030 to 0.036. Look at both in the benchmark run.
-- Intel Macs in CI are slow: tests/memory.sh took 599 and 860 s of its limit of 900 s on main on 28 Dec. #63 makes the limit 1800 s.
+- Intel Macs in CI are slow: tests/memory.sh took 599 and 860 s of its limit of 900 s on main on 28 Dec, and went over it on a
+  branch (1081 s). Since #68 the limit is 1800 s there.
+- Features in Cargo.toml change the names in the linker order files and make macos-arm64 red. After such a change, or a new
+  version number, run tools/order.sh and tools/order_interp.sh again on a Mac.
 - TechEmpower db and fortunes still lose.
 
 Branches for 1.1, not for main before the tag: task-cancel (`cancel(t)` that ends waits; asking a task to stop is in 1.0),
@@ -126,7 +189,8 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 - 27 Dec: all open issues go into 1.0 («Давай все в 1.0»). Done.
 - 28 Dec: #61 and the shader work go into 1.0. 1.0 refuses `fn f() = g()` when a value would be dropped. The syntax for 1.1 is
   under "Plan for 1.1".
-- 27 Dec: the benchmark run moved to 01:00 on 29 Dec. The published tables come from the Mac only; the Windows PC is for tests.
+- 28 Dec: the benchmark run set for 29 Dec at 01:00 was called off; the agent who takes over starts it.
+- 27 Dec: the published tables come from the Mac only; the Windows PC is for tests.
 
 ## The owner's decisions of 21 Dec
 
@@ -177,7 +241,7 @@ mode, texts under `--interpret`), and a loop that rebuilds a linked structure in
 parts (awfy Towers). Ways: ownership of a linked structure in own.rs, or a collector for the rounds of a loop.
 Syntax (the owner, 28 Dec): `Vec(a, b, c)` makes a struct from its values in the order of its fields, and
 `fn f(x: int) = x*x` needs no `-> int`; a body in `{ }` still does. For the second, 1.0 refuses
-`fn f() = g()` when `g` gives a value (the owner, 28 Dec), so that 1.1 can infer the type. The numbers and the risks are in
+`fn f() = g()` when `g` gives a value (the owner, 28 Dec; #68), so that 1.1 can infer the type. The numbers and the risks are in
 release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1.1.
 
 ## AIVERSE ports
@@ -192,14 +256,15 @@ release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1
 
 ## Waiting on the owner
 
-1. By the end of 28 Dec: read spec/strings.md and spec/values.md.
-2. Before 00:55 on 29 Dec: a quiet Mac until about 10:30.
+1. By the end of 28 Dec: read spec/strings.md and spec/values.md. The core of the language cannot change in 1.x.
+2. A quiet Mac for the benchmark run: agree on the night with them, and ask whether they stop their own computations and the AIVERSE
+   CI runner or you may.
 3. The written go-ahead to tag v1.0.0, after the readiness report.
 
 ## Rules
 
 - Two ways into main: on the Mac `~/Projects/fledge-wt/land`, elsewhere a pull request that is merged when its CI is green. Take
-  the newest main into the branch first. Never force-push main.
+  the newest main into the branch first. A change of a document alone need not wait for CI. The owner need not be asked for each merge. Never force-push main.
 - `[macos]` in the message of the last commit makes CI run the macOS jobs for a branch.
 - Destructive or irreversible steps, downloads, tagging and publishing need the owner's explicit yes.
 - The repository is public: details of security faults stay out of commits, tests and messages until the repair is in main.
@@ -212,10 +277,12 @@ release-1.0-rev2/ROADMAP-1.0.md, "Release boundaries", with the other work for 1
 ## Resuming
 
 - `RULES.md` and `AGENT-BRIEF.md` in `~/Projects/fledge-wt/` are for every agent, `WIN-BRIEF.md` for work on the tables.
-  Worktrees: `git worktree list`; the state of a branch is in its log and in QUEUE.md.
-- `land` puts a branch into main: merge, build, fast tests, push. `land-order` there is the order of the queue.
+  Worktrees: `git worktree list`; the state of a branch is in its log and in QUEUE.md (the last notes there are of 26 Dec).
+- `land` puts the branch of a worktree into main: rebase, build, fast tests, push. While `/tmp/fledge-land/HOLD` exists every
+  landing waits; `/tmp/fledge-land/BROKEN` says who broke main and how, and then only `land --fix` works.
+- New worktrees go to `/Volumes/KINGSTON/fledge-wt/TOPIC`. If KINGSTON is not mounted, stop: do not build elsewhere or prune worktrees.
 - `job CMD` runs something heavy in a slot, `job --bench CMD` a measurement alone. All tests: `job bash tests/run.sh`.
-- Final benchmarks: `bench/final.sh`, 8 to 9 hours, from a commit with the steady clock, 20 GB free on KINGSTON.
+- Final benchmarks: `bench/final.sh`, see "The benchmark run".
 - Final random tests: `python3 tools/difffuzz/final.py prepare --commit HASH`, then
   `caffeinate -is python3 tools/difffuzz/final.py run`.
   For http and websocket: `FUZZ_SECONDS=14400 tests/fuzz.sh` (`FUZZ_JOBS=4` for more at once).

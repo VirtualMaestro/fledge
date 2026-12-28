@@ -107,6 +107,14 @@ pub const BUILTINS_IN: &[(&str, &str)] = &[
     ("subgroup_size", "compute"),
 ];
 
+/// Functions of draw_commands: name, the name in the helper, arguments.
+pub const DRAWS: &[(&str, &str, &[&str])] = &[
+    ("reset_draw", "reset", &["commands", "i"]),
+    ("set_vertex_buffer", "vertex", &["commands", "i", "buffer", "offset", "slot"]),
+    ("set_fragment_buffer", "fragment", &["commands", "i", "buffer", "offset", "slot"]),
+    ("draw_indexed", "indexed", &["commands", "i", "indices", "index_count", "instance_count", "first_index", "base_vertex", "first_instance"]),
+];
+
 /// Built-in functions of shaders: name, and how they treat their arguments.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Fk {
@@ -314,6 +322,10 @@ pub struct Lower<'a> {
     pub structs: HashMap<String, Vec<(String, G)>>,
     /// key in `structs` of each struct: by file and name
     skeys: HashMap<(usize, String), String>,
+    /// the keys of the structs written `value struct`
+    by_value: HashSet<String>,
+    /// the operators of the program's structs: name, operands and result
+    ops: Vec<(String, Vec<G>, G)>,
     /// the file that a file calls `name` in its `use` lines
     uses: &'a dyn Fn(usize, &str) -> Option<usize>,
     /// by file and name
@@ -441,6 +453,8 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     let mut l = Lower {
         structs: HashMap::new(),
         skeys: HashMap::new(),
+        by_value: HashSet::new(),
+        ops: vec![],
         uses,
         funcs: HashMap::new(),
         file: 0,
@@ -489,6 +503,9 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             key = format!("{key}_");
         }
         l.skeys.insert((f, s.name.clone()), key.clone());
+        if s.by_value {
+            l.by_value.insert(key.clone());
+        }
         l.structs.insert(key, vec![]);
     }
     l.errs.extend(super::layout::resolve_lengths(p, file_of));
@@ -506,8 +523,11 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     }
     for f in p.funcs.iter().filter(|f| !f.is_test) {
         l.file = file_of(f.sp.s);
-        let ps = f.params.iter().map(|x| l.g(&x.2)).collect();
+        let ps: Vec<G> = f.params.iter().map(|x| l.g(&x.2)).collect();
         let r = f.ret.as_ref().map_or(G::Void, |t| l.g(t));
+        if !f.name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+            l.ops.push((f.name.clone(), ps.clone(), r.clone()));
+        }
         l.funcs.entry((l.file, f.name.clone())).or_insert((ps, r, f.ext.is_some()));
     }
     l.file = 0;
@@ -583,22 +603,26 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             rename_half(t);
         }
     }
-    let src = super::prelude::source(&l.need, &l.structs, bodies);
-    match crate::lexer::lex_from(&src, 0, 1) {
-        Ok(mut t) => {
-            // the prelude belongs to the main file, which starts at 0 (names.rs lets all files see it)
-            for x in &mut t {
-                x.sp = Span { s: 0, e: 0, line: 1 };
+    // the copies of a struct stand in its file, where its name and those of its fields are known; the rest of the
+    // prelude belongs to the main file, which starts at 0 (names.rs lets all files see both)
+    let homes: HashMap<String, (String, Span)> = p.structs.iter().filter_map(|s| Some((l.skeys.get(&(file_of(s.sp.s), s.name.clone()))?.clone(), (s.name.clone(), s.sp)))).collect();
+    let main = Span { s: 0, e: 0, line: 1 };
+    for (sp, src) in super::prelude::source(&l.need, &l.structs, &homes, bodies) {
+        let sp = sp.unwrap_or(main);
+        match crate::lexer::lex_from(&src, 0, 1) {
+            Ok(mut t) => {
+                t.iter_mut().for_each(|x| x.sp = sp);
+                let mut ps = crate::parser::Parser::new(t);
+                let pre = ps.program();
+                if let Some(d) = ps.errs.first() {
+                    panic!("shader prelude: {}\n{src}", d.msg);
+                }
+                p.structs.extend(pre.structs);
+                p.funcs.extend(pre.funcs);
+                p.gfuncs.extend(pre.gfuncs);
             }
-            let mut ps = crate::parser::Parser::new(t);
-            let pre = ps.program();
-            if let Some(d) = ps.errs.first() {
-                panic!("shader prelude: {}\n{src}", d.msg);
-            }
-            p.structs.extend(pre.structs);
-            p.funcs.extend(pre.funcs);
+            Err(d) => panic!("shader prelude: {}", d.msg),
         }
-        Err(d) => panic!("shader prelude: {}", d.msg),
     }
     l.errs
 }
@@ -853,7 +877,7 @@ impl Lower<'_> {
         if self.gpu {
             let bad = match (&g, &*t) {
                 (G::Other, _) => Some("this type"),
-                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter bound to an entry buffer (pass an item, as f(xs[i])),"),
+                (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_) | G::Addr) => Some("an array, except a parameter bound to an entry buffer (pass an item, as f(xs[i])),"),
                 (G::St(_), _) if !buf && !super::layout::lengths(&g, &self.structs).is_empty() => Some("a struct with an array of fixed length, except as a parameter of an entry point (use its fields there, as p.items[i]),"),
                 _ => None,
             };
@@ -953,7 +977,7 @@ impl Lower<'_> {
     fn copy(&mut self, e: &mut Expr, t: &G) {
         if is_place(e) && (t.is_value() || (self.gpu && matches!(t, G::St(_)))) {
             let x = take(e);
-            *e = self.call(format!("shader_copy_{}", t.name()), x.sp, vec![x]);
+            *e = self.call(super::prelude::copy_name(t), x.sp, vec![x]);
         }
     }
 
@@ -1285,6 +1309,18 @@ impl Lower<'_> {
         self.err("FDG0005", sp, format!("a {} has no `{name}`; its lanes are {}, read together as in v.{}", t.name(), lanes.chars().map(String::from).collect::<Vec<_>>().join(", "), &lanes[..2]));
     }
 
+    /// The type of an operator of a struct. A number may be a literal that fits another type of number.
+    fn op_ty(&self, name: &str, ts: &[G]) -> G {
+        let fits = |p: &G, t: &G| p == t || (*t == G::Other || t.is_scalar()) && (*p == G::Other || p.is_scalar());
+        let same = |o: &&(String, Vec<G>, G)| o.0 == name && o.1 == ts;
+        let near = |o: &&(String, Vec<G>, G)| o.0 == name && o.1.len() == ts.len() && o.1.iter().zip(ts).all(|(p, t)| fits(p, t));
+        if let Some(o) = self.ops.iter().find(same) {
+            return o.2.clone();
+        }
+        let mut found = self.ops.iter().filter(near).map(|o| &o.2);
+        found.next().filter(|r| found.all(|x| x == *r)).cloned().unwrap_or(G::Other)
+    }
+
     /// `a op b` for typed, lowered operands.
     fn bin(&mut self, op: Op, a: Expr, ta: G, b: Expr, tb: G, sp: Span) -> (Expr, G) {
         let lit = |e: &Expr| matches!(e.k, EK::Int(_));
@@ -1326,12 +1362,19 @@ impl Lower<'_> {
                 a = self.call(format!("shader_cvt_{}_{}", to.name(), G::V(*n, 1).name()), x.sp, vec![x]);
                 (to, tb.clone())
             }
+            // the shift of an int stays one, so its sign too, whatever the kind of the amount
+            (G::V(S::I, 1), G::V(S::U, 1)) if matches!(op, Op::Shl | Op::Shr) => {
+                let x = take(&mut b);
+                b = mk(EK::Call("int".into(), x.sp, vec![x], Callee::Unresolved), sp);
+                (ta, I1)
+            }
             _ => (ta, tb),
         };
         let vector = |t: &G| matches!(t, G::V(_, 2..) | G::M(_));
-        // an operator of a struct (spec/interfaces.md) is a function that the checker finds; its type is not known here
+        // an operator of a struct (spec/interfaces.md) is a function that the checker finds
         if matches!(ta, G::St(_)) || matches!(tb, G::St(_)) {
-            return (mk(EK::Bin(op, Box::new(a), Box::new(b)), sp), if op.is_cmp() { B1 } else { G::Other });
+            let t = if op.is_cmp() { B1 } else { self.op_ty(op_sym(op), &[ta, tb]) };
+            return (mk(EK::Bin(op, Box::new(a), Box::new(b)), sp), t);
         }
         if self.in_fun > 0 && !matches!(op, Op::And | Op::Or) && ((ta == G::Other && vector(&tb)) || (tb == G::Other && vector(&ta))) {
             let t = if vector(&ta) { &ta } else { &tb };
@@ -1419,7 +1462,7 @@ impl Lower<'_> {
             EK::Neg(a) => {
                 let t = self.ex(a);
                 if matches!(t, G::St(_)) {
-                    return G::Other;
+                    return self.op_ty("-", &[t]);
                 }
                 if t.is_value() {
                     let x = take(a);
@@ -1721,6 +1764,62 @@ impl Lower<'_> {
             }
             rewrite(self, "shader_mk_acceleration_structure".into(), args);
             return G::Accel;
+        }
+        // addresses of buffers: made on the CPU from the array that a test puts there, read in shaders
+        if name == "buffer_address" {
+            self.no_gpu(nsp, "making a buffer_address");
+            let k = match &ts[..] {
+                [] => "none",
+                [G::Buf(t)] if **t == U1 => "u32",
+                [G::Buf(t)] if **t == F1 => "float",
+                _ => {
+                    self.err("FDG0006", sp, "buffer_address(words) takes a [u32] or [float] (on the CPU); buffer_address() is the null address");
+                    return G::Other;
+                }
+            };
+            rewrite(self, format!("shader_addr_new_{k}"), args);
+            return G::Addr;
+        }
+        if ts.first() == Some(&G::Addr) && matches!(name.as_str(), "load_u32" | "load_float" | "is_null") {
+            if name == "is_null" && ts.len() == 1 {
+                rewrite(self, "shader_addr_null".into(), args);
+                return B1;
+            }
+            let i = match &ts[1..] {
+                [t] if *t == I1 || *t == U1 => t.name(),
+                _ => {
+                    self.err("FDG0006", sp, if name == "is_null" { "is_null(a) takes one buffer_address".into() } else { format!("{name}(a, i) takes a buffer_address and the index of the item, an int or u32") });
+                    return G::Other;
+                }
+            };
+            let t = if name == "load_u32" { U1 } else { F1 };
+            rewrite(self, format!("shader_addr_{}_{i}", t.name()), args);
+            return t;
+        }
+        // draws encoded by a compute shader
+        if name == "draw_commands" {
+            self.no_gpu(nsp, "making draw_commands");
+            if ts[..] != [I1] {
+                self.err("FDG0006", sp, "draw_commands(n) takes the number of commands, an int (on the CPU)");
+                return G::Other;
+            }
+            rewrite(self, "shader_draw_new".into(), args);
+            return G::Draws;
+        }
+        if ts.first() == Some(&G::Draws) && DRAWS.iter().any(|d| d.0 == name) {
+            let &(_, short, want) = DRAWS.iter().find(|d| d.0 == name).unwrap();
+            let ok = ts.len() == want.len() && ts.iter().zip(want).all(|(t, w)| match *w {
+                "buffer" => matches!(t, G::Buf(_)),
+                "indices" => *t == G::Buf(Box::new(U1)),
+                "commands" => true,
+                _ => *t == I1 || *t == U1,
+            });
+            if !ok {
+                self.err("FDG0006", sp, format!("{name}({}) takes the parameters of the entry point for commands and {}, and an int or u32 for each other argument", want.join(", "), if short == "indexed" { "indices, a [u32]," } else { "buffer" }));
+                return G::Other;
+            }
+            rewrite(self, format!("shader_draw_{short}"), args);
+            return G::Void;
         }
         if name == "mesh_counts" {
             if self.stage != Some("mesh") {
@@ -2031,8 +2130,14 @@ impl Lower<'_> {
             rewrite(self, helper, args);
             return r;
         }
-        // in GPU code, array(N, v) with a literal N is an array of the invocation: a local of N items
-        if self.gpu && name == "array" && args.len() == 2 && matches!(args[0].k, EK::Int(n) if (1..=4096).contains(&n)) && matches!(ts[1], G::V(S::F | S::I | S::U | S::H, _)) {
+        // in GPU code, array(N, v) with a literal N is an array of the invocation: a local of N items. A struct is a value
+        // on the CPU only as a `value struct`: the items of others would be one
+        let local = |t: &G| match t {
+            G::V(S::F | S::I | S::U | S::H, _) => true,
+            G::St(k) => self.by_value.contains(k) && super::layout::lengths(t, &self.structs).is_empty(),
+            _ => false,
+        };
+        if self.gpu && name == "array" && args.len() == 2 && matches!(args[0].k, EK::Int(n) if (1..=4096).contains(&n)) && local(&ts[1]) {
             let t = ts[1].clone();
             let mut args = args;
             if t.is_value() {

@@ -2,6 +2,7 @@
 //! says what it does, so this file writes it from the name alone: `shader_add_vec3_float` adds a float to
 //! each lane of a vec3. The GPU backends read the same names (emit.rs).
 use super::*;
+use crate::diag::Span;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
 
@@ -104,8 +105,16 @@ fn conv(e: &str, from: S, to: S, more: &mut Vec<String>) -> String {
 /// Source of the prelude: all types, and the functions in `need` with those they call.
 /// Without `bodies` (only the GPU backends follow) each function is only declared, with an empty body that the
 /// checker skips, and the functions that the bodies call are left out.
-pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>, bodies: bool) -> String {
+/// The function that copies a value of the type `g`. The key of a struct may have a `.` (`shapes.Body`).
+pub fn copy_name(g: &G) -> String {
+    format!("shader_copy_{}", g.name().replace('.', "__"))
+}
+
+/// The code of the prelude, and for each struct of `homes` that is copied a function for the file at its place.
+pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>, homes: &HashMap<String, (String, Span)>, bodies: bool) -> Vec<(Option<Span>, String)> {
     let mut out = String::new();
+    let mut apart = vec![];
+    let copies: HashMap<String, &String> = structs.keys().map(|k| (copy_name(&G::St(k.clone())), k)).collect();
     for (p, t) in [("", "float"), ("i", "int"), ("u", "u32"), ("b", "bool")] {
         for n in 2..=4 {
             let fs: Vec<String> = L[..n].iter().map(|l| format!("{l}: {t}")).collect();
@@ -128,6 +137,10 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
     }
     // ray tracing on the CPU: the triangles, three corners each, and a query that walks them in order
     out.push_str("struct acceleration_structure { v: [vec3] }\nstruct ray_query { a: acceleration_structure, o: vec3, d: vec3, tmin: float, tmax: float, flags: long, mask: long, i: int, done: bool, cand: ray_hit, hit: ray_hit }\n");
+    // the address of a buffer: the array that is there, of u32 (1) or float (2), or none (0)
+    out.push_str("struct buffer_address { k: int, words: [u32], reals: [float] }\n");
+    // draws encoded by a compute shader: the arguments, and for each of 31 slots the offset of its buffer, -1 for none
+    out.push_str("struct draw_commands { draws: [draw_indexed_args], vertex_offsets: [int], fragment_offsets: [int] }\n");
     let mut todo: Vec<String> = need.iter().cloned().collect();
     let mut done = BTreeSet::new();
     while let Some(n) = todo.pop() {
@@ -135,6 +148,14 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
             continue;
         }
         let mut more = vec![];
+        if let Some(home) = copies.get(&n).and_then(|k| homes.get(*k)) {
+            let f = copy(&n, copies[&n], &home.0, &mut more, structs);
+            apart.push((Some(home.1), if bodies { f } else { format!("{}{{}}", &f[..f.find('{').unwrap()]) }));
+            if bodies {
+                todo.extend(more);
+            }
+            continue;
+        }
         let f = func(&n, &mut more, structs);
         match f.find('{') {
             // the signature: all up to the `{` of the body (types have no braces)
@@ -150,7 +171,8 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
         }
         out.push('\n');
     }
-    out
+    apart.insert(0, (None, out));
+    apart
 }
 
 /// The types named by `parts`; a type may have a `_` in its name (texture2d_array).
@@ -171,8 +193,11 @@ fn tys(parts: &[&str]) -> Vec<G> {
 
 fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
     let rest = &name["shader_".len()..];
+    if let Some(d) = rest.strip_prefix("draw_") {
+        return draw(name, d);
+    }
     if let Some(t) = rest.strip_prefix("copy_") {
-        return copy(t, more, structs);
+        return copy(name, t, t, more, structs);
     }
     let parts: Vec<&str> = rest.split('_').collect();
     let sig = |ps: &[G], r: &G| {
@@ -407,6 +432,20 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
             "depth2d" => "fn shader_mk_depth2d(w: int, h: int, data: [float]) -> depth2d {\n    return depth2d { w: w, h: h, data: data }\n}".into(),
             "sampler" if parts.get(2) == Some(&"cmp") => "fn shader_mk_sampler_cmp(linear: bool) -> sampler_cmp {\n    return sampler_cmp { linear: linear }\n}".into(),
             _ => "fn shader_mk_sampler(linear: bool, repeat: bool) -> sampler {\n    return sampler { linear: linear, repeat: repeat }\n}".into(),
+        },
+        "addr" => match (parts[1], parts[2..].first().copied().unwrap_or("")) {
+            ("new", "u32") => "fn shader_addr_new_u32(items: [u32]) -> buffer_address {\n    return buffer_address { k: 1, words: items, reals: [] }\n}".into(),
+            ("new", "float") => "fn shader_addr_new_float(items: [float]) -> buffer_address {\n    return buffer_address { k: 2, words: [], reals: items }\n}".into(),
+            ("new", _) => "fn shader_addr_new_none() -> buffer_address {\n    return buffer_address { k: 0, words: [], reals: [] }\n}".into(),
+            ("null", _) => "fn shader_addr_null(a: buffer_address) -> bool {\n    return a.k == 0\n}".into(),
+            ("u32", i) => {
+                more.push("shader_x_bcu_float".into());
+                format!("fn {name}(a: buffer_address, i: {}) -> long {{\n    if a.k == 2 {{\n        return shader_x_bcu_float(a.reals[i])\n    }}\n    return long(a.words[i])\n}}", if i == "u32" { "long" } else { "int" })
+            }
+            (_, i) => {
+                more.push("shader_x_bcf_u32".into());
+                format!("fn {name}(a: buffer_address, i: {}) -> float {{\n    if a.k == 1 {{\n        return shader_x_bcf_u32(long(a.words[i]))\n    }}\n    return a.reals[i]\n}}", if i == "u32" { "long" } else { "int" })
+            }
         },
         "x" => intrinsic(name, parts[1], &tys(&parts[2..]), more),
         "rq" => {
@@ -1210,24 +1249,37 @@ const BITS_FLOAT: &str = "    let e = (a >> 23) & 255
     }
     return f32(v)";
 
-fn copy(t: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
-    let name = format!("shader_copy_{t}");
+/// `name` copies the type with the key `key`, which is called `t` in its file.
+/// The functions of draw_commands on the CPU, which only note what was encoded.
+fn draw(name: &str, d: &str) -> String {
+    let none = "draw_indexed_args { index_count: 0, instance_count: 0, first_index: 0, base_vertex: 0, first_instance: 0 }";
+    match d {
+        "vertex" | "fragment" => {
+            format!("fn {name}[T](c: draw_commands, i: long, b: [T], offset: long, slot: long) {{\n    assert slot >= 0 && slot < 31\n    assert offset >= 0\n    c.{d}_offsets[i * 31 + slot] = int(offset)\n}}")
+        }
+        "new" => format!("fn {name}(n: int) -> draw_commands {{\n    let draws: [draw_indexed_args] = []\n    for i in 0..n {{\n        push(draws, {none})\n    }}\n    return draw_commands {{ draws: draws, vertex_offsets: array(n * 31, -1), fragment_offsets: array(n * 31, -1) }}\n}}"),
+        "reset" => format!("fn {name}(c: draw_commands, i: long) {{\n    c.draws[i] = {none}\n    for k in 0..31 {{\n        c.vertex_offsets[i * 31 + k] = -1\n        c.fragment_offsets[i * 31 + k] = -1\n    }}\n}}"),
+        _ => format!("fn {name}(c: draw_commands, i: long, indices: [u32], count: long, instances: long, first: long, base: long, instance: long) {{\n    assert first + count <= len(indices)\n    c.draws[i] = draw_indexed_args {{ index_count: count, instance_count: instances, first_index: first, base_vertex: int(base), first_instance: instance }}\n}}"),
+    }
+}
+
+fn copy(name: &str, key: &str, t: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
     let part = |e: String, g: &G, more: &mut Vec<String>| -> String {
         if g.is_value() || matches!(g, G::St(_)) {
-            more.push(format!("shader_copy_{}", g.name()));
-            format!("shader_copy_{}({e})", g.name())
+            more.push(copy_name(g));
+            format!("{}({e})", copy_name(g))
         } else {
             e
         }
     };
-    let body = match G::builtin(t) {
+    let body = match G::builtin(key) {
         Some(g @ G::V(..)) => build(&g, &(0..g.lanes() as usize).map(|i| format!("a.{}", L[i])).collect::<Vec<_>>()),
         Some(g @ G::M(n)) => {
             let v = G::V(S::F, n);
             build(&g, &(0..n as usize).map(|i| part(format!("a.{}", L[i]), &v, more)).collect::<Vec<_>>())
         }
         _ => {
-            let fs = &structs[t];
+            let fs = &structs[key];
             let inits: Vec<String> = fs.iter().map(|(f, g)| format!("{f}: {}", part(format!("a.{f}"), g, more))).collect();
             format!("{t} {{ {} }}", inits.join(", "))
         }
