@@ -66,6 +66,7 @@ pub mod prop;
 pub mod query;
 pub mod refute;
 pub mod shader;
+pub mod splice;
 pub mod stdlib;
 pub mod values;
 pub mod winmd;

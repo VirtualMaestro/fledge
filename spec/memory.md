@@ -133,6 +133,21 @@ Memory is given back by regions, never one value at a time:
   one that is a call stands in a `let` before the store. Additional statements
   (including invariant checks), hot reload, tracing, profiling and coverage keep the call intact.
   See tests/memory/item_setter.fdg.
+- **Functions that move or store what exists already.** Only the caller knows how old `u` is in
+  `fn bury(w: World, u: Unit) { push(w.dead, u) }`, or what `remove(w.alive, 0)` gives. So a loop that calls such a function
+  is compiled with its body in place of the call, also when it calls more of them, and then follows the rules above. A
+  runtime error names the same line. This is done when
+  - the call is a statement of its own, or the whole value of a `let` or of an assignment to a variable;
+  - a function that gives nothing has its `return`s in branches of `if` and `match`, not in a loop; one that gives a value
+    has one `return`, at its end;
+  - it has at most 40 statements, or 400 when the program calls it in one place, and does not call itself;
+  - it has no parallel code, no `requires` clause that is checked, no Objective-C object and no `delete`, and no loop that
+    frees its rounds by itself.
+
+  Every function of this kind that the loop calls must fit: one that does not stops the freeing as before. Hot reload,
+  `build -g`, `--interpret`, tracing, profiling and coverage keep the calls. See tests/memory/moved_items.fdg.
+- A `T` stored into a place of type `T?` gets a small box of 16 bytes. In `if let n = p.free { p.used = n }` the box of
+  `p.free` is stored again, when the function also moves whole `T?` values, as `p.free = n.next` does.
   A counted loop can also accumulate a number returned by a helper that first reads an element
   from an array field and replaces a text field on that element. The index must be the counter
   or its remainder by a positive constant. The compiler can lift this store into the loop.
@@ -308,12 +323,13 @@ A node that is in an array or map when the whole array or map is replaced stays 
   A function that saves its arguments still retains them. Reload, tracing, profiling and coverage keep
   the original indirect call.
 - These loops still free nothing per round: one that calls an unknown function value (one that C gives, or of a type
-  that one function gives back data it got); one that calls a function which stores a struct or array from a variable that it
-  stores more than once or uses after the store, into data older than the loop; one that calls a function which stores a
-  value that already exists (a parameter, `w.a[i]`, what `remove` gives) into data older than the loop.
-- A `T` stored into a place of type `T?` gets a small box of 16 bytes, which stays until the program ends or its arena
-  goes: `u.target = t` in a function, or nodes that move between `p.free` and `p.used`. A value that is a `T?` already
-  needs none: after `let top = p.free`, store `top` and not the `n` of `if let n = top`.
+  that one function gives back data it got); one that calls a function which stores a struct or array from a variable
+  that it declares inside an `if` or a loop, or stores more than once, into data older than the loop, or a value made by
+  a call inside a loop of that function, or a value that already exists (a parameter, `w.a[i]`, what `remove` gives), when
+  the body of that function cannot stand in place of the call (see "Functions that move or store what exists already").
+  A function with keep loops of its own frees nothing that it replaces outside of them.
+- The box of a `T` stored into a place of type `T?` stays until the program ends or its arena goes, when the loop also
+  stores a whole `T?` that exists already. After `let top = p.free`, store `top` and not the `n` of `if let n = top`.
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
