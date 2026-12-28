@@ -668,9 +668,9 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
             _ => false,
         };
         if plain_res {
-            let _ = writeln!(w, "\tvolatile {rty} r;\n\tmemset((void *)&r, 0, sizeof r);");
+            let _ = writeln!(w, "\t{rty} r;");
         } else if !matches!(r, Ret::Plain(_)) {
-            w.push_str("\tvolatile int32_t r = 101;\n");
+            w.push_str("\tint32_t r;\n");
         }
         if lib.debug {
             let _ = writeln!(w, "\ttn_lib_fn = \"{cname}\";");
@@ -694,10 +694,18 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
                 }
             }
         }
-        let mut args = vec![];
-        for (k, (x, n)) in pars.iter().zip(&pnames).enumerate() {
+        let args: Vec<String> = (0..pars.len()).map(|k| format!("q{k}")).collect();
+        // arrays last and together: the other values may take memory, so one question whether all headers fit is enough
+        let (arrs, rest): (Vec<usize>, Vec<usize>) = (0..pars.len()).partition(|&k| matches!(pars[k], Par::Plain(K::Arr(_))));
+        let room = arrs.len() > 1;
+        for &k in rest.iter().chain(&arrs) {
+            let (x, n) = (&pars[k], &pnames[k]);
             let it = (g.ity)(&f.locals[k]);
+            if room && k == arrs[0] {
+                let _ = writeln!(w, "\t\tint room = tn_lib_room({});", arrs.len());
+            }
             let v = match x {
+                Par::Plain(kk @ K::Arr(_)) if room => g.cin(kk, n).replacen("tn_lib_view(", "tn_lib_view_in(&room, ", 1),
                 Par::Plain(kk) => g.cin(kk, n),
                 Par::Opt(kk, e) => {
                     let inner = g.cin(kk, &format!("(*{n})"));
@@ -710,7 +718,6 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
                 }
             };
             let _ = writeln!(w, "\t\t{it} q{k} = {v};");
-            args.push(format!("q{k}"));
         }
         let call = format!("{}({})", names[fi], args.join(", "));
         let irt = (g.ity)(&f.ret_ty);
@@ -756,7 +763,9 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
             }
         }
         let leave = if num { "tn_lib_leave_num" } else { "tn_lib_leave" };
-        let _ = write!(w, "\t\t{leave}(&fr);\n\t}} else tn_lib_failed(&fr);\n");
+        // r is set in both ways, so it need not survive the jump
+        let bad = if plain_res { " memset(&r, 0, sizeof r);" } else if matches!(r, Ret::Plain(_)) { "" } else { " r = 101;" };
+        let _ = write!(w, "\t\t{leave}(&fr);\n\t}} else {{ tn_lib_failed(&fr);{bad} }}\n");
         if matches!(r, Ret::Plain(K::Void)) {
             w.push_str("}\n");
         } else {
