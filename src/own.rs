@@ -2419,9 +2419,15 @@ impl<'a> Walk<'a> {
     /// of these types, and nothing frees them (`frees`).
     fn mixed(&self, e: &Expr, l: *const Stmt) -> Option<HashSet<String>> {
         fn go<'e>(w: &Walk, e: &'e Expr, l: *const Stmt, moves: &mut Vec<&'e Ty>, own: &mut Vec<String>, older: &mut HashSet<String>) -> bool {
-            if w.new_value(e, 0) {
+            // the parts of a literal say more than its type: `Idle(3)` holds no unit
+            if !matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Variant(..)) && w.new_value(e, 0) {
                 moves.push(&e.ty);
                 return true;
+            }
+            // `c ? Idle(3) : Chase(t, path(m))`, `x ?? y`: whichever it gives (see `keeps_as_is`)
+            if let EK::Match(m) = &e.k {
+                let known = |a: &Arm| a.body.is_empty() && (a.binds.is_empty() || w.old(&m.on, l));
+                return m.arms.iter().all(|a| known(a) && a.value.as_ref().is_none_or(|x| go(w, x, l, moves, own, older)));
             }
             let mut part = |x| go(w, x, l, moves, own, older);
             let literal = match &e.k {
@@ -2436,10 +2442,11 @@ impl<'a> Walk<'a> {
             own.push(format!("{:?}", e.ty));
             literal
         }
-        if !matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Variant(..)) || !movable(self.p, self.facts.values(), &e.ty) {
+        if !matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Variant(..) | EK::Match(_)) || !movable(self.p, self.facts.values(), &e.ty) {
             return None;
         }
-        let (mut moves, mut own, mut older) = (vec![], vec![], HashSet::new());
+        // the value itself moves, so it cannot be one that was there: `c ? w.one : item(i)`
+        let (mut moves, mut own, mut older) = (vec![], vec![format!("{:?}", e.ty)], HashSet::new());
         let ok = go(self, e, l, &mut moves, &mut own, &mut older)
             && !own.iter().any(|t| older.contains(t))
             && !moves.iter().any(|t| holds(self.p, t, &older, &mut HashSet::new()));
@@ -2464,7 +2471,8 @@ impl<'a> Walk<'a> {
             // here (`x ?? y` has one too): they are as old as the value that the `match` is on. An arm with a body makes its
             // value there (`filter` of a stream).
             EK::Match(m) => {
-                let old = |a: &Arm, x| self.old(x, l) && a.body.is_empty() && (a.binds.is_empty() || self.old(&m.on, l));
+                let given = |x: &Expr| self.old(x, l) || matches!(x.k, EK::Match(_)) && self.keeps_as_is(x, l);
+                let old = |a: &Arm, x| given(x) && a.body.is_empty() && (a.binds.is_empty() || self.old(&m.on, l));
                 m.arms.iter().all(|a| a.value.as_ref().is_none_or(|x| old(a, x)))
             }
             _ => self.old(e, l),
