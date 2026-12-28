@@ -47,6 +47,16 @@ size; in `space`, the questions with yes or no say `false`.
 
 `use geometry/fit`: `turned(points)` gives a small turned box around points, never larger than the plain one.
 
+`use geometry/exact`: the sign of `turn(a, b, c)`, `side(a, b, c, d)` and `sphere(a, b, c, d, e)` without any error, for `Spot { x, y, z }` with f64.
+
+`use geometry/delaunay`: triangulations with exact decisions, for many points.
+
+| | Result |
+|---|---|
+| `plane(points)` | the triangles of points with whole coordinates up to 1048576 either way |
+| `space(points)` | the tetrahedra of points in space with the ones beside each, `failure` if all are on one plane |
+| `find(points, cells, sides, p, hint)` | the tetrahedron at a place and the weights of its corners, or the nearest side |
+
 `use geometry/plane`: `Vec { x, y }` with f64.
 
 | | Result |
