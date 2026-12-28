@@ -25,5 +25,11 @@ if [ -f /usr/include/GLES3/gl32.h ]; then
 else
     echo "SKIP gl headers: no GLES3/gl32.h"
 fi
+# for WebAssembly only a library may have gl: the C of --emit-c is for Emscripten
+printf 'use gl\n@export\nfn wide() -> int { return gl.integer(gl.MAX_TEXTURE_SIZE) }\n' >"$dir/wide.fdg"
+out=$("$fledge" build --lib static --target wasm32-browser "$dir/wide.fdg" -o "$dir/wide.a" --emit-c "$dir/wide.c" 2>&1)
+[[ "$out" == *FDG0017* ]] && fail "a library for wasm32: $out"
+out=$("$fledge" build --target wasm32-browser "$here/triangle.fdg" -o "$dir/tri.wasm" 2>&1)
+[[ "$out" == *FDG0017* ]] || fail "a program for wasm32: $(head -c 300 <<<"$out")"
 [ $bad = 0 ] && echo "gl ok"
 exit $bad
