@@ -311,7 +311,7 @@ impl<'a> Desc<'a> {
                     self.ents.push("b".into());
                     self.ents.len() - 1
                 } else if self.value(v) {
-                    // in a map each value struct or enum is a box of its own
+                    // a map has a pointer to it, where an array and a struct have the value itself
                     self.ents.push(format!("r {} 0", self.size(v)));
                     self.ents.len() - 1
                 } else {
