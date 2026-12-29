@@ -65,7 +65,7 @@ async function suite() {
   assert.ok(items.items.some((i) => (i.label.label ?? i.label) === "twice"), "completion");
 
   begin("quick fix");
-  // the fix of the error as a quick fix. In its first seconds VS Code may answer without asking the server, so try again
+  // the fix of the error as a quick fix. In CI the first answer of a new VS Code once had none, so ask again
   const fix = await until("the quick fix", async () => {
     const actions = await ask("vscode.executeCodeActionProvider", doc.uri, errors()[0].range, vscode.CodeActionKind.QuickFix.value);
     return actions.find((a) => a.edit);
