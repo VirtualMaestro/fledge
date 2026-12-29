@@ -1,0 +1,33 @@
+// Cases of rooms_model.py: count tolerance;gate a b x y z ..,gate..;room x y z ..
+use rooms
+use space
+
+fn nums(s: str) -> [f64] {
+	return map(filter(split(s, " "), x => x!=""), x => f64(x))
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let gates: [rooms.Gate] = []
+		for g in split(w[1], ",") {
+			let n = nums(g)
+			if len(n)>2 { push(gates, rooms.Gate { a: int(n[0]), b: int(n[1]), corners: map(range(0, (len(n)-2)/3), i => space.vec(n[2+3*i], n[3+3*i], n[4+3*i])) }) }
+		}
+		let out: [str] = []
+		if let r = rooms.rooms(int(w[0]), gates) {
+			let s = rooms.sets(r, rooms.settings())
+			push(out, str(s.coarse))
+			for i in 0..s.rooms { push(out, join(map(rooms.seen_from(s, i), x => str(x)), " ")) }
+			let back = rooms.unpack(rooms.pack(s))??s
+			push(out, str(all(range(0, len(s.bits)), i => back.bits[i]==s.bits[i])))
+			let q = nums(w[2])
+			for i in 0..len(q)/4 {
+				if let e = rooms.seen(r, int(q[4*i]), space.vec(q[4*i+1], q[4*i+2], q[4*i+3]), [], 100000) { push(out, str(e.complete)+" "+join(map(e.rooms, x => str(x)), " ")) } else { push(out, "none") }
+			}
+		} else {
+			push(out, "none")
+		}
+		print("= "+join(out, ";"))
+	}
+}
