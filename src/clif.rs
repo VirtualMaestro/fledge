@@ -3157,13 +3157,27 @@ impl<'a> G<'_, 'a> {
         } else if rest.starts_with("put_") {
             let fs: Vec<usize> = "xyzw".chars().take(st.tys.len()).map(lane).collect();
             let pl = self.place(&args[0]);
-            let i = self.expr(&args[1]);
-            let vs = self.ev(&args[2]);
-            let after = if args[1].is_quiet(self.p) { &args[2] } else { &args[1] };
+            let mut i = self.expr(&args[1]);
+            // lane args[2] of the column args[1]: the lanes of all columns, counted on
+            if rest.starts_with("put_lane_") {
+                let j = self.expr(&args[2]);
+                i = self.b.ins().imul_imm_s(i, fs.len() as i64);
+                i = self.b.ins().iadd(i, j);
+            }
+            let vs = self.ev(args.last().unwrap());
+            let after = args[1..].iter().find(|x| !x.is_quiet(self.p)).unwrap_or(&args[1]);
             let pl = self.again(pl, after, args[0].sp.line);
+            let mut to: Vec<_> = fs.iter().map(|f| (self.sub(pl.clone(), si, *f), &st.tys[*f])).collect();
+            if rest.starts_with("put_lane_") {
+                let sv = self.p.value(&st.tys[0]).unwrap();
+                let vt = &self.p.structs[sv];
+                let ls: Vec<usize> = "xyzw".chars().take(fs.len()).map(|c| vt.fields.iter().position(|x| x.0 == c.to_string()).unwrap()).collect();
+                to = to.into_iter().flat_map(|(p, _)| ls.iter().map(move |l| (p.clone(), *l))).map(|(p, l)| (self.sub(p, sv, l), &vt.tys[l])).collect();
+            }
             let end = self.b.create_block();
-            for (k, f) in fs.iter().enumerate() {
-                let last = k + 1 == fs.len();
+            let n = to.len();
+            for (k, (p, t)) in to.into_iter().enumerate() {
+                let last = k + 1 == n;
                 let next = self.b.create_block();
                 if !last {
                     let (yes, c) = (self.b.create_block(), self.b.ins().icmp_imm_s(IntCC::Equal, i, k as i64));
@@ -3171,8 +3185,7 @@ impl<'a> G<'_, 'a> {
                     self.b.switch_to_block(yes);
                     self.b.seal_block(yes);
                 }
-                let p = self.sub(pl.clone(), si, *f);
-                self.put(&p, &st.tys[*f], &vs);
+                self.put(&p, t, &vs);
                 self.b.ins().jump(end, &[]);
                 self.b.switch_to_block(next);
                 self.b.seal_block(next);
@@ -3477,6 +3490,8 @@ impl<'a> G<'_, 'a> {
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if self.in_place(*f, args) {
+                    // a value struct holds no pointers: the arena that own.rs planned for the call is not needed
+                    self.keep.of_call(e);
                     return None;
                 }
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
