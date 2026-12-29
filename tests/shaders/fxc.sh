@@ -21,7 +21,7 @@ n=0
 for f in tests/shaders/*.fdg; do
     s=$(basename "$f" .fdg)
     sms=50
-    case $s in quad | oldmath) sms="50 30" ;; esac
+    case $s in quad | oldmath | oldlanes) sms="50 30" ;; esac
     ! grep -q '^// not in shader model 5' "$f" || continue
     [ "$s" != oldloops ] || sms="50 30"
     for sm in $sms; do

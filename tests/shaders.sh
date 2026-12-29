@@ -202,7 +202,7 @@ out=$("$fledge" check "$dir/gpu2/main.fdg")
 [ "$out" = '{"ok":true}' ] || fail "twofiles gpu: $out"
 
 # HLSL for Direct3D 9: the registers and semantics that a program sets, and what shader model 3.0 lacks
-for n in quad oldmath; do
+for n in quad oldmath oldlanes; do
     "$fledge" shader "$here/$n.fdg" --target hlsl30 -o "$dir/$n.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 $n: $(head -c 400 "$dir/log")"
 done
 "$fledge" shader "$here/oldloops.fdg" --target hlsl30 -o "$dir/oldloops.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 oldloops: $(head -c 400 "$dir/log")"

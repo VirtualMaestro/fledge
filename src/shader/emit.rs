@@ -1706,6 +1706,10 @@ impl E<'_> {
                     let _ = writeln!(self.out, "atomicStore({ptr}, {v});");
                 }
             }
+            SK::Assign(pl, op, v) if self.moving_lane(pl, &[]) => {
+                let t = self.lane_write(pl, &[], &[""], *op, v, d);
+                self.out.push_str(&t);
+            }
             SK::Assign(pl, op, v) => {
                 let (p, v) = (self.place(pl), self.ex(v));
                 let o = op.map_or("", |o| lower::op_sym(o));
@@ -1812,6 +1816,21 @@ impl E<'_> {
         let parts: Vec<&str> = rest.split('_').collect();
         let pad = "    ".repeat(d);
         Some(match parts[0] {
+            "set" if self.moving_lane(&args[0], &[]) => {
+                let lanes: Vec<String> = parts[2].chars().map(String::from).collect();
+                let lanes: Vec<&str> = lanes.iter().map(String::as_str).collect();
+                self.lane_write(&args[0], &[], &lanes, None, &args[1], d)
+            }
+            "assign" if self.moving_lane(&args[0], &[]) => self.lane_write(&args[0], &[], &[""], None, &args[1], d),
+            "put" if self.moving_lane(&args[0], &args[1..args.len() - 1]) => {
+                let (v, at) = args[1..].split_last()?;
+                self.lane_write(&args[0], at, &[""], None, v, d)
+            }
+            "put" if parts[1] == "lane" => {
+                let base = self.place(&args[0]);
+                let (i, j, v) = (self.ex(&args[1]), self.ex(&args[2]), self.ex(&args[3]));
+                format!("{pad}{base}[{}][{}] = {};\n", strip(&i), strip(&j), strip(&v))
+            }
             "set" => {
                 let base = self.place(&args[0]);
                 let v = self.ex(&args[1]);
@@ -1883,6 +1902,98 @@ impl E<'_> {
             }
             _ => self.ex(e),
         }
+    }
+
+    /// The index `i` of a lane or a column, if it is not a literal.
+    fn moving(i: &Expr) -> bool {
+        match &i.k {
+            EK::Index(a, i) if matches!(a.k, EK::Str(_)) => Self::moving(i),
+            k => !matches!(k, EK::Int(_)),
+        }
+    }
+    /// For FXC: whether the place `e`, or its lane or column `at` (or lane of a column), is in a local and has a lane
+    /// or a column that is known only when the shader runs. FXC cannot write there (X3500). hlsl3.rs has its own way.
+    fn moving_lane(&self, mut e: &Expr, at: &[Expr]) -> bool {
+        if self.t != Target::HlslFxc(50) {
+            return false;
+        }
+        let mut y = at.iter().any(Self::moving);
+        loop {
+            match &e.k {
+                EK::Field(x, ..) => e = x,
+                EK::Index(a, i) => {
+                    y |= matches!(self.gty(&a.ty), G::V(..) | G::M(_)) && Self::moving(i);
+                    e = a;
+                }
+                EK::Var(n, _) => return y && !self.rename.contains_key(n) && !self.bindings.contains_key(n),
+                _ => return false,
+            }
+        }
+    }
+    /// The write of `v` to such a place: each lane that can be meant gets the value or keeps its own. `lanes`: of a
+    /// swizzle, the ones after the place, else "".
+    fn lane_write(&mut self, pl: &Expr, at: &[Expr], lanes: &[&str], op: Option<Op>, v: &Expr, d: usize) -> String {
+        self.tmp += 1;
+        let k = self.tmp;
+        let mut lines = vec![];
+        let mut places = self.lane_places(pl, k, &mut lines);
+        for i in at {
+            places = self.lane_index(places, self.gty(&pl.ty).lanes(), i, k, &mut lines);
+        }
+        let v = self.ex(v);
+        lines.push(format!("let fledge_value{k} = {};", strip(&v)));
+        for (p, c) in &places {
+            for (j, l) in lanes.iter().enumerate() {
+                let p = if l.is_empty() { p.clone() } else { format!("{p}.{l}") };
+                let v = if l.is_empty() || lanes.len() == 1 { format!("fledge_value{k}") } else { format!("fledge_value{k}.{}", ["x", "y", "z", "w"][j]) };
+                let v = match op {
+                    Some(o @ (Op::Shl | Op::Shr)) => format!("{p} {} u32({v})", lower::op_sym(o)),
+                    Some(o) => format!("{p} {} {v}", lower::op_sym(o)),
+                    None => v,
+                };
+                lines.push(format!("{p} = select({p}, {v}, {c});"));
+            }
+        }
+        lines.iter().map(|l| format!("{}{l}\n", "    ".repeat(d))).collect()
+    }
+    /// The places that `e` can be, each with the condition that it is the one; `lines` get the values of the indexes.
+    fn lane_places(&mut self, e: &Expr, k: usize, lines: &mut Vec<String>) -> Vec<(String, String)> {
+        let end = match &e.k {
+            EK::Field(x, f, ..) if matches!(self.gty(&x.ty), G::M(_)) => format!("[{}]", "xyzw".find(f.as_str()).unwrap_or(0)),
+            EK::Field(_, f, ..) => format!(".{}", self.fid(f)),
+            _ => String::new(),
+        };
+        match &e.k {
+            EK::Field(x, ..) => self.lane_places(x, k, lines).into_iter().map(|(p, c)| (p + &end, c)).collect(),
+            EK::Index(a, i) => {
+                let all = self.lane_places(a, k, lines);
+                let n = match self.gty(&a.ty) {
+                    G::V(_, n) | G::M(n) => n,
+                    _ => 0,
+                };
+                self.lane_index(all, n, i, k, lines)
+            }
+            _ => vec![(self.ex(e), String::new())],
+        }
+    }
+    /// The item `i` of each of the places `all`: vectors or matrices with `n` lanes, or 0 for arrays.
+    fn lane_index(&mut self, all: Vec<(String, String)>, n: u8, i: &Expr, k: usize, lines: &mut Vec<String>) -> Vec<(String, String)> {
+        let ix = self.ex(i);
+        if !Self::moving(i) {
+            return all.into_iter().map(|(p, c)| (format!("{p}[{}]", strip(&ix)), c)).collect();
+        }
+        let name = format!("fledge_at{k}_{}", lines.len());
+        lines.push(format!("let {name} = {};", strip(&ix)));
+        if n == 0 {
+            return all.into_iter().map(|(p, c)| (format!("{p}[{name}]"), c)).collect();
+        }
+        let mut out = vec![];
+        for (p, c) in all {
+            for l in 0..n {
+                out.push((format!("{p}[{l}]"), if c.is_empty() { format!("{name} == {l}") } else { format!("({c}) & ({name} == {l})") }));
+            }
+        }
+        out
     }
 
     /// `e` as an item of an output of the mesh shader: true for a vertex, false for a triangle.
