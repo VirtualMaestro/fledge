@@ -35,7 +35,7 @@ What helps is to put such a store alone into a `[loop]` of one round, FXC joins 
 
 Stores that go up in memory stay as they are, so a shader that writes `out[i*2]` and then `out[i*2+1]`, or one struct as a whole, has the same text as before. Of the samples that were there, eight have such a loop now, most of them one to four. If somebody wants none: make the struct in a `var` and store it once. I put that into spec/shaders.md.
 
-I measured it with random shaders through the real FXC, whose assembly I ran and compared with the CPU: structs with usual fields, copied and then written field by field, are wrong in 392 of 4,000 on main. With branches, loops and functions it is about 110 of 1,000. Now it is COUNT.
+I measured it with random shaders through the real FXC, whose assembly I ran and compared with the CPU: structs with usual fields, copied and then written field by field, are wrong in 392 of 4,000 on main. With branches, loops and functions it is about 110 of 1,000. Now it is none of 24,000.
 
 `tests/shaders/stores.fdg` has all the forms. On main it fails in the FXC job. DXC and the other targets were right before.
 
