@@ -60,6 +60,8 @@ for kind in static shared; do
     # the DLL is found next to the program on Windows
     $cc $flags -I"$out" host.c $link -pthread -o "$out/host" > "$dir/log" 2>&1 || { fail "$kind: C host does not build: $(head -c 1500 "$dir/log")"; continue; }
     check "$kind C host" "$out/host" want.txt
+    $cc $flags -I"$out" calls.c $link -pthread -o "$out/calls" > "$dir/log" 2>&1 || fail "$kind: calls.c does not build: $(head -c 1500 "$dir/log")"
+    check "$kind small calls" "$out/calls" want_calls.txt
     if [ -n "$cxx" ]; then
         $cxx -std=c++11 $flags -I"$out" host.cpp $link -pthread -o "$out/hostpp" > "$dir/log" 2>&1 || { fail "$kind: C++ host does not build: $(head -c 1500 "$dir/log")"; continue; }
         check "$kind C++ host" "$out/hostpp" want_cpp.txt
@@ -147,7 +149,7 @@ for how in "--release --emit-c $dir/light/light.c" ""; do
     fi
 done
 # those that call themselves or C, or take memory, have no short call
-n=$(grep -c '^[[:space:]]*tn_lib_good();' "$dir/light/light.c")
+n=$(grep -c 'tn_lib_ok(); // a short call$' "$dir/light/light.c")
 [ "$n" = 8 ] || fail "light: $n functions have a short call, not 8"
 # @c structs: the order of C, shared with C++ structs as they are; the same layout in the JIT and interpreter
 want_c=$(printf '3.0 2.5 20 0.5 8 false\n313')
@@ -242,8 +244,9 @@ cd "$here/export" || exit 1
 
 # `let` globals that the library only reads: tables, set once at the first call and read by 8 host threads; an
 # initial value that fails gives each call its error (badinit); one that calls the library again through C (reenter);
-# values set again after 100 errors, with tasks that read them (retry)
-for t in tables badinit reenter retry; do
+# values set again after 100 errors, with tasks that read them (retry); functions that give a number (numbers),
+# also one that leaves a function value in C (held); many arrays in one call and arrays as results (arrays)
+for t in tables badinit reenter retry numbers held arrays; do
     cd "$here/export/$t" || exit 1
     for lk in "--release --lib static" "--lib static"; do
         if "$fledge" build $lk lib.fdg -o "$dir/lib$t.a" > "$dir/log" 2>&1; then
