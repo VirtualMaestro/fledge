@@ -310,3 +310,28 @@ fn main() {
 	}
 	print(copy_of.pos.x)
 }
+
+// Small fields of a value struct hold numbers that are computed as a long
+value struct Small {
+	level: u16
+	most: u32
+	step: u8
+}
+
+fn wide(v: long) -> long = v
+
+fn raised(v: Small, n: long) -> Small {
+	var s = v
+	s.level = wide(n)
+	s.most = wide(n+1)
+	s.step = wide(n+2)
+	return s
+}
+
+test "a long goes into a small field of a value struct" {
+	let s = raised(Small { level: 2, most: 1, step: 0 }, 3)
+	assert int(s.level)==3&&long(s.most)==4&&int(s.step)==5
+	let all = [s]
+	all[0].level = wide(9)
+	assert int(all[0].level)==9&&long(all[0].most)==4
+}
