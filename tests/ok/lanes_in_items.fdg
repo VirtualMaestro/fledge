@@ -38,6 +38,11 @@ fn main() {
 	c[0].at[1] = 7.0
 	c[1].view[2] = vec4(9.0)
 	print(c[0].at.y, c[1].view[2][3])
+	for z in 0..3 {
+		a[z].view[z].y = float(z)+0.25
+		a[z].at[z] += 1.0
+	}
+	print(a[1].view[1].y, a[2].view[2][1], a[2].at[2])
 	let m = map(c, x => x.view)
 	print(m[1][2].x)
 	let g = map([1, 2], i => map([3, 4], j => make(i*j)))
