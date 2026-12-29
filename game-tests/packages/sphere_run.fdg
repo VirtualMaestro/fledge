@@ -1,4 +1,4 @@
-// Planets of sphere_model.py: frequency, a line of costs (empty: all 1), links, goals, pairs, directions.
+// Planets of sphere_model.py: frequency (below 0: a cube of that size), a line of costs (empty: all 1), links, goals, pairs, directions.
 use navigation
 use sphere
 use flock
@@ -23,7 +23,7 @@ fn main() {
 		let w = split(line, ";")
 		if int(w[0])!=made {
 			made = int(w[0])
-			s = sphere.sphere(made)
+			s = made<0 ? sphere.cube(-made) : sphere.sphere(made)
 			if let x = s {
 				for c in 0..sphere.cells(x) {
 					let p = x._center[c]
