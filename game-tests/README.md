@@ -234,3 +234,5 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
 - `atlas_model.py`: `packages/atlas` checked pixel by pixel. Found four cases where it refused what fits or took too much room
   (branch `fix-atlas`); with it 32,000 orders are right.
 - `outline_model.py`: `geometry/outline` with exact numbers. Right but for the number of corners (`outbox/issue-outline-corners.md`).
+- `bignum_model.py`: `packages/bignum` against exact numbers. Found a stop in `huge.approx` and a second rounding in `plus` and
+  `minus` (branch `fix-huge`); with it 200,000 questions are right.

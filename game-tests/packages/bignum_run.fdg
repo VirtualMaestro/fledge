@@ -1,0 +1,54 @@
+// The questions of bignum_model.py: a function, then its values.
+use bignum
+use huge
+
+fn h(s: str) -> huge.Huge {
+	return huge.parse(s)??huge.of(-777)
+}
+
+fn b(s: str) -> bignum.Big {
+	return bignum.parse(s)??bignum.of(777)
+}
+
+fn t(x: huge.Huge?) -> str {
+	if let v = x { return huge.text(v) }
+	return "none"
+}
+
+fn u(x: bignum.Big?) -> str {
+	if let v = x { return bignum.text(v) }
+	return "none"
+}
+
+fn answer(w: [str]) -> str {
+	return match w[0] {
+		"plus" => t(huge.plus(h(w[1]), h(w[2])))
+		"minus" => t(huge.minus(h(w[1]), h(w[2])))
+		"times" => t(huge.times(h(w[1]), h(w[2])))
+		"divided" => t(huge.divided(h(w[1]), h(w[2])))
+		"compare" => str(huge.compare(h(w[1]), h(w[2])))
+		"parse" => t(huge.parse(w[1]))
+		"floor" => t(huge.floor(h(w[1])))
+		"rounded" => t(huge.rounded(h(w[1]), int(w[2])))
+		"root" => t(huge.root(h(w[1]), int(w[2])))
+		"power" => t(huge.power(h(w[1]), u64(w[2])))
+		"log10" => t(huge.log10(h(w[1])))
+		"to_big" => u(huge.to_big(h(w[1])))
+		"approx" => str(huge.approx(h(w[1])))
+		"bplus" => u(bignum.plus(b(w[1]), b(w[2])))
+		"bminus" => u(bignum.minus(b(w[1]), b(w[2])))
+		"btimes" => u(bignum.times(b(w[1]), b(w[2])))
+		"bcompare" => str(bignum.compare(b(w[1]), b(w[2])))
+		"bdivided" => divided(b(w[1]), int(w[2]))
+		_ => "?"
+	}
+}
+
+fn divided(a: bignum.Big, by: int) -> str {
+	if let d = bignum.divided(a, by) { return bignum.text(d.quotient)+" "+str(d.rest) }
+	return "none"
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") { print(answer(split(line, " "))) }
+}
