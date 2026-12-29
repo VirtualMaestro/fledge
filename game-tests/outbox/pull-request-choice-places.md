@@ -25,6 +25,6 @@ And one gave a wrong number: `h*(c ? 0.1 : 1.0)` with an f16 h was not rounded, 
 
 5. `sqrt(h)` of an f16 or a half vector stopped the compiler ("shader prelude: no function shader_fn_sqrt_f16"), without any choice in it. It works now.
 
-tests/ok/choice_places.fdg has ten tests, also of the sums that must stay long. It passes in every mode and with ASan. I also compared 6,600 conversions and 8,300 calls of vector functions with main: nothing that main takes is refused, except `min(a, c ? i : j)` of a u32 and two int variables, which main refuses without the choice too. The branch merges with claude/last-1229 and with the pull request for vector types.
+tests/ok/choice_places.fdg has ten tests, also of the sums that must stay long. It passes in every mode and with ASan. I also compared about 28,000 small programs that main accepts. The only differences: beside a u32 or an f16 from a vector a choice now follows the same rules as the value itself, so `min(a, c ? i : j)` and `h+(c ? d : e)` with an f16 h are refused, and `a*(c ? 1 : 3000000000)` with a u32 a wraps as `a*3000000000` does. The branch merges with claude/last-1229 and with the pull request for vector types.
 
 Cheers

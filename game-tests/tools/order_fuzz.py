@@ -34,6 +34,9 @@ struct W {
 	vs: [V]
 	m: {str: int}
 	k: {int: V}
+	c: vec3
+	cs: [vec3]
+	cm: {str: vec3}
 }
 
 fn make(i: int) -> P = P { x: i, f: 0.5, s: "s"+str(i), v: V { a: i, b: 1.5 }, xs: [i, i+1, i+2], m: {"a": i, "b": 2}, o: i%2==0 ? i : none, q: none }
@@ -54,6 +57,23 @@ fn ls(w: W, k: int, x: str) -> str {
 	push(w.log, "s"+str(k))
 	w.s += "."
 	return x
+}
+
+fn lc(w: W, k: int, x: vec3) -> vec3 {
+	push(w.log, "c"+str(k))
+	w.c.y += 1.0
+	w.cs[k%2].x += 2.0
+	w.cm["a"].z += 0.5
+	return x
+}
+
+fn cswap(w: W, k: int) -> f32 {
+	push(w.log, "C"+str(k))
+	w.c = vec3(f32(k%7), 1.0, 2.0)
+	w.cs[k%2] = vec3(0.5, f32(k%5), 1.0)
+	w.cm["a"] = vec3(0.25, 0.5, f32(k%3))
+	w.k[1] = V { a: k, b: 0.125 }
+	return 0.5
 }
 
 fn lb(w: W, k: int, x: bool) -> bool {
@@ -113,20 +133,24 @@ fn show(w: W) {
 	print(join(w.log, " "))
 	print(w.n, w.g, w.s, w.p.x, w.p.s, w.p.v.a, w.p.f, len(w.p.xs), w.v.a, w.v.b)
 	print(join(map(w.xs, x => str(x)), ","), join(map(w.fs, x => str(x)), ","), join(map(w.bs, x => str(x)), ","), join(map(w.vs, x => str(x.a)+"/"+str(x.b)), ","))
+	print(w.c.x, w.c.y, w.c.z, w.cs[0].x, w.cs[0].y, w.cs[1].x, w.cs[1].z, w.cm["a"].x, w.cm["a"].y, w.cm["a"].z)
 	print(join(map(w.ps, x => str(x.x)+x.s+str(x.v.a)+":"+join(map(x.xs, y => str(y)), "+")), ","), w.m["a"], w.m["b"], w.k[1].a, w.k[1].b)
 	w.log = []
 }
 
 '''
+VEC = int(os.environ.get('VEC', '1'))
 def prog(r):
     c = [0]
     def K(): c[0] += 1; return c[0]
     def e(t, d, vs=()):
         k = r.random(); L = [v for v, u in vs if u == t]
         if d <= 0:
-            plain = {'i': ['w.n', 'w.p.x', 'w.v.a', 'w.xs[1]', 'w.p.xs[0]', 'w.m["a"]', 'len(w.log)', 'w.p.v.a', 'w.vs[1].a', 'w.ps[0].x', str(r.randrange(9)), 'w.k[1].a', 'len(w.s)', 'n'], 'f': ['w.g', 'w.v.b', 'w.p.v.b', '0.5', 'f64(w.p.f)'], 's': ['w.s', 'w.p.s', '"k"', 'w.ps[1].s'], 'b': ['w.n>3', 'w.xs[0]%2==0', 'true'], 'p': ['w.p', 'w.ps[2]', f'make({r.randrange(9)})'], 'v': ['w.v', 'w.p.v', 'w.vs[0]', 'w.k[1]', f'V {{ a: w.n, b: w.g }}'], 'a': ['w.xs', 'w.p.xs', '[w.n, 2, 3]'], 'o': ['w.p.o', 'none_()', 'w.ps[0].o']}[t]
+            plain = {'i': ['w.n', 'w.p.x', 'w.v.a', 'w.xs[1]', 'w.p.xs[0]', 'w.m["a"]', 'len(w.log)', 'w.p.v.a', 'w.vs[1].a', 'w.ps[0].x', str(r.randrange(9)), 'w.k[1].a', 'len(w.s)', 'n'], 'f': ['w.g', 'w.v.b', 'w.p.v.b', '0.5', 'f64(w.p.f)'], 's': ['w.s', 'w.p.s', '"k"', 'w.ps[1].s'], 'b': ['w.n>3', 'w.xs[0]%2==0', 'true'], 'p': ['w.p', 'w.ps[2]', f'make({r.randrange(9)})'], 'v': ['w.v', 'w.p.v', 'w.vs[0]', 'w.k[1]', f'V {{ a: w.n, b: w.g }}'], 'a': ['w.xs', 'w.p.xs', '[w.n, 2, 3]'], 'c': ['w.c', 'w.cs[1]', 'w.cs[0]', 'vec3(0.5, 1.0, 2.0)', 'w.cm["a"]'], 'h': ['w.c.x', 'w.cs[1].y', 'w.p.f', '0.5', 'w.cm["a"].z'], 'o': ['w.p.o', 'none_()', 'w.ps[0].o']}[t]
+            if t == 'h': return r.choice(plain) if k < .6 else f'cswap(w, {K()})'
             return r.choice(L+plain) if k < .5 else f'l{t}(w, {K()}, {r.choice(L+plain)})'
         s = lambda u: e(u, d-1, vs); q = r.randrange(9)
+        if t == 'h': return r.choice([f'cswap(w, {K()})', f'{s("c")}.{r.choice("xyz")}', f'({s("h")}{r.choice("+-*")}{s("h")})', f'dot({s("c")}, {s("c")})' , f'f32({s("f")})'])
         if q == 0: return f'l{t}(w, {K()}, {s(t)})'
         if q == 1: return f'({s("b")} ? {s(t)} : {s(t)})'
         if t == 'i':
@@ -140,13 +164,15 @@ def prog(r):
         if t == 's': return r.choice([f'({s("s")}+{s("s")})', f'str({s("i")})', f'$"{{{s("i")}}}-{{{s("i")}}}"' if True else '', f'{s("p")}.s', f'join([{s("s")}, {s("s")}], {s("s")})'])
         if t == 'b': return r.choice([f'({s("i")}{r.choice(["<", "==", ">="])}{s("i")})', f'({s("b")}&&{s("b")})', f'({s("b")}||{s("b")})', f'!({s("b")})', f'({s("s")}=={s("s")})', f'({s("f")}<{s("f")})'])
         if t == 'v': return r.choice([f'V {{ a: {s("i")}, b: {s("f")} }}', f'{s("p")}.v', f'[{s("v")}, {s("v")}][1]'])
+        if t == 'c': return r.choice([f'({s("c")}{r.choice("+-*")}{s("c")})', f'({s("c")}*{s("h")})', f'vec3({s("h")}, {s("h")}, {s("h")})', f'vec3({s("c")}.xy, {s("h")})', f'max({s("c")}, {s("c")})'])
         if t == 'p': return f'w.ps[abs({s("i")})%3]'
         if t == 'a': return r.choice([f'[{s("i")}, {s("i")}, {s("i")}]', f'{s("p")}.xs', f'map([1, 2, 3], z => z*{s("i")})'])
         return r.choice([f'({s("b")} ? {s("i")} : none)', f'{s("p")}.o'])
     ix = lambda d=1: f'abs({e("i", d)})%3'
     def store():
         t, u, small = r.choice([('w.n', 'i', 0), ('w.p.x', 'i', 0), (f'w.xs[{ix()}]', 'i', 0), (f'w.ps[{ix()}].x', 'i', 0), (f'w.ps[{ix()}].xs[{ix()}]', 'i', 0), (f'w.vs[{ix()}].a', 'i', 0), (f'{e("p", 1)}.x', 'i', 0), ('w.v.a', 'i', 0), ('w.p.v.a', 'i', 0), (f'w.ps[{ix()}].v.a', 'i', 0), (f'w.m[{r.choice(["ls(w, "+str(K())+", chr(97))", chr(34)+"b"+chr(34)])}]', 'i', 0), (f'w.k[li(w, {K()}, 1)].a' if False else f'w.p.m["a"]', 'i', 0),
-            ('w.g', 'f', 0), (f'w.vs[{ix()}].b', 'f', 0), ('w.s', 's', 0), (f'w.ps[{ix()}].s', 's', 0), (f'w.vs[{ix()}]', 'v', 0), ('w.v', 'v', 0), (f'w.k[li(w, {K()}, 1)]', 'v', 0), (f'w.ps[{ix()}]', 'p', 0), ('w.p', 'p', 0), ('w.xs', 'a', 0), (f'w.ps[{ix()}].xs', 'a', 0), (f'w.bs[{ix()}]', 'i', 1), (f'w.fs[{ix()}]', 'F', 0), (f'w.p.f', 'F', 0), (f'w.p.o', 'o', 0)])
+            ('w.g', 'f', 0), (f'w.vs[{ix()}].b', 'f', 0), ('w.s', 's', 0), (f'w.ps[{ix()}].s', 's', 0), (f'w.vs[{ix()}]', 'v', 0), ('w.v', 'v', 0), (f'w.k[li(w, {K()}, 1)]', 'v', 0), (f'w.ps[{ix()}]', 'p', 0), ('w.p', 'p', 0), ('w.xs', 'a', 0), (f'w.ps[{ix()}].xs', 'a', 0), (f'w.bs[{ix()}]', 'i', 1), (f'w.fs[{ix()}]', 'F', 0), (f'w.p.f', 'F', 0), (f'w.p.o', 'o', 0)]+[('w.c', 'c', 0), (f'w.cs[{ix()}%2]', 'c', 0), ('w.cm["a"]', 'c', 0), ('w.c.x', 'h', 0), (f'w.cs[{ix()}%2].y', 'h', 0), ('w.cm["a"].z', 'h', 0), ('w.k[1].a', 'i', 0), ('w.k[1].b', 'f', 0), ('w.c.xy', 'c2', 0), (f'w.cs[{ix()}%2].zx', 'c2', 0), (f'w.c[{ix()}]', 'h', 0)]*VEC)
+        if u in ('c', 'h', 'c2'): return f'{t} {r.choice(["=", "=", "+=", "*=", "-="])} {e(u[0], r.randint(1, 2))}'+('.yz' if u == 'c2' else '')
         op = '=' if u in 'vpao' else '+=' if u == 's' and r.random() < .6 else '=' if u == 's' or r.random() < .4 else r.choice(['+=', '-=', '*=']) if u in 'fF' else r.choice(['+=', '-=', '*=', '^=', '|=', '&='])
         x = e('f' if u == 'F' else u, r.randint(1, 2)); x = f'f32({x})' if u == 'F' else x
         if small: op = '='; x = f'({x})&255'
@@ -167,7 +193,7 @@ def prog(r):
     main = '''fn none_() -> int? = none
 
 fn main() {
-	let w = W { log: [], n: 1, g: 0.25, s: "s", p: make(3), v: V { a: 4, b: 2.5 }, ps: [make(0), make(1), make(2)], xs: [5, 6, 7], fs: [0.5, 1.5, 2.5], bs: [1, 2, 3], vs: [V { a: 1, b: 0.5 }, V { a: 2, b: 1.5 }, V { a: 3, b: 2.5 }], m: {"a": 1, "b": 2}, k: {1: V { a: 9, b: 0.75 }} }
+	let w = W { log: [], n: 1, g: 0.25, s: "s", p: make(3), v: V { a: 4, b: 2.5 }, ps: [make(0), make(1), make(2)], xs: [5, 6, 7], fs: [0.5, 1.5, 2.5], bs: [1, 2, 3], vs: [V { a: 1, b: 0.5 }, V { a: 2, b: 1.5 }, V { a: 3, b: 2.5 }], m: {"a": 1, "b": 2}, k: {1: V { a: 9, b: 0.75 }}, c: vec3(1.0, 2.0, 3.0), cs: [vec3(0.5), vec3(1.5)], cm: {"a": vec3(2.5)} }
 	for round in 0..2 {
 '''+''.join(f'\t\tstep{i}(w, round)\n' for i in range(len(out)))+'\t}\n}\n'
     return HEAD+fs+main
