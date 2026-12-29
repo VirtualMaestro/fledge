@@ -1156,7 +1156,7 @@ impl C<'_> {
         Some((guard, sure, step as *const Expr))
     }
     /// For a small innermost loop `for v in a..b`: the condition under which all its items `x[v + c]` and
-    /// `x[v * k + c]`, with a literal k, are in range.
+    /// `x[v * k + c]`, with a literal k, are in range; k is -1 in `x[c - v]`.
     /// The loop then stands twice, and the one for this case has no checks, which lets C compilers use vectors.
     pub fn in_range(&mut self, v: usize, a: &str, b: &str, body: &[Stmt], s: &Steady) -> Option<(String, Sure)> {
         if !s.inner || s.size > 150 {
@@ -1219,6 +1219,17 @@ impl C<'_> {
             EK::Widen(x) => return self.offset(x, v, (a, b), changed, need),
             EK::Bin(op @ (Op::Add | Op::Sub), l, r) if constant(r, changed) => (*op, l, r, l, r),
             EK::Bin(Op::Add, l, r) if constant(l, changed) => (Op::Add, r, l, l, r),
+            // backwards, as in `x[n - 1 - i]`
+            EK::Bin(Op::Sub, l, r) if constant(l, changed) => {
+                let (x, k) = self.offset(r, v, (a, b), changed, need)?;
+                let c = self.fixed(l, need);
+                let t = self.tmp(&Ty::Long, format!("{c} - {x}"));
+                if overflows(Op::Sub, &e.ty, l.rg, r.rg) {
+                    let (a, b) = span(-k, a, b);
+                    need.push(format!("tn_fits_int({t}, {a}, {b})"));
+                }
+                return Some((t, -k));
+            }
             // ints only: with k below 2^16 nothing here leaves 64 bits
             EK::Bin(Op::Mul, l, r) if e.ty == Ty::Int => {
                 let (x, by) = match (&l.k, &r.k) {
@@ -1231,7 +1242,7 @@ impl C<'_> {
                 }
                 let (c, k) = self.offset(x, v, (a, b), changed, need)?;
                 let k = k * by;
-                if k >= 1 << 16 {
+                if k.abs() >= 1 << 16 {
                     return None;
                 }
                 let t = self.tmp(&Ty::Long, format!("{c} * {by}"));
@@ -1307,10 +1318,13 @@ impl C<'_> {
         (format!("l{n}"), format!("d{n}"))
     }
 }
-/// Where `v * k` begins and ends for v from a to b-1.
+/// Where `v * k` begins and ends for v from a to b-1: the least value, and one more than the greatest.
 fn span(k: i64, a: &str, b: &str) -> (String, String) {
     if k == 1 {
         return (a.into(), b.into());
+    }
+    if k < 0 {
+        return (format!("((int64_t)({b}) - 1) * {k}"), format!("(int64_t)({a}) * {k} + 1"));
     }
     (format!("(int64_t)({a}) * {k}"), format!("((int64_t)({b}) - 1) * {k} + 1"))
 }

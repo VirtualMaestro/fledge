@@ -73,6 +73,14 @@ fn t33(from, n: int) -> int {
 	return x
 }
 
+// from the end: the first round reads the last item, the last round the first one
+fn t34(c, n: int) -> int {
+	let a = array(16, 1)
+	var x = 0
+	for i in 0..n { x += a[c-i] }
+	return x
+}
+
 fn main() {
 	let k = args()[0]
 	if k=="1" {
@@ -246,4 +254,20 @@ fn main() {
 	if k=="33c" {
 		print(t33(1, 2))
 	}
+	if k=="34" {
+		print(t34(15, 16))
+	}
+	if k=="34b" {
+		print(t34(16, 3))
+	}
+	if k=="34c" {
+		print(t34(15, 17))
+	}
+	if k=="34d" {
+		print(t34(-2147483647, 3))
+	}
+	if k=="34e" {
+		print(t34(99, 0))
+	}
+
 }
