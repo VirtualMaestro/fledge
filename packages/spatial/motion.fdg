@@ -3,6 +3,7 @@
 use bvh
 use random
 use rays
+use simd
 use spatial
 
 const LONGEST = 4194304 // a moment is part/whole with a whole up to this
@@ -16,9 +17,17 @@ value struct _Both {
 	from, to: spatial.Box
 }
 
+// A node of the tree with what is needed to go down. Children stand side by side.
+value struct _Node {
+	low, low_to, high, high_to: simd.f32x4 // its corners at 0 and at 1, from the low corner of the root
+	first, end: int // children, or items in a leaf
+	leaf: bool
+}
+
 struct Motion {
 	tree: bvh.Tree // of all that each mover sweeps over
-	nodes: [_Both] // of each node of the tree
+	nodes: [_Node]
+	slack: f32 // more than what is lost by the rounding in nodes
 	items: [_Both] // of each item of the tree
 }
 
@@ -41,7 +50,28 @@ fn motion(movers: [Mover]) -> Motion? {
 		for i in n.kid+1..n.kid+n.count { b = _merge(b, nodes[t.kids[i]]) }
 		nodes[len(nodes)-k] = b
 	}
-	return Motion { tree: t, nodes: nodes, items: items }
+	let root = len(nodes)==0 ? spatial.box(0, 0, 0, 0, 0, 0) : t.nodes[0].box
+	let order: [int] = []
+	if len(nodes)>0 { push(order, 0) }
+	let down: [_Node] = []
+	while len(down)<len(order) {
+		let k = order[len(down)]
+		let n = t.nodes[k]
+		let first = n.count==0 ? n.first : len(order)
+		for i in n.kid..n.kid+n.count { push(order, t.kids[i]) }
+		let b = nodes[k]
+		push(down, _Node { low: _near(b.from.low, root), low_to: _near(b.to.low, root), high: _near(b.from.high, root), high_to: _near(b.to.high, root), first: first, end: n.count==0 ? n.end : len(order), leaf: n.count==0 })
+	}
+	return Motion { tree: t, nodes: down, items: items, slack: f32(f64(spatial.extent(root, spatial.longest(root)))/1048576.0) }
+}
+
+// From the low corner of `root`.
+fn _near(p: spatial.Point, root: spatial.Box) -> simd.f32x4 {
+	return simd.f32x4(_less(p.x, root.low.x), _less(p.y, root.low.y), _less(p.z, root.low.z), 0.0)
+}
+
+fn _less(a, b: long) -> f32 {
+	return f32(a>=b ? f64(u64(a)-u64(b)) : -f64(u64(b)-u64(a)))
 }
 
 fn _moment(part, whole: int) -> bool {
@@ -60,10 +90,9 @@ fn _meets_at(b: _Both, q: spatial.Box, part, whole: int) -> bool {
 
 const _NEAR: long = 1099511627776
 
-// The same in long numbers, which hold it for boxes not farther away than _NEAR.
-fn _meets_near(list: [_Both], i: int, q: spatial.Box, part, whole: long) -> bool {
-	let rest = whole-part
-	return list[i].from.low.x*rest+list[i].to.low.x*part<=q.high.x*whole&&list[i].from.high.x*rest+list[i].to.high.x*part>=q.low.x*whole&&list[i].from.low.y*rest+list[i].to.low.y*part<=q.high.y*whole&&list[i].from.high.y*rest+list[i].to.high.y*part>=q.low.y*whole&&list[i].from.low.z*rest+list[i].to.low.z*part<=q.high.z*whole&&list[i].from.high.z*rest+list[i].to.high.z*part>=q.low.z*whole
+// The same in long numbers, which hold it for boxes not farther away than _NEAR. `q` is already times part+rest.
+fn _meets_near(b: _Both, q: spatial.Box, part, rest: long) -> bool {
+	return unchecked(b.from.low.x*rest+b.to.low.x*part<=q.high.x&&b.from.high.x*rest+b.to.high.x*part>=q.low.x&&b.from.low.y*rest+b.to.low.y*part<=q.high.y&&b.from.high.y*rest+b.to.high.y*part>=q.low.y&&b.from.low.z*rest+b.to.low.z*part<=q.high.z&&b.from.high.z*rest+b.to.high.z*part>=q.low.z)
 }
 
 // The moments from a/b to c/d; b and d are above 0.
@@ -106,7 +135,7 @@ fn _ask(m: Motion, box: spatial.Box, part, whole: int) -> [long] {
 		_ever(m.tree, m.items, box, out)
 	} else {
 		let close = spatial.inside(box, far)&&spatial.inside(m.tree.nodes[0].box, far)
-		_then(m.tree, m.nodes, m.items, out, box, part, whole, close)
+		_then(m, out, box, part, whole, close)
 	}
 	sort(out)
 	return out
@@ -128,19 +157,37 @@ fn _ever(t: bvh.Tree, items: [_Both], box: spatial.Box, out: [long]) {
 	}
 }
 
-fn _then(t: bvh.Tree, nodes, items: [_Both], out: [long], box: spatial.Box, part, whole: int, close: bool) {
+fn _then(m: Motion, out: [long], box: spatial.Box, part, whole: int, close: bool) {
+	let root = m.tree.nodes[0].box
+	let low = _near(box.low, root)-m.slack
+	let high = _near(box.high, root)+m.slack
+	let to = f32(f64(part)/f64(whole))
+	let from = f32(1.0)-to
+	let q = close ? _times(box, whole) : box
 	let stack = [0]
 	while len(stack)>0 {
-		let n = t.nodes[pop(stack)]
-		for i in n.kid..n.kid+n.count {
-			let kid = t.kids[i]
-			if close ? _meets_near(nodes, kid, box, part, whole) : _meets_at(nodes[kid], box, part, whole) { push(stack, kid) }
-		}
-		if n.count>0 { continue }
-		for i in n.first..n.end {
-			if close ? _meets_near(items, i, box, part, whole) : _meets_at(items[i], box, part, whole) { push(out, t.items[i].id) }
+		let n = pop(stack)
+		let first = m.nodes[n].first
+		let end = m.nodes[n].end
+		if !m.nodes[n].leaf {
+			for i in first..end {
+				let k = m.nodes[i]
+				if all(le(k.low*from+k.low_to*to, high)&ge(k.high*from+k.high_to*to, low)) { push(stack, i) }
+			}
+		} else if close {
+			for i in first..end {
+				if _meets_near(m.items[i], q, part, whole-part) { push(out, m.tree.items[i].id) }
+			}
+		} else {
+			for i in first..end {
+				if _meets_at(m.items[i], box, part, whole) { push(out, m.tree.items[i].id) }
+			}
 		}
 	}
+}
+
+fn _times(b: spatial.Box, n: long) -> spatial.Box {
+	return spatial.box(b.low.x*n, b.low.y*n, b.low.z*n, b.high.x*n, b.high.y*n, b.high.z*n)
 }
 
 // What meets `box` at the moment part/whole; nothing for a moment that is none.
