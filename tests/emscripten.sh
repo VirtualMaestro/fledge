@@ -17,6 +17,8 @@ out=$("$fledge" build --target wasm32-emscripten "$here/emscripten/page.fdg" -o 
 out=$("$fledge" build --lib static --target wasm32-emscripten "$here/emscripten/page.fdg" -o "$dir/page.a" 2>&1)
 [[ "$out" == *".c"* ]] || fail "an archive: $out"
 if command -v emcc >/dev/null; then
+    printf 'use fs\n@export\nfn room() -> int { return len(fs.temp_dir()??"") }\n' >"$dir/files.fdg"
+    "$fledge" build --release --lib static --target wasm32-emscripten "$dir/files.fdg" -o "$dir/files.c" >"$dir/log" 2>&1 && emcc -w -I"$dir" -c "$dir/files.c" -o "$dir/files.o" >>"$dir/log" 2>&1 || fail "fs: $(head -c 2000 "$dir/log")"
     for o in -O0 -O3; do
         emcc $o -w -I"$dir" "$here/emscripten/main.c" "$dir/page.c" --js-library "$dir/page.js" -sALLOW_MEMORY_GROWTH -o "$dir/main.js" >"$dir/log" 2>&1 || { fail "emcc $o: $(head -c 2000 "$dir/log")"; continue; }
         out=$(node "$dir/main.js" 2>&1)
