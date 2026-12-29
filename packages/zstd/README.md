@@ -27,9 +27,17 @@ fn main() {
 - Wrong data gives an error, never wrong output without one, as far as the format allows to see it: frames may carry a
   checksum, and then it is checked. Some broken streams that the C library lets pass are errors here.
 - Not there: dictionaries, data in pieces.
-- Reading makes 450 to 750 MB/s in a release build on a Linux server where the C library makes 750 to 1300: 1.5 to 1.8 times
-  the time of C. `fledge test` and `fledge run` are slower.
-- Writing gives about the sizes of levels 1 to 12 of the C library, but takes 5 to 30 times as long: 70 to 95 MB/s
-  with effort 1, 30 to 55 with 3, 3 to 12 with 7.
+- Reading makes 650 to 750 MB/s in a release build on a Linux server where the C library makes 950 to 1000: 1.35 times the time
+  of C for text, 1.5 to 1.8 times for small files. `fledge test` and `fledge run` are slower.
+- Writing the same text of 16 MB took, for files of about one size, 1.2 to 2.2 times as long as the C library:
+
+| effort | bytes | time | the nearest level of C |
+|---|---|---|---|
+| 1 | 3327271 | 155 ms | 3: 3056105, 80 ms |
+| 2 | 2718024 | 210 ms | 5: 2776965, 130 ms |
+| 4 | 2413419 | 400 ms | |
+| 6 | 2376330 | 620 ms | 9: 2375501, 320 ms |
+| 7 | 2351521 | 950 ms | 12: 2346462, 700 ms |
+| 8 | 2334157 | 1.6 s | |
 
 Run `fledge test zstd.fdg` to check the package. MIT license.
