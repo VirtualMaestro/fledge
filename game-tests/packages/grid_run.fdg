@@ -1,0 +1,39 @@
+// Grids of grid_model.py: width height eight;mask;elevation;seeds. Prints one line for each function.
+use grid
+
+fn ints(xs: [int]?) -> str {
+	if let v = xs { return join(map(v, x => str(x)), " ") }
+	return "none"
+}
+
+fn bits(xs: [bool]?) -> str {
+	if let v = xs { return join(map(v, x => x ? "1" : "0"), "") }
+	return "none"
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let o = map(split(w[0], " "), x => int(x))
+		let mask = map(range(0, len(w[1])), i => w[1][i]=='1')
+		let high = map(split(w[2], " "), x => int(x))
+		let seeds = map(filter(split(w[3], " "), x => x!=""), x => int(x))
+		let mode = o[2]==1 ? grid.Connectivity.Eight : grid.Connectivity.Four
+		print("dis "+ints(grid.distance(o[0], o[1], mask, seeds)))
+		print("com "+ints(grid.components(o[0], o[1], mask, mode)))
+		print("dil "+bits(grid.morphology(o[0], o[1], mask, grid.Morph.Dilate, o[3], mode)))
+		print("ero "+bits(grid.morphology(o[0], o[1], mask, grid.Morph.Erode, o[3], mode)))
+		print("bou "+bits(grid.boundary(o[0], o[1], mask, mode)))
+		print("squ "+join(map(grid.squared_distance(o[0], o[1], mask)??[], x => str(x)), " "))
+		print("sig "+join(map(grid.signed_squared_distance(o[0], o[1], mask)??[], x => str(x)), " "))
+		let source: [u32] = map(high, x => abs(x))
+		print("pro "+join(map(grid.propagate(o[0], o[1], mask, source, long(o[4]), o[3], mode)??[], x => str(x)), " "))
+		let open = array(len(mask), true)
+		if o[4]>0 {
+			for i in 0..len(mask) { open[i] = mask[i] }
+		}
+		let from = filter(seeds, s => open[s])
+		let marks = map(range(0, len(from)), i => grid.Seed { cell: from[i], label: i+1 })
+		print("wat "+join(map(grid.watershed(o[0], o[1], high, open, marks, mode)??[], x => str(x)), " "))
+	}
+}

@@ -244,3 +244,5 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   without points or `Unknown` (branch `fix-contact-points`).
 - `mesh_model.py`: `geometry/mesh`: cuts, shards, parts and mass of 20,000 bodies are closed, on the right side and keep the volume
   (needs numpy). No error found.
+- `grid_model.py`, `gametree_model.py`: `packages/grid` done the slow way, and `best_move` against every line of play. No error
+  found; only the comment of `watershed` promises more than it does.

@@ -1,0 +1,50 @@
+// Trees of gametree_model.py: depth nodes;side score kids... for each state, state 0 first.
+use gametree
+
+struct State {
+	at: int
+	sides: [int]
+	scores: [long]
+	ends: [int]
+	kids: [[int]]
+}
+
+fn moves(s: State) -> [int] {
+	return range(0, len(s.kids[s.at]))
+}
+
+fn play(s: State, m: int) -> State {
+	return State { at: s.kids[s.at][m], sides: s.sides, scores: s.scores, ends: s.ends, kids: s.kids }
+}
+
+fn side(s: State) -> int {
+	return s.sides[s.at]
+}
+
+fn over(s: State) -> long? {
+	if s.ends[s.at]==0 { return none }
+	return s.scores[s.at]
+}
+
+fn value(s: State) -> long {
+	return s.scores[s.at]
+}
+
+fn main() {
+	let rules = gametree.Rules { moves: moves, play: play, side: side, over: over, value: value }
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let o = split(w[0], " ")
+		let s = State { at: 0, sides: [], scores: [], ends: [], kids: [] }
+		for k in 1..len(w) {
+			let q = split(w[k], " ")
+			push(s.sides, int(q[0]))
+			push(s.scores, long(q[1]))
+			push(s.ends, int(q[2]))
+			push(s.kids, map(q[3..len(q)], x => int(x)))
+		}
+		if let f = gametree.best_move(rules, s, int(o[0]), long(o[1])) {
+			print(str(f.move)+" "+str(f.score)+" "+str(f.depth)+" "+str(f.cut)+" "+str(f.nodes)+";"+join(map(f.scores, x => str(x.score)), " ")+";"+join(map(f.line, x => str(x)), " "))
+		} else { print("none") }
+	}
+}
