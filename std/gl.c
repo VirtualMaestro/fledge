@@ -183,7 +183,7 @@ void fdg_gl_free(void *p) { free(p); }
 FDG_GL_WEB(void, glShaderSource, (uint32_t, int32_t, void *, void *))
 FDG_GL_WEB(void, glGetShaderInfoLog, (uint32_t, int32_t, void *, void *))
 FDG_GL_WEB(void, glGetProgramInfoLog, (uint32_t, int32_t, void *, void *))
-void fdg_gl_shader_source(int32_t shader, const char *text, int32_t n) {
+void fdg_gl_source_of_shader(int32_t shader, const char *text, int32_t n) {
     FDG_GL(ShaderSource, void, (uint32_t, int32_t, void *, void *))((uint32_t)shader, 1, (void *)&text, &n);
 }
 void fdg_gl_shader_log(int32_t shader, void *out, int32_t n) {
