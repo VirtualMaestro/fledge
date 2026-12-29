@@ -1,0 +1,27 @@
+use image
+
+fn hexed(a: [u8]) -> str = str(a)
+
+fn main() {
+	let d = args()[0]+"/"
+	for i in 0..int(args()[1]) {
+		let n = d+str(i)
+		match image.read(n) {
+			ok(im) => {
+				write_file(n+".raw", str(im.width)+" "+str(im.height)+"\n"+str(im.pixels))
+				write_file(n+".e.png", str(image.encode(im, "png", 0)?))
+				write_file(n+".s.png", str(image.encode_small(im)?))
+				write_file(n+".e.bmp", str(image.encode(im, "bmp", 0)?))
+				write_file(n+".e.tga", str(image.encode(im, "tga", 0)?))
+				let c = image.crop(im, im.width/3-1, im.height/4-2, im.width/2+1, im.height)
+				write_file(n+".crop", str(c.width)+" "+str(c.height)+"\n"+str(c.pixels))
+				let r = image.resize(im, im.width/2+1, im.height*2/3+1)
+				write_file(n+".size", str(r.width)+" "+str(r.height)+"\n"+str(r.pixels))
+				let b = image.new(im.width+3, im.height+2, 0x20406080)
+				image.paste(b, im, 5, -1)
+				write_file(n+".paste", str(b.width)+" "+str(b.height)+"\n"+str(b.pixels))
+			}
+			err(e) => write_file(n+".raw", "err "+e)
+		}
+	}
+}
