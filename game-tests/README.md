@@ -201,6 +201,7 @@ values right; it found that a vector in a struct was unknown after `if let`, in 
 `vector_places_fuzz.py` (vector expressions, plain and with each part sent through options, maps, generic functions, closures): both forms must
 print the same. `vector_copies_forms.py OLD NEW` tries each way to store a vector alone (branch `fix-interpreter-vectors`).
 `delete_model.py` (`delete` of structs, arrays and maps in a changing graph, against a model that knows what is dead).
+`map_values_fuzz.py` (maps of value structs, options, enums and u128 that go into older data in many ways: `--interpret` against release C under ASan).
 `numbers_model.py` (all integer types, `checked`, `unchecked`, `--release` for UBSan) is right for 22,000 expressions. `floats_model.py`
 (numpy) found that some powers of two do not print as the shortest text (branch `fix-shortest-text`). `fmt_fuzz.py` found nothing.
 
