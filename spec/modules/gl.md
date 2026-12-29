@@ -2,9 +2,11 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-The OpenGL C API, generated from the registry gl.xml (tools/glgen.py): every command of OpenGL ES 2.0–3.2, those of
-OpenGL 3.3 that ES lacks (`gl.clear_depth`, `gl.get_buffer_sub_data`, `gl.polygon_mode`, `gl.query_counter` ...), and the
-constants of both. The library of the driver is opened at run time; nothing to link. Not in `--interpret`, and not for
+The OpenGL C API, generated from the registry gl.xml (tools/glgen.py): every command of OpenGL ES 2.0–3.2, some
+of desktop OpenGL (`clear_depth`, `depth_range`, `get_buffer_sub_data`, `polygon_mode`, `draw_buffer`, `query_counter`,
+`get_query_objecti64v`, `get_query_objectui64v`, `multi_draw_arrays_indirect`, `multi_draw_elements_indirect`, `buffer_storage`,
+`tex_storage_1d`, `bind_texture_unit`), and the constants of ES 3.2 and OpenGL 3.3. Of ES only those are missing that take a list
+of texts or a callback, such as `glTransformFeedbackVaryings`: `loaded` knows them all the same. The library of the driver is opened at run time; nothing to link. Not in `--interpret`, and not for
 programs in `wasm32`: a page uses `webgl`, which has the same names. A library may have it: the C of
 `fledge build --lib static --target wasm32-emscripten` (spec/interop.md) compiles with Emscripten, where the commands of ES 3.0 are
 those of WebGL 2, and the later ones do nothing.
