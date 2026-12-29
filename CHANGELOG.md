@@ -191,6 +191,7 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   (experimental) is version 1: `NAME_abi_version()` returns 1, and a change gets a new number that a host checks.
   Native plugins (experimental): `fledge bind adapter.fdg --plugin api.fdg Iface` loads implementations of an interface
   from shared libraries at run time (provider ABI 1).
+- Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).
@@ -243,6 +244,8 @@ Measurements are in README.md and bench/*/README.md.
 - Calls of C functions with `str` parameters copy each text once; `link` of a library in a usual place no longer runs
   pkg-config, which shortens the start of `fledge run`.
 - Many smaller gains in the fast backend, the runtime (strings, sorting, hashing) and the interpreter.
+- Arrays of 2 MB and more no longer begin at the same place of a huge page: a loop over several of them was up to four times slower, because their items shared a few places of the cache.
+- `encoding.get_le`, `put_le` and the like read and write 2, 4 and 8 bytes in one step; new `encoding.bytes(s)` copies a text into `[u8]`. `json.parse` finds the end of short strings and known keys without looking at each byte.
 
 ### Platforms
 
