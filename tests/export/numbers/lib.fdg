@@ -1,3 +1,5 @@
+use math
+
 // Functions that give a number: their memory goes when they return, and what the call before gave stays.
 @export(numbers_total)
 fn total(n: int, at: int) -> int {
@@ -34,7 +36,7 @@ fn moved(s: Span, by: long) -> Span = Span { from: s.from+by, to: s.to+by, weigh
 @export(numbers_least)
 fn least(a, b: f64, first: bool) -> f64 {
 	if first { return a }
-	return a<b ? a : b
+	return a<b ? a : max(b, math.sin(0.0))
 }
 
 fn _half(x: f64) -> f64 = x*0.5

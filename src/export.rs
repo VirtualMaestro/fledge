@@ -662,7 +662,7 @@ struct Plain<'a> {
     known: HashMap<&'a str, bool>,
 }
 impl<'a> Plain<'a> {
-    fn new(texts: &'a [String]) -> Self {
+    fn new(p: &Prog, names: &'a [String], texts: &'a [String]) -> Self {
         let mut bodies = HashMap::new();
         for d in texts.iter().flat_map(|t| t.split(crate::cgen::DEF)) {
             let Some((head, body)) = d.split_once(") {\n") else { continue };
@@ -670,7 +670,9 @@ impl<'a> Plain<'a> {
             let name = &head[head.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1)..];
             bodies.insert(name, body);
         }
-        Plain { bodies, known: HashMap::new() }
+        // functions of the C library for numbers
+        let math = p.funcs.iter().zip(names).filter(|(f, _)| f.ext.as_ref().is_some_and(|x| crate::inline::libm(x) || crate::inline::pure(x)));
+        Plain { bodies, known: math.map(|(_, n)| (n.as_str(), true)).collect() }
     }
     fn is(&mut self, name: &'a str) -> bool {
         if let Some(k) = self.known.get(name) {
@@ -682,9 +684,10 @@ impl<'a> Plain<'a> {
         ok
     }
     fn body(&mut self, b: &'a str) -> bool {
-        const CALLS: [&str; 24] = [
-            "if", "while", "for", "switch", "return", "sizeof", "__builtin_expect", "INT64_C", "UINT64_C", "tn_f2i", "tn_f2i32", "sqrt", "sqrtf", "floor", "floorf", "ceil",
-            "ceilf", "trunc", "truncf", "fabs", "fabsf", "fmin", "fmax", "fminf",
+        const CALLS: [&str; 33] = [
+            "if", "while", "for", "switch", "return", "sizeof", "__builtin_expect", "__builtin_unreachable", "INT64_C", "UINT64_C", "tn_f2i", "tn_f2i32", "tn_f2u",
+            "tn_lt_f32", "tn_lt_f64", "tn_min_f32", "tn_min_f64", "tn_max_f32", "tn_max_f64", "sqrt", "sqrtf", "floor", "floorf", "ceil",
+            "ceilf", "trunc", "truncf", "fabs", "fabsf", "fmin", "fmax", "fminf", "fmaxf",
         ];
         if ["->", "\"", "#", "(&", " &tn", "= &"].iter().any(|w| b.contains(w)) {
             return false;
@@ -716,7 +719,7 @@ impl<'a> Plain<'a> {
 /// The header, and the C of the wrappers that goes into a unit of its own. `names`: C names of the functions
 /// (cgen), `ity`: C types of the values inside (cgen), `texts`: the C of the program.
 pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, stem: &str, texts: &[String]) -> (String, String) {
-    let mut plain = Plain::new(texts);
+    let mut plain = Plain::new(p, names, texts);
     let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![], tp: lib.names.clone(), debug: lib.debug, cn: c_names(p) };
     let pre = &lib.prefix;
     let api = if lib.windows && lib.shared { "__declspec(dllexport)" } else if lib.windows { "" } else { "__attribute__((visibility(\"default\")))" };
