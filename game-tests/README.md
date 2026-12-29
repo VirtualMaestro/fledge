@@ -196,6 +196,8 @@ and `tools/time_model.fdg` with `time_model.py` (dates in eight time zones).
 that `paste` and `resize` darken the edges of transparent pictures (branch `fix-image-alpha`).
 
 `builtins_model.py` (the built-in functions of str, arrays and maps against Python): 16,200 runs, none wrong.
+`cvalue_fuzz.py` (`@c value struct` and plain value structs against the same code in C, in every mode and as a library): 180 programs, layouts and
+values right; it found that a vector in a struct was unknown after `if let`, in maps and in generic functions (`fix-vector-types`).
 `numbers_model.py` (all integer types, `checked`, `unchecked`, `--release` for UBSan) is right for 22,000 expressions. `floats_model.py`
 (numpy) found that some powers of two do not print as the shortest text (branch `fix-shortest-text`). `fmt_fuzz.py` found nothing.
 
