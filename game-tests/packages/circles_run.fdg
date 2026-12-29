@@ -1,0 +1,29 @@
+// Cases of circles_model.py: gap error;circles;links;questions
+use circles
+use crowd
+
+fn nums(s: str) -> [f64] {
+	return map(filter(split(s, " "), x => x!=""), x => f64(x))
+}
+
+fn at(x, y: f64) -> crowd.Vec = crowd.Vec { x: x, y: y }
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = map(split(line, ";"), x => nums(x))
+		let c = map(range(0, len(w[1])/3), i => circles.Round { centre: at(w[1][3*i], w[1][3*i+1]), radius: w[1][3*i+2] })
+		let l = map(range(0, len(w[2])/7), i => circles.Link { a: at(w[2][7*i], w[2][7*i+1]), b: at(w[2][7*i+2], w[2][7*i+3]), cost: w[2][7*i+4], both: w[2][7*i+5]>0.0, open: w[2][7*i+6]>0.0 })
+		let r = circles.rounds(c, w[0][0], l)
+		let out: [str] = []
+		for i in 0..len(w[3])/4 {
+			let from = at(w[3][4*i], w[3][4*i+1])
+			let to = at(w[3][4*i+2], w[3][4*i+3])
+			if let p = circles.path(r, from, to) {
+				push(out, str(p.length)+"|"+join(map(p.steps, s => $"{s.to.x} {s.to.y} {s.circle} {s.link} {int(s.left)} {s.length}"), ",")+"|"+join(map(circles.corners(r, p, from, w[0][1]), q => str(q.x)+" "+str(q.y)), ","))
+			} else {
+				push(out, "none")
+			}
+		}
+		print("= "+join(out, ";"))
+	}
+}
