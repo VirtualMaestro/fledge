@@ -203,9 +203,6 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   Function values for C take and give arrays.
 - Experimental: `--lib static --target wasm32-emscripten` writes a library for a program that emcc builds: C, a header and
   its JavaScript, so that `js`, `webgl` and `webgpu` work in it.
-- Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
-- `@c value struct`: a value struct with its fields in the order of C, so arrays of structs that a C++ program already has are read and
-  changed in place, whatever their size.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).
