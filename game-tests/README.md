@@ -233,3 +233,4 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   Found two wrong answers of `cells` at the limit (branch `fix-spatial-segment`); with it 32,000 worlds are right.
 - `atlas_model.py`: `packages/atlas` checked pixel by pixel. Found four cases where it refused what fits or took too much room
   (branch `fix-atlas`); with it 32,000 orders are right.
+- `outline_model.py`: `geometry/outline` with exact numbers. Right but for the number of corners (`outbox/issue-outline-corners.md`).

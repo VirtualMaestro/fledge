@@ -1,0 +1,12 @@
+// Pictures of outline_model.py: w h corners saving units pixels.
+use geometry
+use outline
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let p = split(line, " ")
+		let seen: [u8] = []
+		for i in 0..len(p[5]) { push(seen, p[5][i]=='1' ? 1 : 0) }
+		print("= "+join(map(outline.around(seen, int(p[0]), int(p[1]), int(p[2]), f64(p[3]), int(p[4])), x => str(f64(x))), " "))
+	}
+}
