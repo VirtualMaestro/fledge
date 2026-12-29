@@ -9651,7 +9651,7 @@ TN void tn_lib_keep(void) {
 // tn_lib_memory_use the thread allocates there and not in its two arenas. Nothing in it goes when calls end (tn_lib_turn),
 // all of it goes at once (tn_lib_memory_free), and any thread may use it, one at a time. What belongs to an arena changes
 // with it, as for a coroutine (tn_co_swap), so a callback in the middle of a call may use another memory.
-typedef struct { tn_arena a; tn_side *sides, *ks; int64_t ksd; tn_text_table texts; uintptr_t text_lo, text_span; char *base; uint64_t gen; const char *by; } tn_lib_state_of;
+typedef struct { tn_arena a; tn_side *sides, *ks; int64_t ksd; tn_text_table texts; uintptr_t text_lo, text_span; char *base; uint64_t gen; const char *by; int more; } tn_lib_state_of;
 typedef struct tn_lib_memory {
     tn_lib_state_of s;
     int busy;  // a thread uses it now
@@ -9661,15 +9661,25 @@ typedef struct tn_lib_memory {
 } tn_lib_memory;
 TN_TLS(tn_lib_state_of, tn_lib_own, ) // that of the thread while tn_lib_mem is set
 #define tn_lib_own TN_TL(tn_lib_own)
-static void tn_lib_state_get(tn_lib_state_of *s) {
+// Between calls most of it is empty, and then it is neither saved nor loaded: `more` says that a saved state has the rest too.
+// The state that is in use has zeros there, so that a short save leaves it right. An empty table of texts stays with the thread.
+static int tn_lib_state_get(tn_lib_state_of *s) {
     tn_arena_get(&s->a);
+    s->base = tn_lib_base;
+    if (__builtin_expect(!(tn_lib_depth | tn_lib_check) && !tn_texts.n && !tn_ar.text_lo, 1)) return 0;
     s->sides = tn_sides; s->ks = tn_ks; s->ksd = tn_ksd; s->texts = tn_texts; s->text_lo = tn_ar.text_lo; s->text_span = tn_ar.text_span;
-    s->base = tn_lib_base; s->gen = tn_lib_by_gen; s->by = tn_lib_by;
+    s->gen = tn_lib_by_gen; s->by = tn_lib_by;
+    return s->more = 1;
 }
-static void tn_lib_state_set(const tn_lib_state_of *s) {
+static void tn_lib_state_set(tn_lib_state_of *s, int all) {
     tn_arena_set(&s->a);
+    tn_lib_base = s->base;
+    if (__builtin_expect(!(all | s->more), 1)) return;
+    tn_text_table texts = tn_texts;
     tn_sides = s->sides; tn_ks = s->ks; tn_ksd = s->ksd; tn_texts = s->texts; tn_ar.text_lo = s->text_lo; tn_ar.text_span = s->text_span;
-    tn_lib_base = s->base; tn_lib_by_gen = s->gen; tn_lib_by = s->by;
+    tn_lib_by_gen = s->gen; tn_lib_by = s->by;
+    if (!all) free(texts.at); // an empty one, that nobody saved
+    s->sides = s->ks = 0; s->ksd = 0; s->texts = (tn_text_table){ 0, 0, 0 }; s->text_lo = s->text_span = 0; s->more = 0;
 }
 // a mistake of the host outside of a call: as a runtime error of one
 static int tn_lib_misuse(const char *what) {
@@ -9702,14 +9712,15 @@ TN tn_lib_memory *tn_lib_memory_use(tn_lib_memory *m) {
         tn_lib_misuse(m->freed ? "a memory is used after memory_free()" : "a memory is used by two threads at once");
         return old;
     }
+    int all;
     if (old) {
-        tn_lib_state_get(&old->s);
+        all = tn_lib_state_get(&old->s);
         if (tn_lib_depth > old->from && !old->held) old->held = tn_lib_depth;
         __atomic_store_n(&old->busy, 0, __ATOMIC_RELEASE);
-    } else tn_lib_state_get(&tn_lib_own);
+    } else all = tn_lib_state_get(&tn_lib_own);
     if (m) __atomic_store_n(&m->busy, 1, __ATOMIC_RELAXED);
     tn_lib_mem = m;
-    tn_lib_state_set(m ? &m->s : &tn_lib_own);
+    tn_lib_state_set(m ? &m->s : &tn_lib_own, all);
     if (m) {
         if (!m->held) m->from = tn_lib_depth;
         else if (tn_lib_depth <= m->held) m->held = 0;
