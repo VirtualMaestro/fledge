@@ -2007,7 +2007,7 @@ const HANDLE: i32 = 8;
 /// numbers that starts with 0, then the shape of `t` at index 1; a part of the value refers to its own shape by
 /// index (0 for nothing to do), so a type that holds itself needs no more room. Empty when nothing is freed.
 /// - str: STR (4 bytes of length, the text)
-/// - array: ARR, item size, shape of an item (items that are pointers)
+/// - array: ARR, item size, shape of an item (items that are pointers), its kind when the program deletes such arrays, else -1
 /// - struct: STRUCT, size, number of pointer fields, then offset and shape of each
 /// - map: MAP, 1 for str keys else 0, shape of a value, size of the box of a value (0: none)
 /// - enum with values: ENUM, number of variants, index of each variant: size, number of pointer values, offset
@@ -2087,7 +2087,7 @@ impl Shape<'_> {
             Ty::Obj => self.v.push(OBJ),
             Ty::Handle(..) => self.v.push(HANDLE),
             Ty::Arr(x) => {
-                self.v.extend([ARR, self.size(x) as i32, 0]);
+                self.v.extend([ARR, self.size(x) as i32, 0, self.p.deletes_data(t).map_or(-1, |k| k as i32)]);
                 let c = self.node(x);
                 self.v[i as usize + 2] = c;
             }
