@@ -1,0 +1,27 @@
+// The cases of decimate_model.py: each line is points, values, weights, locked, triangles, wanted, limit, border, absolute.
+use encoding
+use decimate
+
+fn numbers(s: str) -> [f32] {
+	return map(filter(split(s, " "), w => len(w)>0), w => f32(f64(w)))
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let p = split(line, ";")
+		let xs = numbers(p[0])
+		let points = map(range(0, len(xs)/3), i => decimate.Point { x: xs[i*3], y: xs[i*3+1], z: xs[i*3+2] })
+		let o = decimate.plain()
+		o.values = numbers(p[1])
+		o.weights = numbers(p[2])
+		o.locked = map(numbers(p[3]), x => x>0.0)
+		o.keep_border = p[7]=="1"
+		o.absolute = p[8]=="1"
+		let triangles = map(numbers(p[4]), x => int(x))
+		let r = decimate.reduce(points, triangles, int(p[5]), f32(f64(p[6])), o)
+		let q = decimate.reduce_prepared(decimate.prepare(points, triangles, o), int(p[5]), f32(f64(p[6])))
+		let a = join(map(r.triangles, i => str(i)), " ")+" "+str(encoding.f32_bits(f64(r.error)))
+		let b = join(map(q.triangles, i => str(i)), " ")+" "+str(encoding.f32_bits(f64(q.error)))
+		print(a==b ? a : "PREPARED "+a+" / "+b)
+	}
+}

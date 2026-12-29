@@ -223,3 +223,9 @@ Found: `fledge_free` kept the machine code of a program (branch `fix-embed-code-
 
 On #94 (29 Dec): 9,400 programs with 65,700 reloads taken in libfledge, 900 programs with 5,400 under `run --hot`: no
 difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or differ, so the test sees such errors.
+
+## Packages (`packages/`)
+
+- `decimate_model.py`: random meshes for `packages/decimate` and the original meshoptimizer 1.3. 86,000 meshes: the same to the bit.
+- `zstd_model.py`: `packages/zstd` against the C library. 13,300 files read, 7,100 written, 7,200 damaged ones: no wrong
+  output, no stop. Fledge refuses some damaged Huffman streams that C takes, as its page says.

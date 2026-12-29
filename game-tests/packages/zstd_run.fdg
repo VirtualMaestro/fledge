@@ -1,0 +1,21 @@
+// The cases of zstd_model.py: d FILE LIMIT, or e FILE EFFORT; the result goes to FILE.out.
+use zstd
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let p = split(line, " ")
+		let data = read_file(p[1])
+		if p[0]=="e" {
+			write_file(p[1]+".out", zstd.encode(data, int(p[2])))
+			print("ok")
+		} else {
+			match zstd.decode(data, long(p[2])) {
+				ok(t) => {
+					write_file(p[1]+".out", t)
+					print("ok")
+				}
+				err(e) => print("err "+replace(str(e), "\n", " "))
+			}
+		}
+	}
+}
