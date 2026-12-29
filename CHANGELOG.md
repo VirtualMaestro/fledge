@@ -201,6 +201,8 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - Libraries: `memory_new`, `memory_use` and `memory_free` give data that C holds, such as an object behind a function value, a
   memory of its own, which any thread may use and free (`fledge spec export`).
   Function values for C take and give arrays.
+- Experimental: `--lib static --target wasm32-emscripten` writes a library for a program that emcc builds: C, a header and
+  its JavaScript, so that `js`, `webgl` and `webgpu` work in it.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).
