@@ -61,7 +61,7 @@ jobs:
     concurrency:
       group: test-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","windows-arm64":"windows-11-arm","windows-arm64-std":"windows-11-arm","windows-arm64-graphics":"windows-11-arm"}')[matrix.name] || 'windows-latest' }}
-    timeout-minutes: 60 # linux-x86-64 took 46 minutes on 22 Dec, when tests/memory.sh reached its 900 s
+    timeout-minutes: 80 # linux-x86-64 was cancelled at 60 on 28 Dec, with all tests passed # linux-x86-64 took 46 minutes on 22 Dec, when tests/memory.sh reached its 900 s
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +108,7 @@ jobs:
       - name: C libraries for the tests
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang nasm libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth gdb ;; # libsodium: tests/registry.sh and tests/data/crypto_test.fdg; clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; nasm: tests/bench_asm.sh; gdb: tests/debug.sh
+            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang nasm libvulkan-dev mesa-vulkan-drivers libegl-dev libgles-dev libgl1-mesa-dri libsdl2-2.0-0 xvfb xauth gdb ;; # libsodium: tests/registry.sh and tests/data/crypto_test.fdg; clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; EGL and GLES of Mesa: tests/gl.sh; nasm: tests/bench_asm.sh; gdb: tests/debug.sh
             macOS)
               # growth.sh exercises both zip and inflate. The SDK only provides zlib.
               brew list --versions libzip >/dev/null 2>&1 || brew install libzip

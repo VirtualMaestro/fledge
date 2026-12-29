@@ -101,7 +101,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
-  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml,
+  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml, OpenGL ES 3.2 and OpenGL 3.3 (`gl`) from gl.xml,
   and Objective-C on macOS (`objc`): objects (`objc.id`) released by the region that took them, blocks, classes, and
   generated bindings of Apple frameworks (examples/metal); inflate (gzip, zlib and deflate in pieces), and for the
   browser js, webgl and webgpu.
@@ -191,7 +191,11 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   (experimental) is version 1: `NAME_abi_version()` returns 1, and a change gets a new number that a host checks.
   Native plugins (experimental): `fledge bind adapter.fdg --plugin api.fdg Iface` loads implementations of an interface
   from shared libraries at run time (provider ABI 1).
+- With GCC (computers without clang) programs are a third smaller and build a third faster: the text of runtime errors is
+  no longer in every function with a check.
 - Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
+- `@c value struct`: a value struct with its fields in the order of C, so arrays of structs that a C++ program already has are read and
+  changed in place, whatever their size.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).
@@ -269,6 +273,8 @@ Measurements are in README.md and bench/*/README.md.
   cannot lose the rename.
 - Exported structs with mutable fields and nested values now use the natural C alignment. A pair of
   f32 coordinates followed by an int takes 12 bytes. Generated headers check alignment and field offsets.
+- Structs and value structs in a map that went through a `mutex`, a channel, `spawn` or a function value were not copied: when the
+  thread that made them had ended, the map had garbage.
 - A `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
 - `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built
@@ -306,6 +312,7 @@ Measurements are in README.md and bench/*/README.md.
   other items may point to too is not changed in place. A struct that stands twice in `es` stops the loop before it
   starts (FDG1034).
 - Empty `parallel for` ranges stay empty even when the bounds are the largest and smallest `long`.
+- `vk.reset` keeps one block of memory and clears only the bytes that were used, instead of freeing and clearing 64 KB each time.
 - `crypto`, `objc` and `vk.open` synchronize initialization across threads. Concurrent color detection in `terminal`
   keeps the setting chosen by the program.
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
