@@ -317,7 +317,36 @@ enum Place {
     At(G),
 }
 
+/// A call with an error that this pass has reported: the checker only looks at its arguments, for `Found`.
+pub const UNKNOWN: &str = "?args";
+/// Expressions whose type this pass does not know, by place. It follows only the types it needs most: after
+/// `if let v = o`, `m[k]` or `pop(xs)` it knows none. The checker, which knows them all, runs later and fills in `known`;
+/// `Files::join` then makes the program again.
+#[derive(Default)]
+pub struct Found {
+    pub asked: HashSet<(usize, usize)>,
+    /// None: seen with two types
+    pub known: HashMap<(usize, usize), Option<G>>,
+}
+impl Found {
+    /// Adds what the checker saw; true if there is something new.
+    pub fn add(&mut self, seen: Vec<(Span, G)>) -> bool {
+        let mut new = false;
+        for (sp, g) in seen {
+            let g = Some(g);
+            let old = self.known.get(&(sp.s, sp.e));
+            let g = if old.is_none_or(|o| *o == g) { g } else { None };
+            if old != Some(&g) {
+                self.known.insert((sp.s, sp.e), g);
+                new = true;
+            }
+        }
+        new
+    }
+}
+
 pub struct Lower<'a> {
+    found: &'a mut Found,
     /// fields of each struct by its key: its name, or `file.Name` when another file has a struct of that name
     pub structs: HashMap<String, Vec<(String, G)>>,
     /// key in `structs` of each struct: by file and name
@@ -334,6 +363,8 @@ pub struct Lower<'a> {
     file: usize,
     /// by file and name
     consts: HashMap<(usize, String), G>,
+    /// the same for module-level variables, which GPU code cannot read
+    globals: HashMap<(usize, String), G>,
     scopes: Vec<HashMap<String, G>>,
     params: HashSet<String>,
     gpu: bool,
@@ -449,8 +480,9 @@ fn length_check(of: Expr, shown: &str, n: u32, what: &str, sp: Span) -> Stmt {
 
 /// Lowers `p` in place. Gives the errors found. `uses(file, name)`: the file that `file` calls `name`;
 /// `label(file)`: a short name of a file, for the keys of structs whose name is in more than one file.
-pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String, bodies: bool) -> Vec<Diag> {
+pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String, bodies: bool, found: &mut Found) -> Vec<Diag> {
     let mut l = Lower {
+        found,
         structs: HashMap::new(),
         skeys: HashMap::new(),
         by_value: HashSet::new(),
@@ -463,6 +495,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         fun_value: G::Other,
         mapped: None,
         consts: HashMap::new(),
+        globals: HashMap::new(),
         scopes: vec![],
         params: HashSet::new(),
         gpu: false,
@@ -589,11 +622,35 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     for (i, k, t) in types {
         *(if k == usize::MAX { p.funcs[i].ret.as_mut().unwrap() } else { &mut p.funcs[i].params[k].2 }) = t;
     }
+    // in the order they are set (`Checker::global_types`), so that a value may use those before it
+    let mut order: Vec<usize> = (0..p.globals.len()).collect();
+    order.sort_by_key(|i| std::cmp::Reverse(file_of(p.globals[*i].sp.s)));
+    for i in order {
+        let g = &mut p.globals[i];
+        l.file = file_of(g.sp.s);
+        l.gpu = false;
+        l.scopes = vec![HashMap::new()];
+        l.params.clear();
+        let v = l.ex(&mut g.val);
+        let t = g.ty.as_mut().map_or(v, |t| l.ty(t, false));
+        l.globals.insert((l.file, g.name.clone()), t);
+    }
     for (i, f) in p.funcs.iter_mut().enumerate() {
         l.file = file_of(f.sp.s);
         l.func(f, gpu.contains(&i));
     }
-    for s in &mut p.structs {
+    for f in p.impls.iter_mut().flat_map(|i| &mut i.funcs).chain(p.ifaces.iter_mut().flat_map(|i| i.members.iter_mut().map(|m| &mut m.f))) {
+        l.file = file_of(f.sp.s);
+        l.func(f, false);
+    }
+    // in a generic function a type parameter hides a struct of its name
+    for (ps, f) in &mut p.gfuncs {
+        l.file = file_of(f.sp.s);
+        let hidden: Vec<_> = ps.iter().filter_map(|x| l.skeys.remove_entry(&(l.file, x.name.clone()))).collect();
+        l.func(f, false);
+        l.skeys.extend(hidden);
+    }
+    for s in p.structs.iter_mut().chain(p.gstructs.iter_mut().map(|s| &mut s.1)) {
         for f in &mut s.fields {
             rename_half(&mut f.2);
         }
@@ -923,7 +980,7 @@ impl Lower<'_> {
             Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x)),
             None => Some((self.file, n)),
         };
-        at.and_then(|(f, x)| self.consts.get(&(f, x.to_string()))).cloned().unwrap_or(G::Other)
+        at.map(|(f, x)| (f, x.to_string())).and_then(|x| self.consts.get(&x).or_else(|| self.globals.get(&x).filter(|_| !self.gpu))).cloned().unwrap_or(G::Other)
     }
 
     fn block(&mut self, b: &mut Vec<Stmt>) {
@@ -968,7 +1025,9 @@ impl Lower<'_> {
     }
 
     fn call(&mut self, name: String, sp: Span, args: Vec<Expr>) -> Expr {
-        self.need.insert(name.clone());
+        if name != UNKNOWN {
+            self.need.insert(name.clone());
+        }
         mk(EK::Call(name, sp, args, Callee::Unresolved), sp)
     }
 
@@ -1251,6 +1310,13 @@ impl Lower<'_> {
 
     /// The left side of an assignment.
     fn place(&mut self, e: &mut Expr) -> Place {
+        let sp = e.sp;
+        match self.place_seen(e) {
+            Place::Plain(g) => Place::Plain(self.found(g, sp)),
+            p => p,
+        }
+    }
+    fn place_seen(&mut self, e: &mut Expr) -> Place {
         match &mut e.k {
             EK::Field(x, name, nsp, _) => {
                 let t = self.ex(x);
@@ -1430,8 +1496,23 @@ impl Lower<'_> {
         (self.call(format!("shader_{name}_{}_{}", ta.name(), tb.name()), sp, vec![a, b]), r)
     }
 
+    /// The type `g` of the expression at `sp`, or what the checker found there (`Found`).
+    fn found(&mut self, g: G, sp: Span) -> G {
+        if g != G::Other || self.gpu {
+            return g;
+        }
+        let at = (sp.s, sp.e);
+        self.found.asked.insert(at);
+        self.found.known.get(&at).cloned().flatten().unwrap_or(G::Other)
+    }
+
     /// Types and lowers `e`; gives its type.
     pub fn ex(&mut self, e: &mut Expr) -> G {
+        let sp = e.sp;
+        let g = self.ex_seen(e);
+        self.found(g, sp)
+    }
+    fn ex_seen(&mut self, e: &mut Expr) -> G {
         let sp = e.sp;
         match &mut e.k {
             EK::Int(_) | EK::Huge(_) => I1,
@@ -1846,6 +1927,7 @@ impl Lower<'_> {
                 G::V(S::H, 1) => {
                     if args.len() != 1 || !matches!(ts[0], G::V(S::F | S::I | S::U | S::L | S::Q | S::H, 1)) {
                         self.err("FDG0006", sp, "f16(x) takes one number");
+                        rewrite(self, UNKNOWN.into(), args);
                         return H1;
                     }
                     if let EK::Float(v) = args[0].k {
@@ -1920,6 +2002,7 @@ impl Lower<'_> {
                 G::V(S::U, 1) => {
                     if args.len() != 1 || !matches!(ts[0], G::V(_, 1)) {
                         self.err("FDG0006", sp, "u32(x) takes one number");
+                        rewrite(self, UNKNOWN.into(), args);
                         return U1;
                     }
                     // a literal beyond an int (u32(3000000000)) is a long on the CPU, as a u32 is
@@ -1937,6 +2020,7 @@ impl Lower<'_> {
                     if !ok {
                         let m = if ts.iter().any(|t| *t == G::Other) { "arguments of a vector are numbers and vectors".to_string() } else { format!("{name} needs {n} numbers in all, or one for every lane; these give {total}") };
                         self.err("FDG0006", sp, m);
+                        rewrite(self, UNKNOWN.into(), args);
                         return g;
                     }
                     let mut args = args;

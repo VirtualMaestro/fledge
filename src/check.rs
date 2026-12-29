@@ -5,6 +5,7 @@ use crate::derive::{self, Kind, Need};
 use crate::diag::{Diag, Span};
 use crate::modules::{parallel_with, Files};
 use crate::names::{links, Names, Variants};
+use crate::shader::{G, S};
 use crate::wrap::Modes;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -47,6 +48,9 @@ pub struct Checker<'a> {
     homes: (Vec<usize>, Vec<usize>),
     /// where names are used, if somebody asks: place, then file and name of the function, type or constant
     pub used: Option<Vec<(Span, usize, String)>>,
+    /// expressions whose type src/shader/lower.rs did not know, and those of them that are vectors, matrices or numbers
+    asked: &'a HashSet<(usize, usize)>,
+    seen: Vec<(Span, G)>,
     pub errs: Vec<Diag>,
     /// variables of a T? or T! that an error already showed used as a T, in this function: later uses add nothing
     unwrapped: Vec<usize>,
@@ -496,7 +500,7 @@ fn breaks(b: &[Stmt]) -> bool {
 const MIN_PARALLEL: usize = 300;
 
 /// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
-pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Vec<Diag>, Vec<Need>) {
+pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>, asked: &HashSet<(usize, usize)>) -> (Vec<Diag>, Vec<Need>, Vec<(Span, G)>) {
     for f in &mut p.funcs {
         if let Some(x) = &mut f.ext {
             let module = files.all.get(files.at(f.sp.s)).is_some_and(|m| m.std);
@@ -514,6 +518,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         at: 0,
         homes: (p.structs.iter().map(|s| files.at(s.sp.s)).collect(), p.enums.iter().map(|e| files.at(e.sp.s)).collect()),
         used: uses.as_ref().map(|_| vec![]),
+        asked,
+        seen: vec![],
         errs: vec![],
         unwrapped: vec![],
         shared_types: vec![],
@@ -756,7 +762,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let start = c.clone();
         let size = |c: &Checker| (c.structs.len(), c.homes.0.len(), c.homes.1.len(), c.enums.len(), c.wraps.len(), c.finst.len(), c.sinst.len());
         let base = size(&start);
-        let copy = || Checker { errs: vec![], warns: vec![], needs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
+        let copy = || Checker { errs: vec![], warns: vec![], needs: vec![], seen: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
         // a function is changed while it is checked, so the worker keeps a copy to put back if it is checked again
         let parts = parallel_with(p.funcs.chunks_mut(50).enumerate().collect(), many, copy, |c, (k, part)| {
             let mut done = vec![];
@@ -776,10 +782,11 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
                     c.errs.clear();
                     c.warns.clear();
                     c.needs.clear();
+                    c.seen.clear();
                     c.used.iter_mut().for_each(|u| u.clear());
                     done.push((k * 50 + j, None));
                 } else {
-                    done.push((k * 50 + j, Some((std::mem::take(&mut c.errs), std::mem::take(&mut c.warns), c.used.as_mut().map(std::mem::take), std::mem::take(&mut c.needs)))));
+                    done.push((k * 50 + j, Some((std::mem::take(&mut c.errs), std::mem::take(&mut c.warns), c.used.as_mut().map(std::mem::take), std::mem::take(&mut c.needs), std::mem::take(&mut c.seen)))));
                 }
             }
             done
@@ -790,7 +797,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
         for (i, r) in parts {
             match r {
-                Some((errs, warns, used, needs)) => {
+                Some((errs, warns, used, needs, seen)) => {
+                    c.seen.extend(seen);
                     c.errs.extend(errs);
                     c.warns.extend(warns);
                     c.needs.extend(needs);
@@ -856,12 +864,13 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     if let Some(u) = uses {
         u.extend(c.used.unwrap());
     }
+    let seen = std::mem::take(&mut c.seen);
     // the generics as written, for `fledge outline --calls`
     if let Ok(g) = Arc::try_unwrap(std::mem::replace(&mut c.gen, Arc::new(Generics { funcs: vec![], structs: vec![] }))) {
         (p.gfuncs, p.gstructs) = (g.funcs, g.structs);
     }
     c.errs.append(&mut c.warns);
-    (c.errs, c.needs)
+    (c.errs, c.needs, seen)
 }
 
 impl<'a> Checker<'a> {
@@ -2960,12 +2969,29 @@ impl<'a> Checker<'a> {
 
     fn expr(&mut self, e: &mut Expr, hint: Option<&Ty>) {
         e.ty = self.infer(e, hint);
+        if !self.asked.is_empty() {
+            self.tell(e);
+        }
         e.rg = match &e.k {
             EK::Var(_, id) if e.ty != Ty::Err => self.ranges[*id],
             EK::Index(a, _) if a.ty == Ty::Str => Ty::U8.rg(),
             EK::Index(..) | EK::Field(..) if matches!(e.ty, Ty::Int | Ty::Long) => self.kept(e).rg(),
             _ => crate::wrap::range_in(&self.modes, e, range(e)),
         };
+    }
+
+    /// For src/shader/lower.rs: `e`, if it asked for the type of `e` and lanes can be computed with it.
+    fn tell(&mut self, e: &Expr) {
+        let g = match &e.ty {
+            Ty::Int => G::V(S::I, 1),
+            Ty::F32 => G::V(S::F, 1),
+            Ty::Struct(i) if crate::shader::is_value_name(&self.structs[*i].0) => G::builtin(&self.structs[*i].0).unwrap(),
+            _ => return,
+        };
+        // not in an instance of a generic function: the same place may have other types in other instances
+        if (self.tenv.is_empty() || !self.tps.is_empty()) && self.asked.contains(&(e.sp.s, e.sp.e)) {
+            self.seen.push((e.sp, g));
+        }
     }
 
     fn infer(&mut self, e: &mut Expr, hint: Option<&Ty>) -> Ty {
@@ -3009,6 +3035,10 @@ impl<'a> Checker<'a> {
                     return t;
                 }
                 "??" if !method => return self.otherwise(e, hint),
+                crate::shader::lower::UNKNOWN => {
+                    a.iter_mut().for_each(|x| self.expr(x, None));
+                    return Ty::Err;
+                }
                 "fail" if !user => {
                     self.err("FDG0002", sp, "`fail(...)` is a statement: it returns the error from the function");
                     a.iter_mut().for_each(|x| self.expr(x, None));
