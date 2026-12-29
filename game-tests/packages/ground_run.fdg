@@ -1,0 +1,60 @@
+// Grounds of ground_model.py. A line: settings;triangles;boxes;changes. Prints the floors of each column and whether an
+// updated ground is the same as a new one.
+use crowd
+use ground
+use mesh
+
+fn lists(s: str) -> [[f64]] {
+	return map(filter(split(s, ","), x => x!=""), x => map(split(x, " "), y => f64(y)))
+}
+
+fn triangles(s: str) -> [ground.Triangle] {
+	return map(lists(s), t => ground.Triangle { a: mesh.vec(t[0], t[1], t[2]), b: mesh.vec(t[3], t[4], t[5]), c: mesh.vec(t[6], t[7], t[8]), area: int(t[9]) })
+}
+
+fn box(b: [f64]) -> ground.Box {
+	return ground.Box { low: mesh.vec(b[0], b[1], b[2]), high: mesh.vec(b[3], b[4], b[5]), area: int(b[6]) }
+}
+
+fn floors(g: ground.Ground) -> str {
+	return join(map(g._f.floors, c => join(map(c, a => $"{a.y}:{a.room}:{a.area}"), "/")), " ")
+}
+
+fn shape(m: mesh.Mesh) -> str {
+	let rects = join(map(m.rects, r => $"{r.x0} {r.z0} {r.x1} {r.z1} {r.height} {r.area}"), ",")
+	return rects+";"+join(map(range(0, len(m.rects)), i => join(map(mesh.portals(m, i), p => $"{p.to} {p.side} {p.low} {p.high} {p.height}"), "/")), ",")
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let o = map(split(w[0], " "), x => f64(x))
+		let s = ground.Settings { low: mesh.vec(o[0], o[1], o[2]), high: mesh.vec(o[3], o[4], o[5]), cell: o[6], step: o[7], tall: o[8], climb: o[9], radius: o[10], slope: o[11], tile: int(o[12]) }
+		var now = w[1]
+		if let g = ground.ground(s, triangles(now), map(lists(w[2]), b => box(b))) {
+			print("floors "+floors(g))
+			var id = len(g.boxes)
+			for c in filter(split(w[3], "!"), x => x!="") {
+				let p = split(c, ":")
+				if p[0]=="put" { id = ground.put(g, box(lists(p[1])[0]))??-1 }
+				if p[0]=="move" { ground.move(g, int(p[1]), box(lists(p[2])[0])) }
+				if p[0]=="erase" { ground.erase(g, int(p[1])) }
+				if p[0]=="build" {
+					let q = lists(p[1])[0]
+					now = p[2]
+					if !ground.rebuild(g, triangles(now), crowd.vec(q[0], q[1]), crowd.vec(q[2], q[3])) { print("again false rebuild") }
+				}
+				if p[0]=="update" {
+					ground.update(g)
+					if let n = ground.ground(s, triangles(now), map(keys(g.boxes), k => g.boxes[k])) {
+						print($"again {floors(n)==floors(g)&&shape(n.mesh)==shape(g.mesh)}")
+					}
+				}
+			}
+			print("floors "+floors(g))
+		} else {
+			print("none")
+		}
+		print("done")
+	}
+}

@@ -250,3 +250,11 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   against Dijkstra and exact lines. `sight` missed free lines, and not the same ones from both ends (branch `fix-grid-sight`).
 - `agents_model.py`: plans of `navigation/agents` against a search over the places of all agents at once. `best` could give a dearer
   plan than the best one with links of two ticks or more (same branch).
+- `volume_model.py`: `navigation/volume`, `volume_field` and `volume_regions` against a plain search. 9,300 spaces, no wrong answer;
+  `volume_regions.path` kept all its garbage (branch `fix-crowd-spread`).
+- `crowd_model.py`, `sphere_model.py` (needs numpy): `spread` slowed agents down that are pushed from behind; `cell_at` and `walk`
+  were wrong on fine spheres (same branch).
+- `navmesh_model.py`: `navigation/mesh` and `corridor`: a way exactly when the floors are joined, on the floor all along, and an agent
+  that arrives. 281 of 16,000 meshes were wrong (same branch); with it 48,000 are right.
+- `ground_model.py`: `navigation/ground` on slabs and boxes: an updated ground is the same as a new one, floors have support, room
+  and distance to walls. 76,000 grounds, no error found.

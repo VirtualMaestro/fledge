@@ -1,0 +1,115 @@
+// Floors of mesh_model.py. A line: width depth tile cell climb level margin best;columns;links;costs;pairs;changes;pushes. A column
+// is "height:area/height:area" or "-". Prints what the package makes of them.
+use mesh
+use corridor
+use crowd
+
+struct Columns {
+	all: [[mesh.Floor]]
+}
+
+fn floors(s: str) -> [mesh.Floor] {
+	if s=="-" { return [] }
+	return map(split(s, "/"), f => mesh.Floor { height: f64(split(f, ":")[0]), area: int(split(f, ":")[1]) })
+}
+
+fn lists(s: str) -> [[f64]] {
+	return map(filter(split(s, ","), x => x!=""), x => map(split(x, " "), y => f64(y)))
+}
+
+fn p3(p: mesh.Vec) -> str = str(p.x)+" "+str(p.y)+" "+str(p.z)
+
+fn way(w: mesh.Way?) -> str {
+	if let v = w {
+		return str(v.cost)+"/"+join(map(v.legs, l => str(l.link)+" "+str(l.backwards)+" "+join(map(l.points, p => p3(p)), " ")), "/")
+	}
+	return "none"
+}
+
+fn made(c: Columns, o: [f64]) -> mesh.Mesh? {
+	let width = int(o[0])
+	return mesh.mesh(mesh.World {
+		width: width, depth: int(o[1]), x: -3.0, z: 2.0, cell: o[3], tile: int(o[2]), level: o[5]>0.0,
+		floors: (x, z) => c.all[z*width+x],
+		joined: (x, z, i, u, v, j) => abs(c.all[z*width+x][i].height-c.all[v*width+u][j].height)<=o[4]
+	})
+}
+
+fn rects(m: mesh.Mesh) -> str = join(map(m.rects, r => $"{r.x0} {r.z0} {r.x1} {r.z1} {r.height} {r.area}"), ",")
+
+fn asked(m: mesh.Mesh, q: mesh.Query, pairs: [[f64]]) -> str {
+	return join(map(pairs, p => way(mesh.path(m, mesh.vec(p[0], p[1], p[2]), mesh.vec(p[3], p[4], p[5]), q))), "|")
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let o = map(split(w[0], " "), x => f64(x))
+		let c = Columns { all: map(split(w[1], " "), x => floors(x)) }
+		if let m = made(c, o) {
+			var q = mesh.query()
+			q.margin = o[6]
+			q.best = o[7]>0.0
+			if w[3]!="" { q.cost = map(split(w[3], " "), x => f64(x)) }
+			for l in lists(w[2]) { mesh.link(m, mesh.Link { from: mesh.vec(l[0], l[1], l[2]), to: mesh.vec(l[3], l[4], l[5]), cost: l[6], both_ways: l[7]>0.0, area: int(l[8]) }) }
+			let pairs = lists(w[4])
+			print("rects "+rects(m))
+			print("ways "+asked(m, q, pairs))
+			for p in pairs {
+				let from = mesh.vec(p[0], p[1], p[2])
+				if let r = mesh.locate(m, from, q.tolerance) {
+					let k = mesh.walk(m, r, mesh.flat(from), crowd.vec(p[3], p[5]))
+					print("walk "+str(r)+" "+str(k.reached)+" "+str(k.share)+" "+str(k.steps[len(k.steps)-1].rect))
+				} else {
+					print("walk none")
+				}
+			}
+			for p in pairs[0..1] {
+				if let a = corridor.corridor(m, mesh.vec(p[0], p[1], p[2]), mesh.vec(p[3], p[4], p[5]), q) {
+					var n = 0
+					for push in lists(w[6]) {
+						n += 1
+						let good = corridor.move(m, a, mesh.vec(a.place.x+push[0], a.place.y, a.place.z+push[1]))
+						print("push "+str(good)+" "+p3(a.place)+"/"+join(map(a.steps, s => str(s.rect)+" "+str(s.portal)+" "+str(s.link)), ",")+"/"+join(map(corridor.corners(m, a, 99, 0.0), x => p3(x)), " "))
+						if !good { break }
+					}
+					var steps = 0
+					while steps<3000 { // now it goes on its own
+						steps += 1
+						if corridor.at_link(m, a, 0.001) {
+							corridor.take_link(m, a)
+							continue
+						}
+						let next = corridor.corners(m, a, 1, 0.0001)
+						if len(next)==0 { break }
+						let d = mesh.flat(next[0])-mesh.flat(a.place)
+						let far = crowd.length(d)
+						if far<0.0005&&len(a.steps)==1 { break }
+						let k = min(1.0, 0.2/max(far, 0.0000001))
+						if steps%7==0 { corridor.look_ahead(m, a, next[0], 5.0) }
+						if !corridor.move(m, a, mesh.vec(a.place.x+d.x*k, a.place.y, a.place.z+d.y*k)) { break }
+					}
+					print("end at "+str(steps)+" "+p3(a.place)+" "+str(len(a.steps)))
+				} else {
+					print("end none")
+				}
+			}
+			let x = split(w[5], ",")
+			if w[5]!="" {
+				for i in 0..len(x) {
+					let v = split(x[i], " ")
+					c.all[int(v[1])*int(o[0])+int(v[0])] = floors(v[2])
+					mesh.changed(m, int(v[0]), int(v[1]), int(v[0]), int(v[1]))
+					if i%2==1||i==len(x)-1 {
+						mesh.refresh(m)
+						if let n = made(c, o) {
+							for l in m.links { mesh.link(n, l) }
+							print("again "+str(rects(m)==rects(n)&&asked(m, q, pairs)==asked(n, q, pairs)))
+						}
+					}
+				}
+			}
+		}
+		print("done")
+	}
+}
