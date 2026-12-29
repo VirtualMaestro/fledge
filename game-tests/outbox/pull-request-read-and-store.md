@@ -35,6 +35,8 @@ Peak memory after 100,000 rounds, 500 numbers in each array, `build --release`:
 | a store in each branch of `if` and `else` | 198 MB | 2 MB |
 | `Room { tiles: tiles, more: make(i) }` | 200 MB | 2 MB |
 
+What a function gives back (`gives_new`) is now looked into once for a program and not again at each call. Functions that call themselves in many places, or chains of functions with many returns, took very long to compile, on main too.
+
 The interpreters do not free these stores, also not the simple ones, so nothing changes there.
 
 I compared random programs around one value with two or three names (made, put into another, stored in branches, returned, changed through each name at any place) with `--interpret`: about 20,000 programs, 0 wrong. About 350 of them whose C differs from main also ran under ASan without a report. Builds with one condition taken out were a check of the generator, and it finds them.
