@@ -1,0 +1,60 @@
+// Planets of sphere_model.py: frequency, a line of costs (empty: all 1), links, goals, pairs, directions.
+use navigation
+use sphere
+use flock
+
+fn lists(s: str) -> [[int]] {
+	return map(filter(split(s, ","), x => x!=""), x => map(split(x, " "), y => int(y)))
+}
+
+fn ints(xs: [int]) -> str = join(map(xs, x => str(x)), " ")
+
+fn way(p: sphere.Path?) -> str {
+	if let w = p { return str(w.cost)+"/"+str(w.reached)+"/"+ints(w.cells)+"/"+ints(w.links) }
+	return "none"
+}
+
+fn place(s: sphere.Sphere, o: [f64]) -> int = sphere.cell_at(s, flock.vec(o[0], o[1], o[2]))
+
+fn main() {
+	var made = 0
+	var s = sphere.sphere(1)
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		if int(w[0])!=made {
+			made = int(w[0])
+			s = sphere.sphere(made)
+			if let x = s {
+				for c in 0..sphere.cells(x) {
+					let p = x._center[c]
+					print("c "+str(p.x)+" "+str(p.y)+" "+str(p.z)+" "+ints(sphere.neighbours(x, c)))
+				}
+			}
+		}
+		if let x = s {
+			let n = sphere.cells(x)
+			var cost: [u8] = array(n, 1)
+			if w[1]!="" { cost = map(split(w[1], " "), c => int(c)) }
+			if let g = navigation.grid(n, 1, cost) { x.grid = g }
+			for l in lists(w[2]) { navigation.link(x.grid, navigation.Link { from: l[0], to: l[1], cost: long(l[2]), both_ways: l[3]==1, ticks: 1 }) }
+			let d = sphere.distances(x, map(split(w[3], " "), g => int(g)))
+			if len(w[1])>0 {
+				print("far "+join(map(d, k => k==navigation.INFINITE ? "-1" : str(k)), " "))
+				print("next "+ints(map(range(0, n), c => sphere.next(x, d, c))))
+			}
+			let l = sphere.levels(x)
+			for q in lists(w[4]) {
+				if len(w[1])>0 {
+					let p = sphere.path(x, q[0], q[1], 100000000)
+					print("path "+way(p))
+					print("long "+way(sphere.far_path(l, q[0], q[1], 100000000)))
+					if let y = p { print("pull "+way(sphere.pull(x, y, 40))) }
+				}
+				let a = sphere.walk(x, q[0], q[1])
+				print("walk "+str(a.cost)+"/"+str(a.clear)+"/"+ints(a.cells))
+			}
+			print("at "+ints(map(split(w[5], ","), v => place(x, map(split(v, " "), k => f64(k))))))
+		}
+		print("end")
+	}
+}

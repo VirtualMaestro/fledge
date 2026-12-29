@@ -1,0 +1,31 @@
+// Numbers of crowd_model.py: a kind and values. Prints the answer in full.
+use crowd
+use flock
+
+fn v(x: crowd.Vec) -> str = str(x.x)+" "+str(x.y)
+
+fn agent(o: [f64], i: int) -> crowd.Agent {
+	return crowd.Agent { place: crowd.vec(o[i], o[i+1]), velocity: crowd.vec(o[i+2], o[i+3]), radius: o[i+4], speed: o[i+5], acceleration: o[i+6] }
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, " ")
+		let o = map(w[1..len(w)], x => f64(x))
+		if w[0]=="allowed" { // speed, wish, lines
+			let lines: [crowd.Line] = []
+			for i in 0..(len(o)-3)/4 { push(lines, crowd.Line { point: crowd.vec(o[3+4*i], o[4+4*i]), direction: crowd.vec(o[5+4*i], o[6+4*i]) }) }
+			print(v(crowd.allowed(lines, o[0], crowd.vec(o[1], o[2]))))
+		} else if w[0]=="limit" { // horizon, time, share, two agents
+			let l = crowd.limit(agent(o, 3), agent(o, 10), o[0], o[1], o[2])
+			print(v(l.point)+" "+v(l.direction))
+		} else { // wish, distance, strength, slow, corner, agents
+			let all: [crowd.Agent] = []
+			for i in 0..(len(o)-7)/7 { push(all, agent(o, 7+7*i)) }
+			let near = crowd.neighbours(all, o[2])
+			let wish = crowd.vec(o[0], o[1])
+			let m = crowd.moved(all[0], wish, 0.1)
+			print(join(map(near, n => join(map(n, x => str(x)), ",")), ";")+" "+v(crowd.spread(all, 0, near[0], wish, o[2], o[3]))+" "+v(crowd.follow(all[0], [crowd.vec(o[5], o[6])], o[4]))+" "+v(m.velocity)+" "+v(m.place))
+		}
+	}
+}

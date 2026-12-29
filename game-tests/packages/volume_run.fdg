@@ -1,0 +1,110 @@
+// Spaces of volume_model.py. A line: width height depth filled near wide;boxes;links;goals;along;pairs;changes. Boxes are
+// x0 y0 z0 x1 y1 z1 blocks, pairs are x0 y0 z0 x1 y1 z1, changes are 0 and a box, 1 and a link, or 2 number open.
+use volume
+use volume_field
+use volume_regions
+
+fn lists(s: str) -> [[int]] {
+	return map(filter(split(s, ","), x => x!=""), x => map(split(x, " "), y => int(y)))
+}
+
+fn at(xs: [int], i: int) -> volume.Cell {
+	return volume.cell(xs[i], xs[i+1], xs[i+2])
+}
+
+fn way(p: volume.Path?) -> str {
+	if let w = p {
+		let cells = join(map(w.cells, c => str(c.x)+" "+str(c.y)+" "+str(c.z)), ",")
+		return str(w.cost)+"/"+str(w.reached)+"/"+cells+"/"+join(map(w.links, l => str(l)), " ")
+	}
+	return "none"
+}
+
+fn short(p: volume.Path?) -> str {
+	if let w = p { return str(w.reached)+" "+str(w.cost) }
+	return "none"
+}
+
+fn every(s: volume.Space, f: volume_field.Field) -> [int] {
+	let out: [int] = []
+	for x in 0..s.width {
+		for y in 0..s.height {
+			for z in 0..s.depth { push(out, int(volume_field.cost(f, volume.cell(x, y, z))??-1)) }
+		}
+	}
+	return out
+}
+
+fn same(a, b: [int]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+
+fn boxed(s: volume.Space, b: [int]) {
+	if b[0]==b[3]&&b[1]==b[4]&&b[2]==b[5] {
+		volume.set(s, at(b, 0), b[6]==1)
+	} else {
+		volume.set_box(s, at(b, 0), at(b, 3), b[6]==1)
+	}
+}
+
+fn joined(s: volume.Space, l: [int]) {
+	volume.link(s, volume.Link { from: at(l, 0), to: at(l, 3), cost: long(l[6]), both_ways: l[7]==1 })
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let o = map(split(w[0], " "), x => int(x))
+		if let s = volume.space(o[0], o[1], o[2], o[3]==1) {
+			for b in lists(w[1]) { boxed(s, b) }
+			for l in lists(w[2]) { joined(s, l) }
+			let goals = map(lists(w[3]), g => at(g, 0))
+			var area = volume_field.area()
+			area.near = o[4]
+			area.wide = o[5]
+			area.along = map(lists(w[4]), g => at(g, 0))
+			let r = volume_regions.regions(s)
+			for q in lists(w[5]) {
+				let a = at(q, 0)
+				let b = at(q, 3)
+				let p = volume.path(s, a, b, 1000000)
+				print("path "+way(p))
+				print("few "+way(volume.path(s, a, b, 9)))
+				if let x = p { print("pull "+way(volume.pull(s, x, 30))) }
+				print("free "+way(volume.free_path(s, a, b, 1000000, false)))
+				print("lazy "+way(volume.free_path(s, a, b, 1000000, true)))
+				print("exact "+way(volume_regions.path(r, a, b, 1000000, true)))
+				print("quick "+way(volume_regions.path(r, a, b, 1000000, false)))
+				print("see "+str(volume.sight(s, a, b)))
+			}
+			if let f = volume_field.field(s, goals, area) {
+				print("field "+join(map(every(s, f), x => str(x)), " "))
+				let to: [str] = []
+				for x in 0..s.width {
+					for y in 0..s.height {
+						for z in 0..s.depth {
+							if let n = volume_field.next(f, volume.cell(x, y, z)) {
+								push(to, str(n.cell.x)+" "+str(n.cell.y)+" "+str(n.cell.z)+" "+str(n.link))
+							} else {
+								push(to, "")
+							}
+						}
+					}
+				}
+				print("next "+join(to, ","))
+				for c in lists(w[6]) {
+					if c[0]==0 { boxed(s, c[1..8]) }
+					if c[0]==1 { joined(s, c[1..9]) }
+					if c[0]==2&&len(s.links)>0 { s.open[c[1]%len(s.links)] = c[2]==1 }
+					if c[0]==3 { continue }
+					let good = volume_field.update(f)
+					if let g = volume_field.field(s, goals, area) { print("again "+str(good&&same(every(s, f), every(s, g)))) }
+					for q in lists(w[5]) {
+						let a = at(q, 0)
+						let b = at(q, 3)
+						print("change "+short(volume.path(s, a, b, 1000000))+"/"+short(volume_regions.path(r, a, b, 1000000, true))+"/"+short(volume_regions.path(r, a, b, 1000000, false))+"/"+way(volume_regions.path(volume_regions.regions(s), a, b, 1000000, true))+"|"+way(volume_regions.path(r, a, b, 1000000, true)))
+					}
+				}
+			}
+		}
+		print("end")
+	}
+}
