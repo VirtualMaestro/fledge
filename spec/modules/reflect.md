@@ -15,13 +15,13 @@ compiler makes everything per type, so a type that is never asked about costs no
 | `reflect.decode(T, bytes)` | `T!`: the value back, or an error such as `reflect: the data ends at byte 12` |
 
 `id`, `name`, `fields` and `types` are constants: they take a type, not a value. `encode` and `decode` work for
-numbers, bool, str, arrays, maps, structs, enums (also with values) and `T?`; not for function values, `ptr` or
-handles of threads.
+numbers, bool, str, vectors, matrices, arrays, maps, structs, enums (also with values) and `T?`; not for function
+values, `ptr` or handles of threads.
 
 The binary form: little-endian numbers in their size (int 4 bytes, long 8, f64 8, u8 1, bool 1); str and arrays
-are a 4-byte count and the items; maps the count and the pairs; a struct its fields in order, without names; an
-enum a 4-byte variant number and its values; `T?` a byte 0 or 1 and the value. Keep `reflect.id(T)` next to the
-data to notice a changed layout.
+are a 4-byte count and the items; maps the count and the pairs; a struct its fields in order, without names; a
+vector its parts, a matrix its columns; an enum a 4-byte variant number and its values; `T?` a byte 0 or 1 and
+the value. Keep `reflect.id(T)` next to the data to notice a changed layout.
 
 `decode` gives an error, not a value, for data that is cut off, that does not fit T, or where structs or enums that
 hold their own type are nested deeper than `reflect.deepest()`, 10000 (500 in WebAssembly): write a longer linked list

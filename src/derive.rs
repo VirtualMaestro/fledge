@@ -157,6 +157,26 @@ impl<'a> Gen<'a> {
         let n = self.uses.len();
         self.uses.entry(file).or_insert_with(|| format!("_f{n}")).clone()
     }
+    /// The name of a built-in vector or matrix, such as `vec3`.
+    fn vector(&self, t: &Ty) -> Option<&str> {
+        match t {
+            Ty::Struct(i) if crate::values::is_vector(&self.p.structs[*i].name) => Some(own_name(&self.p.structs[*i].name)),
+            _ => None,
+        }
+    }
+    /// A value of the struct `t` from its fields and their values; vectors and matrices are made by a call.
+    fn make(&mut self, t: &Ty, fields: &[(String, String)]) -> String {
+        if let Some(v) = self.vector(t) {
+            let vals: Vec<&str> = fields.iter().map(|f| f.1.as_str()).collect();
+            return format!("{v}({})", vals.join(", "));
+        }
+        let inits: Vec<String> = fields.iter().map(|(n, v)| format!("{n}: {v}")).collect();
+        format!("{} {{ {} }}", self.tname(t), inits.join(", "))
+    }
+    /// Field number `k` of `x`, a struct `t`; the columns of a matrix have no names.
+    fn part(&self, t: &Ty, k: usize, n: &str) -> String {
+        if self.vector(t).is_some_and(|v| v.starts_with("mat")) { format!("x[{k}]") } else { format!("x.{n}") }
+    }
     /// The type as the made file writes it.
     fn tname(&mut self, t: &Ty) -> String {
         if let Some((v, e)) = self.wrap(t) {
@@ -166,6 +186,9 @@ impl<'a> Gen<'a> {
                 Some(Ty::Str) => format!("{v}!"),
                 Some(e) => format!("{v}!{}", self.tname(&e)),
             };
+        }
+        if let Some(v) = self.vector(t) {
+            return v.to_string();
         }
         match t {
             Ty::Arr(t) => format!("[{}]", self.tname(t)),
@@ -419,10 +442,10 @@ impl<'a> Gen<'a> {
                         let fields = st.fields.iter().enumerate().map(|(i, f)| {
                             let n = format!("values[j*{width}+{i}]");
                             let v = if st.tys[i] == Ty::F32 { format!("f32({n})") } else { n };
-                            format!("{}: {v}", f.0)
-                        }).collect::<Vec<_>>().join(", ");
-                        let row = self.tname(x);
-                        let _ = write!(batch, "        let values = array(256, 0.0)\n        while true {{\n            let count = json.numeric_rows(r, \"{schema}\", values)\n            if count==0 {{\n                if !json.next_item(r) {{ break }}\n                push(a, {rd})\n            }}\n            for j in 0..count {{\n                push(a, {row} {{ {fields} }})\n            }}\n        }}\n");
+                            (f.0.clone(), v)
+                        }).collect::<Vec<_>>();
+                        let row = self.make(x, &fields);
+                        let _ = write!(batch, "        let values = array(256, 0.0)\n        while true {{\n            let count = json.numeric_rows(r, \"{schema}\", values)\n            if count==0 {{\n                if !json.next_item(r) {{ break }}\n                push(a, {rd})\n            }}\n            for j in 0..count {{\n                push(a, {row})\n            }}\n        }}\n");
                     }
                 }
                 if batch.is_empty() {
@@ -490,9 +513,14 @@ impl<'a> Gen<'a> {
                 for (k, (n, _)) in fields.iter().enumerate() {
                     let _ = writeln!(b, "    if !s{k} {{ json.missing(r, \"{n}\", \"{sname}\") }}");
                 }
-                let inits: Vec<String> = fields.iter().enumerate().map(|(k, (n, _))| format!("{n}: f{k}")).collect();
+                let inits: Vec<(String, String)> = fields.iter().enumerate().map(|(k, (n, _))| (n.clone(), format!("f{k}"))).collect();
+                let made = self.make(t, &inits);
                 // a broken invariant (spec/contracts.md) is an error of the reader; src/contracts.rs fills in `_invariant`
-                let _ = writeln!(b, "    let v = {tn} {{ {} }}\n    json.invalid(r, _invariant(v, \"{tn}\"))\n    return v", inits.join(", "));
+                if self.vector(t).is_some() {
+                    let _ = writeln!(b, "    return {made}");
+                } else {
+                    let _ = writeln!(b, "    let v = {made}\n    json.invalid(r, _invariant(v, \"{tn}\"))\n    return v");
+                }
             }
             _ => return, // a type that did not check: its error is reported elsewhere
         }
@@ -536,9 +564,10 @@ impl<'a> Gen<'a> {
                     let mut inits = vec![];
                     for (n, ft) in &fields {
                         let d = self.default(ft);
-                        inits.push(format!("{n}: {d}"));
+                        inits.push((n.clone(), d));
                     }
-                    let _ = write!(self.out, "\nfn {f}() -> {tn} {{\n    return {tn} {{ {} }}\n}}\n", inits.join(", "));
+                    let made = self.make(t, &inits);
+                    let _ = write!(self.out, "\nfn {f}() -> {tn} {{\n    return {made}\n}}\n");
                 }
                 format!("{f}()")
             }
@@ -586,7 +615,7 @@ impl<'a> Gen<'a> {
                 } else {
                     b.push_str("    json.raw(out, \"{\")\n");
                     for (k, (n, ft)) in fields.iter().enumerate() {
-                        let w = self.wr(ft, &format!("x.{n}"), "json.deeper(indent)");
+                        let w = self.wr(ft, &self.part(t, k, n), "json.deeper(indent)");
                         let _ = write!(b, "    json.key(out, indent, {k}, \",\\\"{n}\\\":\")\n    {w}\n");
                     }
                     b.push_str("    json.close(out, indent, '}')\n");
@@ -743,7 +772,7 @@ impl<'a> Gen<'a> {
                     let _ = writeln!(b, "    push(out, \"{name} {{ \")");
                     for (k, (n, ft)) in fields.iter().enumerate() {
                         let sep = if k > 0 { ", " } else { "" };
-                        let w = self.sw(ft, &format!("x.{n}"));
+                        let w = self.sw(ft, &self.part(t, k, n));
                         let _ = write!(b, "    push(out, \"{sep}{n}: \")\n    {w}\n");
                     }
                     b.push_str("    push(out, \" }\")\n");
@@ -811,8 +840,8 @@ impl<'a> Gen<'a> {
             Ty::Struct(i) => {
                 let s = &self.p.structs[*i];
                 let fields: Vec<(String, Ty)> = s.fields.iter().map(|f| f.0.clone()).zip(s.tys.iter().cloned()).collect();
-                for (n, ft) in &fields {
-                    let e = self.enc(ft, &format!("x.{n}"));
+                for (k, (n, ft)) in fields.iter().enumerate() {
+                    let e = self.enc(ft, &self.part(t, k, n));
                     let _ = writeln!(b, "    {e}");
                 }
             }
@@ -917,9 +946,10 @@ impl<'a> Gen<'a> {
                 for (k, (n, ft)) in fields.iter().enumerate() {
                     let d = self.dec(ft);
                     let _ = writeln!(b, "    let f{k} = {d}");
-                    inits.push(format!("{n}: f{k}"));
+                    inits.push((n.clone(), format!("f{k}")));
                 }
-                let _ = writeln!(b, "    {leave}return {tn} {{ {} }}", inits.join(", "));
+                let made = self.make(t, &inits);
+                let _ = writeln!(b, "    {leave}return {made}");
             }
             Ty::Enum(..) if self.opt(t).is_some() => {
                 let d = self.dec(&self.opt(t).unwrap());
@@ -1051,12 +1081,13 @@ impl<'a> Gen<'a> {
                 for (k, (n, ft)) in fields.iter().enumerate() {
                     let g = self.gen(ft, "d + 1");
                     let _ = writeln!(b, "    let f{k} = {g}");
-                    inits.push(format!("{n}: f{k}"));
+                    inits.push((n.clone(), format!("f{k}")));
                 }
                 if inits.is_empty() {
                     let _ = writeln!(b, "    return {tn} {{}}");
                 } else {
-                    let _ = writeln!(b, "    return {tn} {{ {} }}", inits.join(", "));
+                    let made = self.make(t, &inits);
+                    let _ = writeln!(b, "    return {made}");
                 }
             }
             Ty::Enum(i, _) if self.option(*i).is_some() => {
@@ -1142,8 +1173,8 @@ impl<'a> Gen<'a> {
                     let _ = writeln!(b, "    return \"{name} {{}}\"");
                 } else {
                     let mut parts = vec![];
-                    for (n, ft) in &fields {
-                        let s = self.show(ft, &format!("x.{n}"));
+                    for (k, (n, ft)) in fields.iter().enumerate() {
+                        let s = self.show(ft, &self.part(t, k, n));
                         parts.push(format!("\"{n}: \" + {s}"));
                     }
                     let _ = writeln!(b, "    return \"{name} {{ \" + {} + \" }}\"", parts.join(" + \", \" + "));
