@@ -2008,7 +2008,7 @@ const HANDLE: i32 = 8;
 /// index (0 for nothing to do), so a type that holds itself needs no more room. Empty when nothing is freed.
 /// - str: STR (4 bytes of length, the text)
 /// - array: ARR, item size, shape of an item (items that are pointers), its kind when the program deletes such arrays, else -1
-/// - struct: STRUCT, size, number of pointer fields, then offset and shape of each
+/// - struct: STRUCT, size, number of pointer fields, offset and shape of each, then its kind as for an array
 /// - map: MAP, 1 for str keys else 0, shape of a value, size of the box of a value (0: none)
 /// - enum with values: ENUM, number of variants, index of each variant: size, number of pointer values, offset
 ///   and shape of each
@@ -2103,7 +2103,7 @@ impl Shape<'_> {
                 let st = &self.p.structs[*s];
                 let f: Vec<(i32, Ty)> = (0..st.tys.len()).filter(|j| self.heap(&st.tys[*j])).map(|j| (st.vat.off[j], st.tys[j].clone())).collect();
                 self.v.extend([STRUCT, st.vat.size.max(8) as i32, f.len() as i32]);
-                self.fields(&f);
+                self.fields(&f, Some(if st.del { *s as i32 } else { -1 }));
             }
             Ty::Enum(e, _) => {
                 let vs = &self.p.enums[*e].variants;
@@ -2114,7 +2114,7 @@ impl Shape<'_> {
                     self.v[start + k] = self.v.len() as i32;
                     let f: Vec<(i32, Ty)> = (0..var.tys.len()).filter(|j| self.heap(&var.tys[*j])).map(|j| (var.vat.off[j], var.tys[j].clone())).collect();
                     self.v.extend([var.vat.size as i32, f.len() as i32]);
-                    self.fields(&f);
+                    self.fields(&f, None);
                 }
             }
             _ => unreachable!(),
@@ -2122,11 +2122,12 @@ impl Shape<'_> {
         i
     }
     /// Offsets and shapes of pointer fields: room first, as a part may refer back to this shape
-    fn fields(&mut self, f: &[(i32, Ty)]) {
+    fn fields(&mut self, f: &[(i32, Ty)], kind: Option<i32>) {
         let at = self.v.len();
         for (o, _) in f {
             self.v.extend([*o, 0]);
         }
+        self.v.extend(kind);
         for (j, (_, t)) in f.iter().enumerate() {
             let c = self.node(t);
             self.v[at + 2 * j + 1] = c;
