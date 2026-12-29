@@ -515,6 +515,24 @@ impl Gen<'_> {
     }
 }
 
+/// Whether a value of type `t` can hold a function value: the C function behind it may keep what it gets.
+fn holds_fn(p: &Prog, t: &Ty, seen: &mut Vec<(bool, usize)>) -> bool {
+    match t {
+        Ty::Fn(..) => true,
+        Ty::Arr(x) => holds_fn(p, x, seen),
+        Ty::Map(k, v) => holds_fn(p, k, seen) || holds_fn(p, v, seen),
+        Ty::Struct(i) if !seen.contains(&(true, *i)) => {
+            seen.push((true, *i));
+            p.structs[*i].tys.iter().any(|x| holds_fn(p, x, seen))
+        }
+        Ty::Enum(i, _) if !seen.contains(&(false, *i)) => {
+            seen.push((false, *i));
+            p.enums[*i].variants.iter().flat_map(|v| &v.tys).any(|x| holds_fn(p, x, seen))
+        }
+        _ => false,
+    }
+}
+
 /// The end of a wrapper that has the result, a `ty`, in `r` ("": none): `none` sets `r` after a runtime error, `num`: what the
 /// call made is garbage now (tn_lib_leave_num).
 /// No variable lives across the jump, which would have to be volatile.
@@ -627,6 +645,8 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     let api = if lib.windows && lib.shared { "__declspec(dllexport)" } else if lib.windows { "" } else { "__attribute__((visibility(\"default\")))" };
     let mut decls = String::new();
     let mut wraps = String::new();
+    // memory that a call made can outlive it only in a task, or where C keeps a function value
+    let away = crate::conc::first_spawn(p).is_some() || p.funcs.iter().filter_map(|f| f.ext.as_ref()).any(|x| x.params.iter().any(|t| matches!(t, Ty::Fn(..))));
     for (fi, cname) in exports(p) {
         let cname = format!("{}{cname}", lib.names);
         let f = &p.funcs[fi];
@@ -672,8 +692,8 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         if lib.debug {
             let _ = writeln!(w, "\ttn_lib_fn = \"{cname}\";");
         }
-        // a result that is no memory: the call can give all its memory back at once
-        let num = matches!(rk, K::Num(_) | K::Bool | K::Void) && !lib.debug;
+        // a result that is no memory: the call can give all its memory back at once, if nobody else may hold some of it
+        let num = !lib.debug && !away && matches!(rk, K::Void | K::Bool | K::Num(_)) && *rk != K::Num(Ty::Ptr) && !matches!(r, Ret::Res(..)) && f.locals[..f.nparams].iter().all(|t| !holds_fn(p, t, &mut vec![]));
         w.push_str(if num { "\ttn_lib_enter_num(&fr);\n" } else { "\ttn_lib_enter(&fr, 1);\n" });
         w.push_str("\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
         if lib.debug {
