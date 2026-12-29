@@ -205,6 +205,9 @@ out=$("$fledge" check "$dir/gpu2/main.fdg")
 for n in quad oldmath; do
     "$fledge" shader "$here/$n.fdg" --target hlsl30 -o "$dir/$n.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 $n: $(head -c 400 "$dir/log")"
 done
+"$fledge" shader "$here/oldloops.fdg" --target hlsl30 -o "$dir/oldloops.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 oldloops: $(head -c 400 "$dir/log")"
+# FXC gets loops with these wrong for shader model 3.0
+grep -qE '^ *(break|continue);' "$dir/oldloops.30.hlsl" && fail "hlsl30 oldloops: a break or continue in the text"
 for w in '// quad_vs: fxc /T vs_3_0 /E quad_vs' '// quad_vs: quad_vs_u is c0 to c16' '// quad_fs: quad_fs_a with quad_fs_near is s0' '// quad_fs: quad_fs_b with quad_fs_soft is s1' \
     'uniform float4 quad_fs_u[17] : register(c0);' 'sampler2D quad_fs_b : register(s1);' ' : POSITION;' 'float3 normal : TEXCOORD1;' ' : COLOR0;'; do
     grep -qF "$w" "$dir/quad.30.hlsl" || fail "hlsl30 quad: no $w"

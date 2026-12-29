@@ -217,22 +217,24 @@ pub fn registers(e: &Made) -> Vec<(char, u32)> {
 #[cfg(not(no_hlsl))]
 /// FXC loses a `return` in a loop in another loop when it can tell that it comes in the first rounds: it unrolls the
 /// loop, and the function goes on after both. Here such a `return` keeps its value and sets a flag, `break` leaves the
-/// loop, and the code after the loop looks at the flag. A `return` in only one loop is right.
-fn early_returns(m: &mut naga::Module) {
+/// loop, and the code after the loop looks at the flag. A `return` in at most `from` loops stays: one is right, but not
+/// for shader model 3.0.
+fn early_returns(m: &mut naga::Module, from: usize) {
     use naga::{Block, Expression as E, Handle, Literal, Span, Statement as S};
     const NO: Span = Span::UNDEFINED;
     struct Vars {
         done: Handle<E>,
         yes: Handle<E>,
         value: Option<Handle<E>>,
+        from: usize,
     }
-    fn found(b: &Block, depth: usize) -> bool {
+    fn found(b: &Block, depth: usize, from: usize) -> bool {
         b.iter().any(|s| match s {
-            S::Return { .. } => depth > 1,
-            S::Block(b) => found(b, depth),
-            S::If { accept, reject, .. } => found(accept, depth) || found(reject, depth),
-            S::Switch { cases, .. } => cases.iter().any(|c| found(&c.body, depth)),
-            S::Loop { body, .. } => found(body, depth + 1),
+            S::Return { .. } => depth > from,
+            S::Block(b) => found(b, depth, from),
+            S::If { accept, reject, .. } => found(accept, depth, from) || found(reject, depth, from),
+            S::Switch { cases, .. } => cases.iter().any(|c| found(&c.body, depth, from)),
+            S::Loop { body, .. } => found(body, depth + 1, from),
             _ => false,
         })
     }
@@ -246,7 +248,7 @@ fn early_returns(m: &mut naga::Module) {
         };
         let condition = load(out, v.done);
         let mut accept = Block::new();
-        if depth > 1 {
+        if depth > v.from {
             accept.push(S::Break, NO);
         } else {
             let value = v.value.map(|p| load(&mut accept, p));
@@ -259,7 +261,7 @@ fn early_returns(m: &mut naga::Module) {
         for (mut s, span) in std::mem::take(b).span_into_iter() {
             let mut left = false;
             match &mut s {
-                S::Return { value } if depth > 1 => {
+                S::Return { value } if depth > v.from => {
                     if let (Some(pointer), Some(value)) = (v.value, *value) {
                         out.push(S::Store { pointer, value }, span);
                     }
@@ -272,11 +274,11 @@ fn early_returns(m: &mut naga::Module) {
                     change(reject, ex, v, depth);
                 }
                 S::Switch { cases, .. } => {
-                    left = cases.iter().any(|c| found(&c.body, depth));
+                    left = cases.iter().any(|c| found(&c.body, depth, v.from));
                     cases.iter_mut().for_each(|c| change(&mut c.body, ex, v, depth));
                 }
                 S::Loop { body, .. } => {
-                    left = found(body, depth + 1);
+                    left = found(body, depth + 1, v.from);
                     change(body, ex, v, depth + 1);
                 }
                 _ => (),
@@ -291,14 +293,14 @@ fn early_returns(m: &mut naga::Module) {
     let bool_ = naga::Type { name: None, inner: naga::TypeInner::Scalar(naga::Scalar::BOOL) };
     let bool_ = m.types.insert(bool_, NO);
     for f in m.functions.iter_mut().map(|f| f.1).chain(m.entry_points.iter_mut().map(|e| &mut e.function)) {
-        if !found(&f.body, 0) {
+        if !found(&f.body, 0, from) {
             continue;
         }
         let ex = &mut f.expressions;
         let no = ex.append(E::Literal(Literal::Bool(false)), NO);
         let done = f.local_variables.append(naga::LocalVariable { name: Some("fledge_done".into()), ty: bool_, init: Some(no) }, NO);
         let value = f.result.as_ref().map(|r| f.local_variables.append(naga::LocalVariable { name: Some("fledge_result".into()), ty: r.ty, init: None }, NO));
-        let v = Vars { done: ex.append(E::LocalVariable(done), NO), yes: ex.append(E::Literal(Literal::Bool(true)), NO), value: value.map(|x| ex.append(E::LocalVariable(x), NO)) };
+        let v = Vars { from, done: ex.append(E::LocalVariable(done), NO), yes: ex.append(E::Literal(Literal::Bool(true)), NO), value: value.map(|x| ex.append(E::LocalVariable(x), NO)) };
         change(&mut f.body, ex, &v, 0);
     }
 }
@@ -306,7 +308,7 @@ fn early_returns(m: &mut naga::Module) {
 #[cfg(not(no_hlsl))]
 /// HLSL of shader model 3.0, for Direct3D 9.
 pub fn hlsl30(wgsl: &str, made: &[Made]) -> Result<String, String> {
-    let (m, info) = module_with(wgsl, early_returns)?;
+    let (m, info) = module_with(wgsl, |m| early_returns(m, 0))?;
     let slots = made.iter().enumerate().flat_map(|(i, e)| e.resources.iter().zip(registers(e)).map(move |(r, (_, n))| (r.code.clone(), (i, n)))).collect();
     super::hlsl3::write(&m, &info, &slots)
 }
@@ -316,7 +318,7 @@ pub fn hlsl30(wgsl: &str, made: &[Made]) -> Result<String, String> {
 /// Direct3D 11 have them.
 pub fn hlsl50(wgsl: &str, made: &[Made]) -> Result<String, String> {
     use naga::back::hlsl;
-    let (mut m, info) = module_with(wgsl, early_returns)?;
+    let (mut m, info) = module_with(wgsl, |m| early_returns(m, 1))?;
     let regs: std::collections::HashMap<&str, (char, u32)> = made.iter().flat_map(|e| e.resources.iter().zip(registers(e)).map(|(r, n)| (&r.code[..], n))).collect();
     let mut opt = hlsl::Options { shader_model: hlsl::ShaderModel::V5_0, restrict_indexing: false, force_loop_bounding: false, zero_initialize_workgroup_memory: false, ..Default::default() };
     for (_, g) in m.global_variables.iter_mut() {
