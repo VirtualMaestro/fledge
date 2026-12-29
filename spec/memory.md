@@ -182,7 +182,9 @@ Memory is given back by regions, never one value at a time:
   - `map` and `filter` of a stream (spec/streams.md): they count as the loop that pushes each value into a new array. See
     tests/memory/stream_values.fdg;
   - a variable that nothing uses after the store, also when the store stands in an `if`: `let near = find(u)`, then
-    `if len(near)>0 { u.near = near }`. Only new values may have gone into it;
+    `if len(near)>0 { u.near = near }`. Only new values may have gone into it. Each branch may have a store of its own. It
+    may be a part of a literal, and the statement may also read a number or text of it: `Room { size: len(tiles), tiles:
+    tiles }`. With `let r = Room { tiles: tiles }`, then a store of r, both move;
   - a function of the program whose every `return` gives a new value or a variable of that kind;
   - else a function of the program that cannot give back something older: no parameter, no module-level variable that it or
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
