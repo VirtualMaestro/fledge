@@ -3252,6 +3252,8 @@ impl Program {
         Program::build(p, tests, room, deny, false)
     }
     fn build(p: &Prog, tests: bool, room: usize, deny: &Deny, fixed_code: bool) -> Program {
+        let copied = crate::values::vector_copies(p);
+        let p = copied.as_ref().unwrap_or(p);
         let prog = Program {
             funcs: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
             codes: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
@@ -3298,6 +3300,8 @@ impl Program {
     /// # Safety
     /// Not at the same time as another `install` or `set_native`.
     pub unsafe fn install(&self, p: &Prog, which: &[usize], deny: &Deny) {
+        let copied = crate::values::vector_copies(p);
+        let p = copied.as_ref().unwrap_or(p);
         let mut c = C { p, fixed_code: false, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), constants: vec![], own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
         let made: Vec<(usize, Fun)> = which.iter().map(|&i| (i, c.compiled(i))).collect();
         for (i, f) in made {

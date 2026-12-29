@@ -156,5 +156,5 @@ A struct that holds itself, through its fields, is never one. `fledge check` doe
   and a payload of an enum variant are inline too. Fields have fixed offsets; numbers are sorted by size.
 - A map value, a capture of a closure and code that knows only pointers (built-ins of the runtime) get a copy in the
   arena (a box), freed with the arena as any other value.
-- The interpreter and the VM keep every struct on the heap and copy a `value struct` where it is stored (src/values.rs,
-  `copies`); that gives the same results.
+- The interpreter and the VM keep every struct on the heap and copy a `value struct`, vector or matrix where it is stored
+  (src/values.rs, `copies` and `vector_copies`); that gives the same results.
