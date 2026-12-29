@@ -265,5 +265,9 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   it damages the files: 2,500 of them, no stop.
 - `unwrap_model.py`: `packages/unwrap` on random meshes: places, overlaps, gaps, sides. In 24 of 3,600 cases triangles of one
   chart lay on each other (branch `fix-unwrap`). Needs numpy.
+- `planning_model.py`: `packages/planning` against a plain search: 11,000 cases, no error.
+
+`packages/growth.py` puts about 60 calls of the packages into loops of their own and lists those whose memory grows with the
+rounds. On main b7e8913a: gametree (15 KB a move and more), sweep, bvh.rebuild, cells, rtree, unwrap, regions.
 
 `strides.py` compares `build` and `build --release` on random loops over arrays (loops without index checks, main b7e8913a).

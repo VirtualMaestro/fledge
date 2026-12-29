@@ -1,0 +1,50 @@
+// Answers of packages/planning to planning_model.py. A line: facts;yes no;cost yes no set clear,..;task yes no part ..,..;start task;nodes
+// "s c .." "l c .." "c yes no" "a number";states of the acts.
+use planning
+
+fn cond(y, n: str) -> planning.Condition {
+	return planning.Condition { yes: u64(long(y)), no: u64(long(n)) }
+}
+
+fn ints(w: [str], from: int) -> [int] {
+	let out: [int] = []
+	for i in from..len(w) { push(out, int(w[i])) }
+	return out
+}
+
+fn show(p: planning.Plan?) -> str {
+	if let v = p {
+		let name = v.status==Found ? "found" : v.status==Unreachable ? "no" : "budget"
+		return $"{name} {v.cost} "+join(map(v.actions, a => str(a)), ".")
+	}
+	return "none"
+}
+
+fn node(s: str) -> planning.Node {
+	let w = split(s, " ")
+	if w[0]=="s" { return planning.sequence(ints(w, 1)) }
+	if w[0]=="l" { return planning.selector(ints(w, 1)) }
+	if w[0]=="c" { return planning.check(cond(w[1], w[2])) }
+	return planning.act(int(w[1]))
+}
+
+fn state(s: int) -> planning.State {
+	return s==0 ? planning.State.Success : s==1 ? planning.State.Failure : planning.State.Running
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let p = split(line, ";")
+		let facts = u64(long(p[0]))
+		let g = split(p[1], " ")
+		let actions = map(split(p[2], ","), s => split(s, " "))
+		let all = map(actions, w => planning.Action { cost: int(w[0]), needs: cond(w[1], w[2]), set: u64(long(w[3])), clear: u64(long(w[4])) })
+		let methods = map(split(p[3], ","), s => split(s, " "))
+		let ways = map(methods, w => planning.Method { task: int(w[0]), needs: cond(w[1], w[2]), parts: ints(w, 3) })
+		let nodes = map(split(p[5], ","), s => node(s))
+		let states = ints(split(p[6], " "), 0)
+		var step = "none"
+		if let t = planning.tick(nodes, facts, 100000, a => state(states[a])) { step = (t.state==Success ? "yes" : t.state==Failure ? "no" : "run")+$" {t.act}" }
+		print(show(planning.plan(facts, cond(g[0], g[1]), all, 65536, 16777216))+"|"+show(planning.split_task(facts, int(p[4]), all, ways, 65536))+"|"+step)
+	}
+}
