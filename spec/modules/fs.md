@@ -16,7 +16,7 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 | `fs.real(path)` | `str!`: the whole path of what is there, from the root, without links, `.` and `..`; an error on WASI |
 | `fs.link(from, to)` | `!`: gives a file a second name (a hard link); an error when `to` is taken, so of two programs only one gets it |
 | `fs.free_space(path)` | `long!`: bytes that this program can still write to the disk with this file or folder; an error on WASI |
-| `fs.sync(path)` | `!`: waits until the file is on the disk, for data that has to survive a power cut; after a new name or `rename` also `fs.sync` of the folder |
+| `fs.sync(path)` | `!`: waits until the file is on the disk, for data that has to survive a power cut; after a new name or `rename` also `fs.sync` of the folder, which is an error on WASI |
 | `fs.make_dir(path)` | `!`: makes the folder and those above it; one that exists is fine |
 | `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |
 | `fs.copy(from, to)` | `!`: copies a file, or a folder with everything in it (on macOS a new folder of plain files is an APFS clone, as `cp -c`); onto or into itself is an error |
