@@ -80,6 +80,26 @@ static void *busy(void *p) {
     return NULL;
 }
 
+// arrays in function values, both ways: those of the object are read in place
+static int64_t answer[2];
+static fl_arr_long look(void *ctx, fl_arr_Spot spots, fl_arr_u8 bytes) {
+    answer[0] = spots.len * 100 + bytes.len;
+    answer[1] = spots.ptr[spots.len - 1].n + *(int *)ctx;
+    return (fl_arr_long){ answer, 2 };
+}
+static void arrays(void) {
+    int more = 1000;
+    fl_memory *m = lib_memory_new(0), *before = lib_memory_use(m);
+    fl_fn_arr_Spot_int__arr_Spot f = rows_open((fl_fn_arr_Spot_arr_u8__arr_long){ look, &more });
+    Spot in[3] = { { 0.5, 1 }, { 1.5, 2 }, { 2.5, 3 } };
+    f.fn(f.ctx, (fl_arr_Spot){ in, 3 }, 10);
+    fl_arr_Spot out = f.fn(f.ctx, (fl_arr_Spot){ in, 2 }, 20);
+    store_text(1), store_text(2), store_text(3); // the object still has them
+    printf("arrays %d %d %g %d\n", (int)out.len, out.ptr[0].n, out.ptr[4].x, out.ptr[4].n);
+    lib_memory_use(before);
+    lib_memory_free(m);
+}
+
 int main(int argc, char **argv) {
     (void)argv;
     lib_on_error(on_error, NULL);
@@ -107,6 +127,7 @@ int main(int argc, char **argv) {
         if (i % 50 == 0) lib_thread_end(); // of the thread, not of the stores
     }
     printf("same %d\n", on(&b, 3, 0) == want);
+    arrays();
     // a store that asks another one, and an error in the middle
     Store c = make(other, &a, 0);
     fill(&c, 7);

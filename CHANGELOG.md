@@ -193,6 +193,7 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   from shared libraries at run time (provider ABI 1).
 - Libraries: `memory_new`, `memory_use` and `memory_free` give data that C holds, such as an object behind a function value, a
   memory of its own, which any thread may use and free (`fledge spec export`).
+  Function values for C take and give arrays.
 - Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.

@@ -206,8 +206,8 @@ fn kind(p: &Prog, t: &Ty) -> Result<K, String> {
             let mut ks = vec![];
             for t in ps.iter().chain([&**r]) {
                 let k = kind(p, t)?;
-                if !matches!(k, K::Num(_) | K::Bool | K::Str | K::Struct(_) | K::Void) || (k == K::Void && !std::ptr::eq(t, &**r)) {
-                    return Err(format!("a function value for C takes and gives numbers, bool, str, ptr, enums without values and structs of those, not {}", show(p, t)));
+                if !matches!(k, K::Num(_) | K::Bool | K::Str | K::Struct(_) | K::Arr(_) | K::Void) || (k == K::Void && !std::ptr::eq(t, &**r)) {
+                    return Err(format!("a function value for C takes and gives numbers, bool, str, ptr, enums without values, structs of those and arrays without str, not {}", show(p, t)));
                 }
                 ks.push(k);
             }
@@ -324,6 +324,7 @@ impl Gen<'_> {
             K::Bool => "bool".into(),
             K::Str => "str".into(),
             K::Struct(i) => self.mangle(&Ty::Struct(*i)),
+            K::Arr(t) => format!("arr_{}", self.mangle(t)),
             K::Void => "void".into(),
             _ => "x".into(),
         }

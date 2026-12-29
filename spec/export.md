@@ -75,7 +75,7 @@ Fledge libraries, static or shared, can be linked into one program.
   other growth copies the items into Fledge memory first; C keeps its own length.
 - A struct whose fields are changed somewhere in the program is still passed by value. Arrays of it are not
   possible, as its items are not in place (spec/values.md); FDG0019 says so.
-- Function values for C take and give numbers, bool, str, ptr, such enums and structs. C calls one from Fledge as
+- Function values for C take and give numbers, bool, str, ptr, such enums and structs, and `[T]`. C calls one from Fledge as
   `f.fn(f.ctx, ...)`; Fledge calls one from C the same way, passing your `ctx` back.
 - Module-level `let` globals that the library only reads, such as lookup tables, are set at the first call and
   read by every thread (spec/globals.md); an error in an initial value is the error of that call, and the next call
@@ -172,6 +172,11 @@ physics_memory_free(m);                    // f and all that it holds are gone
   an operation started must have ended before the memory goes.
 - After `memory_free` the function value must not be called. A debug library finds that (FDG1031), as long as it still
   has the block among its last 64.
+
+A function value also takes and gives arrays, of what an array parameter may have but `str`. C reads the arrays of an object in
+place, without a copy: until an operation adds to them or replaces them. The object can tell C where they are:
+`@export fn open(tell: fn([Spot], [u8])) -> fn(int, long) -> long`, with `s.tell(s.spots, s.bytes)` at the end of an operation.
+An array that C passes to such a function value costs some bytes of the memory for each call.
 
 Without the loop of one round, an operation that also stores something keeps all that it made. An array, map or struct that a
 store replaces stays until the memory goes: free it with `delete s.rows` before `s.rows = []` (`fledge spec delete`), or write

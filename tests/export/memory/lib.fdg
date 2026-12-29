@@ -50,3 +50,28 @@ fn step(s: Store, what, n: int) -> long {
 }
 @export(store_text) fn text(n: int) -> str { return $"text {n}" }
 @export(store_half) fn half(n: int) -> int { return n/2 }
+
+// Arrays in function values: C gives some, shows some that Fledge has, and reads those of the object in place.
+value struct Spot {
+	x: f64
+	n: int
+}
+
+struct Rows {
+	spots: [Spot]
+	bytes: [u8]
+	tell: fn([Spot], [u8]) -> [long]
+}
+
+fn add(r: Rows, more: [Spot], by: int) -> [Spot] {
+	for m in more { push(r.spots, Spot { x: m.x*2.0, n: m.n+by }) }
+	push(r.bytes, by)
+	let answer = r.tell(r.spots, r.bytes)
+	r.spots[0].n = int(sum(answer))
+	return r.spots
+}
+
+@export(rows_open) fn rows(tell: fn([Spot], [u8]) -> [long]) -> fn([Spot], int) -> [Spot] {
+	let r = Rows { spots: [], bytes: [], tell }
+	return (more, by) => add(r, more, by)
+}
