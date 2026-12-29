@@ -21,3 +21,4 @@ Small things, to be sent together later:
 - `audio.read` of an 8-bit WAV gives `v/127.5-1` (miniaudio), so its silence (128) is 0.004 and not 0.
 - Contracts: `set_lo(w.o.r, 54)` does not check the invariant of `w.o` (`set_lo(o.r, 54)` and `w.o.r.lo = 54` do). spec/contracts.md
   names "a complex receiver" as a limit, but a plain chain of fields does not look complex.
+- `fledge fmt` does not indent a clause that is followed by a tab (`ensures<TAB>x>0`), though "tabs are blanks everywhere".
