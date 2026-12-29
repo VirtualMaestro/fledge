@@ -564,6 +564,8 @@ struct E<'a> {
     names: HashSet<String>,
     /// in an expression of literals alone, whose floats are f32 (`literals`)
     single: bool,
+    /// HLSL for Direct3D 11 and 12: all entry points of the file, for `not_taken`
+    stages: Vec<Entry>,
 }
 
 /// `b`, or what is in it when it is one block alone, such as `unchecked { ... }`.
@@ -695,6 +697,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
         return Err("this file has no shader: mark an entry point with @vertex, @fragment or @compute(64)".into());
     }
     let all: Vec<_> = es.iter().map(|en| en.func).collect();
+    let stages = if matches!(t, Target::Hlsl | Target::HlslFxc(50)) { es.clone() } else { vec![] };
     if let Some(name) = entry {
         let target = names(p, all.iter().copied(), t);
         let exact = target.values().any(|n| n == name);
@@ -703,7 +706,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
             return Err(format!("there is no entry point `{name}`"));
         }
     }
-    if t == Target::Wgsl {
+    if matches!(t, Target::Wgsl | Target::Hlsl) {
         // one count for all resources there (and in SPIR-V and HLSL, which come from it)
         for en in &es {
             let mut seen: HashMap<u32, &str> = HashMap::new();
@@ -726,7 +729,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
             }
         }
     }
-    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false };
+    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false, stages };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -1294,6 +1297,58 @@ impl E<'_> {
         self.ret = self.p.funcs[en.func].ret_ty.clone();
     }
 
+    /// The `@location` fields of a struct that goes from one stage to the next; whether it has the position too.
+    fn between(&self, t: &Ty) -> (Vec<(u32, Ty)>, bool) {
+        let Ty::Struct(i) = t else { return (vec![], false) };
+        let s = &self.p.structs[*i];
+        let io: Vec<_> = s.fields.iter().map(|f| io_attr(self.p, f.1)).collect();
+        let at = io.iter().zip(&s.tys).filter_map(|(x, t)| if let Some(PKind::Location(n)) = x { Some((*n, t.clone())) } else { None }).collect();
+        (at, io.iter().any(|x| matches!(x, Some(PKind::Builtin(b)) if b == "position")))
+    }
+    /// Direct3D 11 and 12 give the values between two stages registers in the order of their locations, the position
+    /// last, and both stages must have the same. So a fragment shader that takes only some values needs those before
+    /// them too: the ones of the vertex or mesh shader in this file that has all it takes. None if two such shaders
+    /// differ in them.
+    fn not_taken(&self, en: &Entry) -> Vec<(u32, Ty)> {
+        let f = &self.p.funcs[en.func];
+        let (mut takes, mut place) = (vec![], false);
+        for (x, t) in en.params.iter().zip(&f.locals) {
+            match &x.kind {
+                PKind::Location(n) => takes.push((*n, t.clone())),
+                PKind::Builtin(b) => place |= b == "position",
+                PKind::StageIn => {
+                    let (at, pos) = self.between(t);
+                    takes.extend(at);
+                    place |= pos;
+                }
+                _ => {}
+            }
+        }
+        let last = if place { u32::MAX } else { takes.iter().map(|x| x.0).max().unwrap_or(0) };
+        let mut found: Option<Vec<(u32, Ty)>> = None;
+        for v in self.stages.iter().filter(|v| matches!(v.stage, Stage::Vertex | Stage::Mesh)) {
+            let f = &self.p.funcs[v.func];
+            let out = match v.params.iter().position(|x| matches!(x.kind, PKind::MeshVerts(_))) {
+                Some(k) => match &f.locals[k] {
+                    Ty::Arr(t) => &**t,
+                    _ => continue,
+                },
+                None => &f.ret_ty,
+            };
+            let gives = self.between(out).0;
+            if !takes.iter().all(|(n, t)| gives.iter().any(|(k, u)| k == n && self.gty(t) == self.gty(u))) {
+                continue;
+            }
+            let mut more: Vec<_> = gives.into_iter().filter(|(n, _)| *n < last && !takes.iter().any(|x| x.0 == *n)).collect();
+            more.sort_by_key(|x| x.0);
+            match &found {
+                Some(old) if old.iter().map(|x| (x.0, self.gty(&x.1))).ne(more.iter().map(|x| (x.0, self.gty(&x.1)))) => return vec![],
+                _ => found = Some(more),
+            }
+        }
+        found.unwrap_or_default()
+    }
+
     fn entry(&mut self, en: &Entry, plan: buffers::Plan) {
         let p = self.p;
         let f = &p.funcs[en.func];
@@ -1336,6 +1391,13 @@ impl E<'_> {
                 if self.table_types.insert(n) {
                     let _ = writeln!(self.out, "// needs MTLDevice.argumentBuffersSupport tier 2: on tier 1 a table reads 0\nstruct fledge_textures_{n} {{\n    array<texture2d<float>, {n}> t;\n}};\n");
                 }
+            }
+        }
+        if en.stage == Stage::Fragment && !self.stages.is_empty() {
+            for (n, t) in self.not_taken(en) {
+                let g = self.gty(&t);
+                let flat = if !matches!(g.kind(), Some(S::F | S::H)) { "@interpolate(flat) " } else { "" };
+                ps.push(format!("@location({n}) {flat}fledge_not_taken_{n}: {}", self.g(&g)));
             }
         }
         for (i, x) in en.params.iter().enumerate() {
@@ -1410,7 +1472,7 @@ impl E<'_> {
                     let glob = if m { id.clone() } else { self.global(&name, &x.name) };
                     self.rename.insert(x.name.clone(), glob.clone());
                     // the texts for GLSL ES and FXC are made from WGSL too, but number each kind apart: naga_out.rs
-                    let (b, mi) = (if self.t == Target::Wgsl { x.slot.unwrap_or(x.binding) } else { x.binding }, x.metal);
+                    let (b, mi) = (if matches!(self.t, Target::Wgsl | Target::Hlsl) { x.slot.unwrap_or(x.binding) } else { x.binding }, x.metal);
                     if !self.direct {
                         let size = match (k, &x.g) {
                             (PKind::Uniform, g) => layout::size_align(g, self.structs).ok().map(|s| s.0.next_multiple_of(s.1)),

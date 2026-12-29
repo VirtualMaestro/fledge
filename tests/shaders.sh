@@ -201,6 +201,14 @@ F
 out=$("$fledge" check "$dir/gpu2/main.fdg")
 [ "$out" = '{"ok":true}' ] || fail "twofiles gpu: $out"
 
+# Direct3D 11 and 12: a fragment shader that takes some values has the others too, so that the registers are the same
+for t in hlsl hlsl50; do
+    s=LOC
+    [ $t = hlsl ] || s=TEXCOORD
+    "$fledge" shader "$here/partvary.fdg" --target $t --entry part_fs -o "$dir/part.hlsl" >"$dir/log" 2>&1 || fail "$t partvary: $(head -c 400 "$dir/log")"
+    [ "$(tr -d '\r' <"$dir/part.hlsl" | sed -n '/^struct FragmentInput/,/^}/s/.*: \(.*\);/\1/p' | tr '\n' ' ')" = "${s}0 ${s}1 ${s}2 ${s}3 SV_Position " ] || fail "$t partvary: $(sed -n '/^struct FragmentInput/,/^}/p' "$dir/part.hlsl")"
+done
+
 # HLSL for Direct3D 9: the registers and semantics that a program sets, and what shader model 3.0 lacks
 for n in quad oldmath oldlanes; do
     "$fledge" shader "$here/$n.fdg" --target hlsl30 -o "$dir/$n.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 $n: $(head -c 400 "$dir/log")"
