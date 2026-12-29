@@ -42,6 +42,6 @@ Two more files have noise of floats, for pictures and surfaces rather than for t
 | Use | For | Calls |
 |---|---|---|
 | `noise/picture` | f32 textures that repeat | `value`, `fractal`, `cells` (distance to the nearest random point), `chance`, `hash`, `wrap` |
-| `noise/lattice` | f64 noise on a grid without end, with a hash that shaders can repeat | `cell`, `value`, `chance`, `hash`, `seed`, `mix`, `smooth` |
+| `noise/lattice` | f64 noise on a grid without end, with a hash that shaders can repeat | `cell`, `value`, `corners`, `joined`, `chance`, `hash`, `seed`, `mix`, `smooth` |
 
 Run `fledge test noise.fdg` to check the package. MIT license.

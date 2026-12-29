@@ -240,6 +240,8 @@ Measurements are in README.md and bench/*/README.md.
 - Calls of C functions with `str` parameters copy each text once; `link` of a library in a usual place no longer runs
   pkg-config, which shortens the start of `fledge run`.
 - Many smaller gains in the fast backend, the runtime (strings, sorting, hashing) and the interpreter.
+- Arrays of 2 MB and more no longer begin at the same place of a huge page: a loop over several of them was up to four times slower, because their items shared a few places of the cache.
+- `encoding.get_le`, `put_le` and the like read and write 2, 4 and 8 bytes in one step; new `encoding.bytes(s)` copies a text into `[u8]`. `json.parse` finds the end of short strings and known keys without looking at each byte.
 
 ### Platforms
 

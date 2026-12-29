@@ -97,6 +97,31 @@ test "numbers into a buffer" {
 	assert encoding.get_le(b, 15, 1)==u64(b[15])
 }
 
+test "every size, at every place, both ways round" {
+	let b: [u8] = array(24, 0)
+	let x = u64(0x0102030405060708)
+	for size in 1..9 {
+		let low = size==8 ? x : x&((u64(1)<<(8*size))-u64(1))
+		for at in 0..9 {
+			for i in 0..len(b) { b[i] = 0xEE }
+			encoding.put_le(b, at, x, size)
+			for i in 0..len(b) { assert b[i]==(i>=at&&i<at+size ? 8-(i-at) : 0xEE) }
+			assert encoding.get_le(b, at, size)==low
+			encoding.put_be(b, at, x, size)
+			for i in 0..len(b) { assert b[i]==(i>=at&&i<at+size ? 9-size+(i-at) : 0xEE) }
+			assert encoding.get_be(b, at, size)==low
+		}
+	}
+}
+
+test "a str as bytes" {
+	let b = encoding.bytes("a\0b")
+	assert len(b)==3&&b[0]==97&&b[1]==0&&b[2]==98
+	b[0] = 99
+	assert str(b)=="c\0b"
+	assert len(encoding.bytes(""))==0
+}
+
 test "binary results keep zero bytes" {
 	let d = encoding.from_hex("00ff000041")??"bad"
 	assert len(d)==5

@@ -1,6 +1,5 @@
 // Noise on a grid without end for surfaces, in f64: `use noise/lattice`. The same 32-bit hash is cheap in shaders, so that a shader can have the
 // noise of the processor. A cell repeats after 2^32 of them along an axis.
-use math
 
 value struct Cell {
 	u, v: long
@@ -36,24 +35,39 @@ fn chance(seed: long, u, v: long, channel: long) -> f64 {
 // The cell of a place, none beyond 2^48 cells, where an f64 has too few digits left.
 fn cell(x, y: f64) -> Cell? {
 	if !(abs(x)<281474976710656.0)||!(abs(y)<281474976710656.0) { return none }
-	let u = math.floor(x)
-	let v = math.floor(y)
-	return Cell { u: long(u), v: long(v), x: x-u, y: y-v }
+	let u = _below(x)
+	let v = _below(y)
+	return Cell { u: u, v: v, x: x-f64(u), y: y-f64(v) }
+}
+
+// The whole number below x.
+fn _below(x: f64) -> long {
+	let i = long(x)
+	return f64(i)>x ? i-1 : i
 }
 
 fn smooth(t: f64) -> f64 { return t*t*(3.0-2.0*t) }
 
 fn _blend(a, b, t: f64) -> f64 { return a+(b-a)*t }
 
-// Smoothly joined random numbers, from -1 to 1.
-fn value(c: Cell, seed: long, channel: long) -> f64 {
-	// What the four corners have in common is mixed once.
-	let left = seed^mix(c.u)^mix(channel)
-	let right = seed^mix(c.u+1)^mix(channel)
-	let top = mix(c.v^0xa942d51b)
-	let low = mix(c.v+1^0xa942d51b)
-	let x = smooth(c.x)
-	return _blend(_blend(_number(left^top), _number(right^top), x), _blend(_number(left^low), _number(right^low), x), smooth(c.y))
+// What several numbers of one place have in common: for each corner of its cell, and how near they are.
+value struct Corners {
+	left, right, top, low: long
+	x, y: f64
+}
+
+fn corners(c: Cell) -> Corners {
+	return Corners { left: mix(c.u), right: mix(c.u+1), top: mix(c.v^0xa942d51b), low: mix(c.v+1^0xa942d51b), x: smooth(c.x), y: smooth(c.y) }
+}
+
+// Smoothly joined random numbers, from -1 to 1. For several channels or seeds of one place, `corners` once and `joined` for each is faster.
+fn value(c: Cell, seed: long, channel: long) -> f64 { return joined(corners(c), seed, channel) }
+
+fn joined(c: Corners, seed: long, channel: long) -> f64 {
+	let own = seed^mix(channel)
+	let left = own^c.left
+	let right = own^c.right
+	return _blend(_blend(_number(left^c.top), _number(right^c.top), c.x), _blend(_number(left^c.low), _number(right^c.low), c.x), c.y)
 }
 
 fn _number(h: long) -> f64 { return 2.0*f64(mix(h)>>8)/16777215.0-1.0 }
@@ -63,6 +77,7 @@ test "corners have their number, the noise has no steps" {
 	for i in -5..5 {
 		if let c = cell(f64(i), 3.0) {
 			assert value(c, s, 4)==chance(s, long(i), 3, 4)&&abs(value(c, s, 4))<=1.0
+			assert joined(corners(c), s, 4)==value(c, s, 4)
 			if let near = cell(f64(i)-1e-9, 3.0) { assert abs(value(near, s, 4)-value(c, s, 4))<1e-8 }
 		}
 	}

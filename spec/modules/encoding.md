@@ -16,6 +16,7 @@ Bytes as text and numbers as bytes: `use encoding`. Bytes are kept in a `str`, w
 | `encoding.from_u32_le(data, at)` | the number in bytes at to at+3 |
 | `encoding.put_le(buf, at, x, size)`, `put_be` | writes `size` (1 to 8) bytes of u64 x into the `[u8]` buf at at |
 | `encoding.get_le(buf, at, size)`, `get_be` | the u64 of `size` bytes in the `[u8]` buf at at |
+| `encoding.bytes(data)` | the bytes of a `str` as a `[u8]`, much faster than a loop; `str(buf)` goes back |
 | `encoding.f64_bits(x)`, `encoding.f32_bits(x)` | the bits of a float as u64, for `put_le` |
 | `encoding.f64_from_bits(b)`, `encoding.f32_from_bits(b)` | the float of those bits, from `get_le` |
 
