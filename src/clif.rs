@@ -1482,6 +1482,11 @@ impl<'a> G<'_, 'a> {
     /// A struct whose field is read or written: one that `delete` may have freed is checked first (src/delete.rs).
     fn object(&mut self, x: &'a Expr) -> Value {
         let v = self.expr(x);
+        self.alive(x, v);
+        v
+    }
+    /// Stops when the object `v`, the value of `x`, was deleted.
+    fn alive(&mut self, x: &Expr, v: Value) {
         if let Ty::Struct(s) = x.ty {
             if let Some(off) = self.p.mark_at(s, true) {
                 let mark = self.load(Mem::Field, types::I32, v, off as i32 + 4);
@@ -1489,7 +1494,6 @@ impl<'a> G<'_, 'a> {
                 self.guard(gone, 35, x.sp.line, None, None);
             }
         }
-        v
     }
     /// The arena that `to` stands for, or null: the current one
     fn side(&mut self, to: Option<Target>) -> Value {
@@ -1789,9 +1793,21 @@ impl<'a> G<'_, 'a> {
             Place::Entry(m, k, t, b, o) => Place::Entry(m, k, t, b, o + off),
         }
     }
-    /// The place `pl` after `r` ran, which may have removed the item or the key or put another value there.
-    fn again(&mut self, pl: Place, r: &Expr, line: usize) -> Place {
+    /// The place `pl` of `l` after `r` ran, which may have removed the item or the key, put another value there, or
+    /// deleted the object.
+    fn again(&mut self, pl: Place, l: &Expr, r: &Expr, line: usize) -> Place {
         match pl {
+            Place::Mem(m, p, o) if !r.is_quiet(self.p) => {
+                let mut l = l;
+                while let EK::Field(x, ..) = &l.k {
+                    if self.p.value(&x.ty).is_none() {
+                        self.alive(x, p);
+                        break;
+                    }
+                    l = x;
+                }
+                Place::Mem(m, p, o)
+            }
             Place::Item(a, i, o, t) if !r.is_quiet(self.p) => {
                 let i = self.index(Mem::Header, a, i, line);
                 Place::Item(a, i, o, t)
@@ -2123,8 +2139,8 @@ impl<'a> G<'_, 'a> {
                         }
                         self.b.def_var(self.vars[*id], v);
                     }
-                    EK::Field(x, _, _, i) => {
-                        let x = self.object(x);
+                    EK::Field(of, _, _, i) => {
+                        let x = self.object(of);
                         let (off, t) = self.field(l, *i);
                         let v = match op {
                             Some(op) => {
@@ -2134,6 +2150,9 @@ impl<'a> G<'_, 'a> {
                             }
                             None => self.value(r, t, keep),
                         };
+                        if !r.is_quiet(self.p) {
+                            self.alive(of, x);
+                        }
                         if self.keep.of_drop(s).is_some() {
                             let old = self.get(Mem::Field, t, x, off);
                             self.drop_rest(s, keep, old, v);
@@ -3110,7 +3129,7 @@ impl<'a> G<'_, 'a> {
                 _ => {
                     let pl = self.place(l);
                     let vs = self.vexpr(r);
-                    let pl = self.again(pl, r, ln);
+                    let pl = self.again(pl, l, r, ln);
                     self.put(&pl, &t, &vs);
                 }
             }
@@ -3125,7 +3144,7 @@ impl<'a> G<'_, 'a> {
             }
             None => self.stored(r, &t),
         };
-        let pl = self.again(pl, r, ln);
+        let pl = self.again(pl, l, r, ln);
         self.put(&pl, &t, &[v]);
     }
     /// The prelude functions that change a vector or matrix in place (shader/lower.rs): code here changes the
@@ -3142,13 +3161,13 @@ impl<'a> G<'_, 'a> {
         if rest.starts_with("assign_") {
             let pl = self.place(&args[0]);
             let vs = self.vexpr(&args[1]);
-            let pl = self.again(pl, &args[1], args[0].sp.line);
+            let pl = self.again(pl, &args[0], &args[1], args[0].sp.line);
             self.put(&pl, &args[0].ty, &vs);
         } else if rest.starts_with("set_") {
             let lanes: Vec<usize> = rest.rsplit('_').next().unwrap().chars().map(lane).collect();
             let pl = self.place(&args[0]);
             let vs = self.ev(&args[1]);
-            let pl = self.again(pl, &args[1], args[0].sp.line);
+            let pl = self.again(pl, &args[0], &args[1], args[0].sp.line);
             for (k, f) in lanes.into_iter().enumerate() {
                 let x = pl.clone();
                 let p = self.sub(x, si, f);
@@ -3160,7 +3179,7 @@ impl<'a> G<'_, 'a> {
             let i = self.expr(&args[1]);
             let vs = self.ev(&args[2]);
             let after = if args[1].is_quiet(self.p) { &args[2] } else { &args[1] };
-            let pl = self.again(pl, after, args[0].sp.line);
+            let pl = self.again(pl, &args[0], after, args[0].sp.line);
             let end = self.b.create_block();
             for (k, f) in fs.iter().enumerate() {
                 let last = k + 1 == fs.len();

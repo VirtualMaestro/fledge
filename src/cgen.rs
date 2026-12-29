@@ -1924,6 +1924,13 @@ impl<'a> C<'a> {
                 let (x, again) = self.lval_again(x);
                 (format!("{x}.{f}"), again)
             }
+            // an object that may be deleted by then
+            EK::Field(x, _, _, i) if matches!(x.ty, Ty::Struct(s) if self.live_mark(s).is_some()) => {
+                let Ty::Struct(s) = x.ty else { unreachable!() };
+                let (f, off, ln) = (self.fld(s, *i), self.live_mark(s).unwrap(), self.ln(x.sp.line));
+                let x = self.object(x);
+                (format!("{x}->{f}"), Some(format!("tn_live({x}, {off}, {ln});")))
+            }
             EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                 let m = self.expr(a);
                 let kv = self.expr(k);

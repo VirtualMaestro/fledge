@@ -1943,7 +1943,9 @@ impl<'a> C<'a> {
         }
         path.reverse();
         let item = matches!(&root.k, EK::Index(..)) && self.p.value(&root.ty).is_some();
-        (r.iter().any(|x| !x.is_quiet(self.p)) && (item || !path.is_empty() && self.p.value(&root.ty).is_none())).then_some((root, path))
+        // an object that `r` may delete
+        let object = |s: usize| !self.p.structs[s].value && (!path.is_empty() || self.p.mark_at(s, false).is_some());
+        (r.iter().any(|x| !x.is_quiet(self.p)) && (item || matches!(root.ty, Ty::Struct(s) if object(s)))).then_some((root, path))
     }
 
     /// The place of `value_place`: first the two values that find it (an object, or an array or map and its key), then how
@@ -1951,9 +1953,11 @@ impl<'a> C<'a> {
     fn value_finder(&mut self, (root, path): (&Expr, Vec<usize>), ln: i64) -> (E, Option<E>, impl Fn(V, V) -> P + 'static) {
         let (a, i) = match &root.k {
             EK::Index(a, i) if self.p.value(&root.ty).is_some() => (self.expr(a), Some(self.expr(i))),
-            _ => (self.object(root), None),
+            _ => (self.expr(root), None),
         };
         let item = i.is_some();
+        let live = if let (Ty::Struct(s), false) = (&root.ty, item) { self.p.mark_at(*s, false) } else { None };
+        let live = live.map(|off| (off as usize + 4, root.sp.line as i64));
         let key = match &root.k {
             EK::Index(a, k) if item && matches!(a.ty, Ty::Map(..)) => Some(key_str(&k.ty)),
             _ => None,
@@ -1962,7 +1966,12 @@ impl<'a> C<'a> {
             let mut p = match key {
                 Some(kind) => *(tn_map_at(ptr(a), bits(i), kind, ln) as *const P),
                 None if item => *(at::<KU64>(a, i, ln) as *const P),
-                None => ptr(a),
+                None => {
+                    if let Some((_, ln)) = live.filter(|(at, _)| *(ptr(a).add(*at) as *const i32) < 0) {
+                        fail(35, ln, 0, 0);
+                    }
+                    ptr(a)
+                }
             };
             for off in &path {
                 p = *(p.add(*off) as *const P);

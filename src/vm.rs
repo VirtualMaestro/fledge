@@ -1206,6 +1206,11 @@ impl<'c, 'a> Bc<'c, 'a> {
     /// The register of a struct whose field is read or written; `delete` may have freed it (src/delete.rs)
     fn object(&mut self, x: &Expr) -> R {
         let r = self.ex(x, None);
+        self.live(x, r);
+        r
+    }
+    /// Stops when `x`, which is in `r`, was deleted.
+    fn live(&mut self, x: &Expr, r: R) {
         if let Ty::Struct(s) = x.ty {
             if let Some(off) = self.c.p.mark_at(s, false) {
                 let line = std::mem::replace(&mut self.line, x.sp.line as u32);
@@ -1213,7 +1218,6 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.line = line;
             }
         }
-        r
     }
 
     fn assign(&mut self, s: &Stmt, l: &Expr, op: Option<Op>, r: &Expr) {
@@ -1319,7 +1323,7 @@ impl<'c, 'a> Bc<'c, 'a> {
         let k = kind(t);
         let (a, i) = match &root.k {
             EK::Index(a, i) if self.c.p.value(&root.ty).is_some() => (self.ex(a, None), Some(self.ex(i, None))),
-            _ => (self.object(root), None),
+            _ => (self.ex(root, None), None),
         };
         let find = |s: &mut Self| {
             s.line = line;
@@ -1327,6 +1331,8 @@ impl<'c, 'a> Bc<'c, 'a> {
             if let Some(i) = i {
                 at = s.tmp();
                 s.emit(I::LdX64(at, a, i));
+            } else {
+                s.live(root, a);
             }
             for off in path {
                 let from = std::mem::replace(&mut at, s.tmp());
