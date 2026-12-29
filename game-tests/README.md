@@ -263,3 +263,7 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
 - `glyphs_model.py`: `packages/glyphs` against FreeType and HarfBuzz on all fonts of the machine (needs fonttools, freetype-py,
   uharfbuzz, numpy). Scaled parts were scaled twice and a third of the fonts had no kerning (branch `fix-glyphs`). With `DAMAGE=1`
   it damages the files: 2,500 of them, no stop.
+- `unwrap_model.py`: `packages/unwrap` on random meshes: places, overlaps, gaps, sides. In 24 of 3,600 cases triangles of one
+  chart lay on each other (branch `fix-unwrap`). Needs numpy.
+
+`strides.py` compares `build` and `build --release` on random loops over arrays (loops without index checks, main b7e8913a).
