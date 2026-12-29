@@ -36,7 +36,7 @@ Peak memory:
 | `tests/rounds/game_tree.fdg`, 160,000 rounds | 941 MB | 1.9 MB |
 | `tests/rounds/value_items.fdg`, 160,000 rounds | 306 MB | 1.9 MB |
 
-TESTED
+`tests/rounds/isolated_rows.fdg` and `tests/rounds/state_parts.fdg` are new too, the second goes from 325 MB to flat. I also ran random programs with function values, value structs and stores into older data: 176 of them with `run`, `--interpret` and `build --release` under ASan, 1,400 more with `run` and the interpreters. All gave the output of main.
 
 It is two small changes, but in the code that decides what is freed, and after your date for that. If you would rather have it in 1.1, let it lie.
 

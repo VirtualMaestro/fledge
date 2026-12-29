@@ -82,7 +82,7 @@ class Run:
             elif o in ('if_nz', 'if_z'):
                 if (self.src(a[0])[0] != 0) != (o == 'if_nz'): pc = ends[pc][0]
             elif o == 'else': pc = ends[pc][1]
-            elif o in ('endif', 'loop'): pass
+            elif o in ('endif', 'loop') or o.startswith('sync'): pass
             elif o == 'endloop': pc = ends[pc]
             elif o in ('break', 'breakc_nz', 'breakc_z'):
                 if o == 'break' or (self.src(a[0])[0] != 0) == (o == 'breakc_nz'): pc = loops[pc][-1][1]
