@@ -2456,7 +2456,8 @@ impl<'a> C<'a> {
                 let (free, exit) = self.cleaner(s, Some(c), b);
                 if self.dbg.is_none() && free.is_empty() && exit.is_empty() {
                     if let Some((guard, sure, step)) = steady.as_ref().and_then(|s| self.in_stride(c, b, s)) {
-                        self.line(format!("if ({guard}) {{\nfor (;;) {{"));
+                        // a C compiler takes a branch after many tests for a rare one, and makes no vectors there
+                        self.line(format!("if (__builtin_expect({guard}, 1)) {{\nfor (;;) {{"));
                         let test = self.expr(c);
                         self.line(format!("if (!{test}) break;"));
                         self.sure = sure;

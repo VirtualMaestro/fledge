@@ -97,3 +97,24 @@ fn char(code: int) -> str {
 	}
 	return chr(0xF0|code>>18)+chr(0x80|code>>12&0x3F)+chr(0x80|code>>6&0x3F)+chr(0x80|code&0x3F)
 }
+
+fn from_utf16(data: str, big: bool) -> str {
+	let high = big ? 0 : 1 // where the high byte of two is
+	let n = len(data)/2
+	let parts: [str] = []
+	var i = 0
+	while i<n {
+		var code = data[i*2+high]<<8|data[i*2+1-high]
+		i += 1
+		if code>=0xD800&&code<0xDC00&&i<n {
+			let low = data[i*2+high]<<8|data[i*2+1-high]
+			if low>=0xDC00&&low<0xE000 {
+				code = 0x10000+((code-0xD800)<<10|low-0xDC00)
+				i += 1
+			}
+		}
+		if code>=0xD800&&code<0xE000 { code = 0xFFFD }
+		push(parts, char(code))
+	}
+	return join(parts, "")
+}
