@@ -113,6 +113,25 @@ fn value(t: Tree, x, y, z: int) -> int? {
 	return at<0 ? none : t.values[at]
 }
 
+// Calls `f` with x, y, z and the value of each voxel, in the order of the tree. Gives their number.
+fn each(t: Tree, f: fn(int, int, int, int)) -> int {
+	if len(t.values)>0 { _each(t, f, 0, 0, 0, 0, 1<<(t.levels-1)) }
+	return len(t.values)
+}
+
+fn _each(t: Tree, f: fn(int, int, int, int), node, x, y, z, half: int) {
+	let word = t.nodes[node]
+	var child = word>>8
+	for c in 0..8 {
+		if (word>>c&1)==0 { continue }
+		let cx = x+(c&1)*half
+		let cy = y+(c>>1&1)*half
+		let cz = z+(c>>2)*half
+		if half==1 { f(cx, cy, cz, t.values[child]) } else { _each(t, f, child, cx, cy, cz, half/2) }
+		child++
+	}
+}
+
 // The first voxel on a ray between `from` and `to`, which count in lengths of `along`.
 fn ray(t: Tree, r: Ray) -> Hit? {
 	let side = 1<<t.levels
@@ -205,6 +224,10 @@ test "what is where" {
 	assert ray(empty, Ray { x: -1.0, y: 1.5, z: 1.5, along_x: 1.0, along_y: 0.0, along_z: 0.0, from: 0.0, to: 99.0 })==none
 }
 
+fn _count(n: [int], good: bool) {
+	if good { n[0]++ }
+}
+
 fn _roll(s: [long], n: int) -> int {
 	s[0] = (s[0]*1103515245+12345)%2147483648
 	return int((s[0]>>8)%long(n))
@@ -228,6 +251,8 @@ test "rays meet what they meet cell by cell" {
 		for i in 0..side*side*side {
 			assert (value(t, i%side, i/side%side, i/side/side)??-1)==full[i]
 		}
+		let same = [0]
+		assert each(t, (x, y, z, v) => _count(same, full[(z*side+y)*side+x]==v))==len(t.values)&&same[0]==len(t.values)
 		for n in 0..300 {
 			let r = Ray {
 				x: f32(_roll(s, 300*side)-100*side)/100.0,

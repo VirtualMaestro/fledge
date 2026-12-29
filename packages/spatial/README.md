@@ -36,7 +36,7 @@ world leave z at 0. Ids are any `long`. Answers are ids in ascending order; `nea
 | `spatial/motion` | boxes that move for one step: what meets a box at a moment or during it | `motion(movers)`, `at`, `during`, `near`, `ray` |
 | `spatial/rays` | the first thing that a ray meets in a `bvh` tree | `first(tree, ray, meet)`, `enter` |
 | `spatial/neighbors` | who is near whom in a crowd that moves | `neighbors(radius, skin)`, `update`, `of` |
-| `spatial/voxels` | voxels in a cube, only what is full takes room | `tree(levels, voxels)`, `value`, `ray` |
+| `spatial/voxels` | voxels in a cube, only what is full takes room | `tree(levels, voxels)`, `value`, `each`, `ray` |
 | `spatial/bricks` | values in the cells of a very large space | `bricks(empty)`, `set`, `value`, `within`, `ray` |
 | `spatial/changes` | what began and ended between two answers; who is near enough to hear of what | `changes`, `of_ids`, `heard` |
 | `spatial/kd` | points with f64 coordinates that stay | `tree(points)`, `within`, `nearest` |
