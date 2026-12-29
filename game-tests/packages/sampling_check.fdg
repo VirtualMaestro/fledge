@@ -1,0 +1,64 @@
+// Random parameters for packages/sampling: distances, parts of each axis, equal boxes of sobol. Usage: beside sampling.fdg, `fledge run sampling_check.fdg CASES`
+use random
+use sampling
+
+fn bad(what: str, case: int) { print("WRONG", what, case) }
+
+fn far(a, b: sampling.Place) -> long {
+	let x: long = a.x-b.x
+	let y: long = a.y-b.y
+	let z: long = a.z-b.z
+	return x*x+y*y+z*z
+}
+
+fn main() {
+	let g = random.pcg(7, 9)
+	var places = 0
+	var holes = 0
+	for t in 0..int(args()[0]) {
+		let big = [20, 300, 100000, 100000000][t%4]
+		let one: fn() -> int = () => 1+int(random.below(g, big))
+		let size = sampling.Place { x: one(), y: one(), z: t%3==0 ? 0 : one() }
+		let r = max(1, min(100000000, int(long(max(size.x, max(size.y, size.z)))/(1+random.below(g, 12)))))
+		let target = t%5==0 ? int(random.below(g, 30)) : 400
+		for way in 0..2 {
+			let made = way==0 ? sampling.darts(g, size, r, target, 3000) : sampling.disk(g, size, r, target, 60000, 30)
+			if let d = made {
+				places += len(d.places)
+				if d.full!=(len(d.places)==target)||len(d.places)>target { bad("full", t) }
+				for i in 0..len(d.places) {
+					let p = d.places[i]
+					if p.x<0||p.y<0||p.z<0||p.x>=size.x||p.y>=size.y||p.z>=max(size.z, 1) { bad("outside", t) }
+					for j in 0..i { if far(p, d.places[j])<long(r)*r { bad("too near", t) } }
+				}
+				if way==1&&!d.full {
+					// a place with nothing within two radii would have been reached
+					for k in 0..20 {
+						let q = sampling.Place { x: int(random.below(g, size.x)), y: int(random.below(g, size.y)), z: size.z==0 ? 0 : int(random.below(g, size.z)) }
+						if all(d.places, p => far(p, q)>=4*long(r)*r) { holes++ }
+					}
+				}
+			} else { bad("none", t) }
+		}
+		let w = 1+int(random.below(g, 40))
+		let h = 1+int(random.below(g, 40))
+		let cells = sampling.stratified(g, w, h)??[]
+		if len(cells)!=w*h { bad("stratified", t) }
+		for i in 0..len(cells) { if cells[i].x*w>>32!=i%w||cells[i].y*h>>32!=i/w { bad("cell", t) } }
+		let rows = sampling.latin(g, w*h, 1+t%16)??[]
+		for axis in 0..1+t%16 {
+			let parts = unique(map(rows, p => int(p[axis]*(w*h)>>32)))
+			if len(parts)!=w*h||any(parts, p => p<0||p>=w*h) { bad("latin", t) }
+		}
+		let k = t%11
+		for a in 0..k+1 {
+			let from = random.below(g, 1000)<<k
+			let seen = array(1<<k, false)
+			for i in 0..1<<k {
+				if let p = sampling.sobol(from+i) { seen[int((p.x>>32-a)<<k-a|p.y>>32-(k-a))] = true } else { bad("sobol none", t) }
+			}
+			if !all(seen, s => s) { bad("sobol", t) }
+		}
+	}
+	print("places", places, "holes", holes)
+}

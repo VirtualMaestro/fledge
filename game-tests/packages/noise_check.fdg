@@ -1,0 +1,46 @@
+use noise
+use random
+
+fn far(a, b: long) -> f64 = abs(f64(a-b))
+
+fn main() {
+	let g = random.pcg(5, 6)
+	let names = ["value", "gradient", "simplex", "skewed", "fbm", "turb", "ridged", "billow", "warp"]
+	let any: fn(noise.Sample?) -> noise.Sample = s => s??noise.Sample { value: 99999999, slope: noise.Vec { x: 0, y: 0, z: 0 } }
+	for flat in [true, false] {
+		for k in 0..9 {
+			var worst = 0.0
+			var most = 0.0
+			var least = 0.0
+			var skipped = 0
+			var sum = 0.0
+			var steps = 0.0
+			let mode = k==5 ? noise.Mode.Turbulence : k==6 ? noise.Mode.Ridged : k==7 ? noise.Mode.Billow : noise.Mode.Fbm
+			for t in 0..40000 {
+				let big: long = t%3==0 ? 1000000000000 : 10*65536
+				let p = noise.Vec { x: random.below(g, 2*big)-big, y: random.below(g, 2*big)-big, z: random.below(g, 2*big)-big }
+				let seed = u64(random.draw(g))
+				let d = flat ? noise.plane(0, 0) : noise.space(0, 0, 0)
+				let basis = t%3==0 ? noise.Basis.Value : t%3==1 ? noise.Basis.Gradient : noise.Basis.Simplex
+				let f = noise.Fractal { octaves: 1+t%3, lacunarity: 2, gain: 32768, basis: basis, mode: mode }
+				let w = noise.Warp { carrier: f, displacement: noise.fbm(2), strength: 40000 }
+				let at: fn(noise.Vec) -> noise.Sample = q => any(k==0 ? noise.value(q, seed, d) : k==1 ? noise.gradient(q, seed, d) : k==2 ? noise.simplex(q, seed, d) : k==3 ? noise.simplex_skewed(q, seed, d) : k==8 ? noise.warp(q, seed, d, w) : noise.fractal(q, seed, d, f))
+				let s = at(p)
+				most = max(most, f64(s.value))
+				least = min(least, f64(s.value))
+				sum += f64(s.value)
+				let h: long = 512
+				for axis in 0..(flat ? 2 : 3) {
+					let e = noise.Vec { x: axis==0 ? h : 0, y: axis==1 ? h : 0, z: axis==2 ? h : 0 }
+					let a = at(noise.Vec { x: p.x-e.x, y: p.y-e.y, z: p.z-e.z })
+					let b = at(noise.Vec { x: p.x+e.x, y: p.y+e.y, z: p.z+e.z })
+					let slope = f64(axis==0 ? s.slope.x : axis==1 ? s.slope.y : s.slope.z)/65536.0
+					let real = f64(b.value-a.value)/f64(2*h)
+					steps = max(steps, abs(f64(b.value-s.value)))
+					worst = max(worst, abs(real-slope))
+				}
+			}
+			print(flat, names[k], "slope off by", worst, "from", least/65536.0, "to", most/65536.0, "mean", sum/40000.0/65536.0, "largest step", steps/65536.0)
+		}
+	}
+}

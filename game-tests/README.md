@@ -267,6 +267,9 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   chart lay on each other (branch `fix-unwrap`). Needs numpy.
 - `planning_model.py`: `packages/planning` against a plain search: 11,000 cases, no error.
 
+`packages/sampling_check.fdg` and `packages/noise_check.fdg` run beside the files of their package: `disk` nearly empty in thin boxes and
+`latin` beside its parts (branch `fix-sampling`); the slopes of all kinds of noise are right.
+
 `packages/growth.py` puts about 60 calls of the packages into loops of their own and lists those whose memory grows with the
 rounds. On main b7e8913a: gametree (15 KB a move and more), sweep, bvh.rebuild, cells, rtree, unwrap, regions.
 
