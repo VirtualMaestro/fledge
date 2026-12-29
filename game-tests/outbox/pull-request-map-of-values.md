@@ -16,13 +16,13 @@ If `Pos` is a value struct (also one that the compiler made one), a vector or a 
 
 The reason: `movable` in `own.rs` refuses such maps, because "boxes of map values are not in the shape". They are by now: `Shape` writes the size of the box as the fourth number of a map, and `tn_drop_in` uses it. Only `tn_made_v` did not. So it copies the box now, and `movable` allows these maps. Maps with `u64` keys stay as they were.
 
-`tests/rounds/map_values.fdg`, a world with five such maps, release build, peak memory:
+`tests/rounds/map_new_values.fdg`, a world with five such maps, release build, peak memory:
 
 | | 200,000 rounds | 800,000 rounds |
 |---|---|---|
 | main | 228 MB | 906 MB |
 | here | 16 MB | 16 MB |
 
-`tests/ok/keep_map_values.fdg` has the kinds of values: value structs, options of them, enums with them, `u128` and `i128`, in fields, arrays, maps and structs. I also ran 280 random programs with such maps, other names for them, functions and branches, the release build under ASan against `--interpret`: no difference and no report. `tests/memory.sh` and `tests/rounds.sh` pass.
+`tests/ok/keep_map_values.fdg` has the kinds of values: value structs, options of them, enums with them, `u128` and `i128`, in fields, arrays, maps and structs. I also ran 330 random programs with such maps, other names for them, functions, branches and `delete`, the release build under ASan against `--interpret`: no difference and no report. `tests/memory.sh` and `tests/rounds.sh` pass. It merges with claude/last-1229 and gives the same there.
 
 Cheers
