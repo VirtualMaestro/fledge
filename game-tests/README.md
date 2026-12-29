@@ -211,3 +211,15 @@ C hosts that link `libfledge.a` (`cc -O2 -I../include X.c ../target/release/libf
   same in all three modes, 45 are refused as the spec says (threads, module-level variables).
 
 Found: `fledge_free` kept the machine code of a program (branch `fix-embed-code-memory`).
+
+## Hot reload (`hot/`)
+
+- `gen_rounds.py`: programs whose loops make things in each round and give them to small functions. An edit changes what
+  such a function stores or gives back, which is what loops free memory by.
+- `reload_fuzz.py HOST FIRST COUNT` (`host.c`, linked with `libfledge.a`): the host reloads a next version from inside the
+  running loop. The answer must be that of one program which has all versions and picks by number. Bytecode and tree.
+  `GEN=graph` takes the programs of `tools/callee_fuzz.py`; that generator sees no error even without the checks of `src/hot.rs`.
+- `hot_run.py FLEDGE FIRST COUNT`: the same under `fledge run --hot`, machine code and `--interpret`.
+
+On #94 (29 Dec): 9,400 programs with 65,700 reloads taken in libfledge, 900 programs with 5,400 under `run --hot`: no
+difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or differ, so the test sees such errors.
