@@ -2,7 +2,7 @@
 """navmesh_model.py FLEDGE PACKAGES FIRST COUNT: navigation/mesh and corridor: there is a way exactly when the floors are joined, each
 line of it is on them, straight walks are right, a changed mesh is as a new one, and a pushed agent stays on the floor and arrives."""
 import random,sys,os,subprocess,tempfile,shutil,collections,math
-here=os.path.dirname(os.path.abspath(__file__)); X0,Z0=-3.0,2.0; RATIO=[]
+here=os.path.dirname(os.path.abspath(__file__)); X0,Z0=-3.0,2.0; LAT=int(os.environ.get('LAT','0')); RATIO=[]
 def case(s):
     r=random.Random(s); w,h=r.choice([1,4,7,12,20]),r.choice([1,4,7,12,20]); tile=r.choice([1,3,4,8,32]); cell=r.choice([1.0,0.5,0.7]); climb=r.choice([0.0,1.0]); level=r.randrange(2); holes=r.choice([0,.1,.25,.4]); up=r.choice([0,.2,.5]); two=r.random()<.3; ar=r.choice([0,0,.2])
     def col():
@@ -20,7 +20,7 @@ def case(s):
         for _ in range(60):
             if C[i]: break
             i=r.randrange(w*h)
-        f=r.choice(C[i]) if C[i] else (0.0,0); k=r.random()<.7; return X0+cell*(i%w+(r.uniform(.05,.95) if k else .5)),f[0]+(r.uniform(-.4,.4) if k else 0),Z0+cell*(i//w+(r.uniform(.05,.95) if k else .5))
+        f=r.choice(C[i]) if C[i] else (0.0,0); k=r.random()<.7; U=lambda:r.randrange(LAT)/LAT if LAT else r.uniform(.05,.95) if k else .5; return X0+cell*(i%w+U()),f[0]+(r.uniform(-.4,.4) if k else 0),Z0+cell*(i//w+U())
     P=[(*spot(),*spot()) for _ in range(4)]; L=[(*spot(),*spot(),r.choice([0.0,.5,3.0]),r.randrange(2),r.choice([0,0,1])) for _ in range(r.choice([0,0,1,3]))]
     H=[(r.randrange(w),r.randrange(h),col()) for _ in range(r.choice([0,2,5]))]
     return (w,h,tile,cell,climb,level,r.choice([0.0,.2,.5,2.0]),r.randrange(2)),C,L,([1.0]+[r.choice([1.0,.5,3.0,0.0]) for _ in range(3)] if r.random()<.6 else []),P,H,[(r.uniform(-2,2),r.uniform(-2,2)) for _ in range(r.choice([0,3,10]))]
