@@ -12,3 +12,9 @@ Small things, to be sent together later:
 - FXC, ps_3_0: a loop in a loop where every round overwrites what the one before made (`for i in 0..3 { for j in 1..3 { x = u.m[j] } }`) can end with the value of a round before the last. 1 of 6,000 random shaders, no program has a reason to do that. Not repaired.
 
 - Compile time: a function whose loop has 3,000 times `let a1 = array(2, i)`, `w.cur = Room { size: 1, tiles: a1 }` takes 47 s in `build` (0.6 s when the store does not qualify for `born`). `only_used` in src/own.rs walks the whole function for each variable. With 300 it is 0.5 s.
+- `csv`: `csv.parse` takes a text with a zero byte, `csv.open` of the same file says `csv: zero byte in the file`. `spec/modules/csv.md` does
+  not name the difference. Otherwise 800 rounds of random texts gave the same in both, and as Python.
+- `json.read` and `json.parse` call `1e400` "not a number"; it is one, only too large for an f64.
+- `fixed.parse32`: `spec/modules/fixed.md` says "the value nearest to a text", but digits after the 28th of the fraction do not count (a
+  comment in the source says so), so a text just above a tie can go to the lower neighbour. It also takes `+1`, `1.` and `.5`.
+- `regex`: a repeat of an assertion (`$?`, `^*`) is an error here and allowed in RE2 and Rust; the spec does not say so.

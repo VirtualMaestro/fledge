@@ -187,6 +187,11 @@ function works on a few places only, so that they meet more often. `tools/reduce
 first long run found a bug in #16: `push(w.a, wrap(node(i)).opt??w.a[0])` kept a value of the round as an older one
 (`outbox/comment-mixed-store.md`).
 
+Standard modules against another implementation, no wrong answer found (the small differences are in `outbox/small-notes.md`):
+`tools/json_fuzz.py` (random types and texts, also damaged ones, against Python), `tools/formats_fuzz.py` (csv, base64, hex, inflate,
+zip and hashes against Python), `tools/regex_fuzz.py` with `tools/regex_ref` (against the regex crate of Rust) and
+`tools/fixed_model.py` (exact arithmetic, needs mpmath).
+
 `tools/setter_fuzz.py` calls many functions that only store into their parameter; `tools/growth_fuzz.sh COMPILER SEED` prints how many
 bytes a round such a program keeps while its live data stays as large, and `tools/reduce_growth.py` makes the program smaller.
 They found `fix-item-setters` (`outbox/pull-request-item-setters.md`).
