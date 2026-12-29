@@ -87,10 +87,6 @@ value struct Side {
 	offset: f64
 }
 
-fn _at(s: Side, p: space.Vec) -> f64 {
-	return s.normal.x*p.x+s.normal.y*p.y+s.normal.z*p.z+s.offset
-}
-
 fn _back(s: Side) -> Side {
 	return Side { normal: s.normal*-1.0, offset: -s.offset }
 }
@@ -159,7 +155,9 @@ struct _Eye {
 	r: Rooms
 	eye: space.Vec
 	pool: _Pool
-	on_way, found: [bool]
+	sides: [Side] // what the gates on the way leave of the picture, the last one at the end
+	top: int
+	state: [u8] // of each room: 1 seen, 2 on the way
 	most, visits: int
 	full: bool
 }
@@ -168,57 +166,104 @@ struct _Eye {
 fn seen(r: Rooms, room: int, eye: space.Vec, view: [Side], most: int) -> Seen? {
 	let count = len(r.of_room)
 	if room<0||room>=count||!space.valid(eye) { return none }
-	let e = _Eye { r: r, eye: eye, pool: _Pool { points: [], top: 0 }, on_way: array(count, false), found: array(count, false), most: most, visits: 0, full: false }
-	_look(e, room, view, 0)
-	let found = e.full ? _reachable(r, room) : e.found
+	let e = _Eye { r: r, eye: eye, pool: _Pool { points: [], top: 0 }, sides: copy(view), top: len(view), state: array(count, 0), most: most, visits: 0, full: false }
+	_look(e, room, _Part { first: 0, count: len(view) }, 0)
 	let list: [int] = []
-	for i in 0..count {
-		if found[i] { push(list, i) }
+	if e.full {
+		let found = _reachable(r, room)
+		for i in 0..count {
+			if found[i] { push(list, i) }
+		}
+	} else {
+		for i in 0..count {
+			if e.state[i]!=0 { push(list, i) }
+		}
 	}
 	return Seen { rooms: list, visits: e.visits, complete: !e.full }
 }
 
-fn _look(e: _Eye, room: int, view: [Side], depth: int) {
-	e.found[room] = true
+// `view`: the sides that are left.
+fn _look(e: _Eye, room: int, view: _Part, depth: int) {
+	e.state[room] = 3
 	if e.full { return }
 	e.visits++
 	if e.visits>e.most||depth>=_DEPTH {
 		e.full = true
 		return
 	}
-	e.on_way[room] = true
+	let end = view.first+view.count
 	for g in e.r.of_room[room] {
 		let next = _beyond(e.r, g, room)
-		if e.on_way[next] { continue }
+		if e.state[next]>=2 { continue }
 		let corners = e.r.gates[g].corners
+		// the first side that does not have all of the gate inside
+		var side = view.first
+		var inside = len(corners)
+		while side<end {
+			inside = _on_side(corners, e.sides[side])
+			if inside<len(corners) { break }
+			side++
+		}
+		if inside==0 { continue }
 		e.pool.top = 0
 		var part = _put(e.pool, corners, _Part { first: 0, count: len(corners) })
-		for s in view {
-			part = _clip(e.pool, part, s, 0.0)
+		for k in side..end {
+			part = _clip(e.pool, part, e.sides[k], 0.0)
 			if part.count<3 { break }
 		}
-		if part.count>=3 { _look(e, next, _narrowed(e, part.count, view), depth+1) }
+		if part.count<3 { continue }
+		_look(e, next, _narrowed(e, part.count, view), depth+1)
+		e.top = end
 	}
-	e.on_way[room] = false
+	e.state[room] = 1
+}
+
+fn _on_side(points: [space.Vec], s: Side) -> int {
+	let x = s.normal.x
+	let y = s.normal.y
+	let z = s.normal.z
+	let offset = s.offset
+	var n = 0
+	for p in points {
+		if x*p.x+y*p.y+z*p.z+offset>=0.0 { n++ }
+	}
+	return n
 }
 
 // The sides from the eye through the edges of the polygon at the start of the pool.
-fn _narrowed(e: _Eye, count: int, view: [Side]) -> [Side] {
+fn _narrowed(e: _Eye, count: int, view: _Part) -> _Part {
 	let p = e.pool.points
-	var middle = space.vec(0.0, 0.0, 0.0)
+	var middle_x = 0.0
+	var middle_y = 0.0
+	var middle_z = 0.0
 	var scale = 1.0
 	for i in 0..count {
-		middle = middle+space.vec(p[i].x/f64(count), p[i].y/f64(count), p[i].z/f64(count))
-		scale = max(scale, _largest(p[i]))
+		middle_x += p[i].x
+		middle_y += p[i].y
+		middle_z += p[i].z
+		scale = max(max(scale, abs(p[i].x)), max(abs(p[i].y), abs(p[i].z)))
 	}
-	let normal = space.cross(p[1]-p[0], p[2]-p[0])
-	let long = sqrt(space.dot(normal, normal))
-	// an eye in the plane of the gate says nothing: all that was seen before stays
-	if long<=0.000000000001*scale*scale||abs(space.dot(normal, e.eye-p[0]))/long<=0.000000001*scale { return view }
+	let share = 1.0/f64(count)
+	middle_x *= share
+	middle_y *= share
+	middle_z *= share
 	let x = e.eye.x
 	let y = e.eye.y
 	let z = e.eye.z
-	let out: [Side] = []
+	let ax = p[1].x-p[0].x
+	let ay = p[1].y-p[0].y
+	let az = p[1].z-p[0].z
+	let bx = p[2].x-p[0].x
+	let by = p[2].y-p[0].y
+	let bz = p[2].z-p[0].z
+	let gx = ay*bz-az*by
+	let gy = az*bx-ax*bz
+	let gz = ax*by-ay*bx
+	let long = sqrt(gx*gx+gy*gy+gz*gz)
+	let ahead = gx*(x-p[0].x)+gy*(y-p[0].y)+gz*(z-p[0].z)
+	// an eye in the plane of the gate says nothing: all that was seen before stays
+	if long<=0.000000000001*scale*scale||abs(ahead)/long<=0.000000001*scale { return view }
+	let first = e.top
 	for i in 0..count {
 		let k = i+1<count ? i+1 : 0
 		let ux = p[i].x-x
@@ -231,12 +276,18 @@ fn _narrowed(e: _Eye, count: int, view: [Side]) -> [Side] {
 		let ny = uz*vx-ux*vz
 		let nz = ux*vy-uy*vx
 		let offset = -(nx*x+ny*y+nz*z)
-		let turn = nx*middle.x+ny*middle.y+nz*middle.z+offset<0.0 ? -1.0 : 1.0
-		push(out, Side { normal: space.vec(nx*turn, ny*turn, nz*turn), offset: offset*turn })
+		let turn = nx*middle_x+ny*middle_y+nz*middle_z+offset<0.0 ? -1.0 : 1.0
+		_side(e, nx*turn, ny*turn, nz*turn, offset*turn)
 	}
-	let gate = _through(normal, p[0])
-	push(out, _at(gate, e.eye)>0.0 ? _back(gate) : gate)
-	return out
+	let turn = ahead>0.0 ? -1.0 : 1.0
+	_side(e, gx*turn, gy*turn, gz*turn, -(gx*p[0].x+gy*p[0].y+gz*p[0].z)*turn)
+	return _Part { first: first, count: count+1 }
+}
+
+fn _side(e: _Eye, x, y, z, offset: f64) {
+	let s = Side { normal: space.Vec { x: x, y: y, z: z }, offset: offset }
+	if e.top<len(e.sides) { e.sides[e.top] = s } else { push(e.sides, s) }
+	e.top++
 }
 
 fn _through(normal, p: space.Vec) -> Side {
@@ -328,13 +379,14 @@ fn _between(w: _Walk, edges, corners, from, pass, target: _Part) -> _Part {
 			let nz = ux*vy-uy*vx
 			let long = sqrt(nx*nx+ny*ny+nz*nz)
 			if !(long>0.0&&long<=1e300) { continue }
-			let x = nx/long
-			let y = ny/long
-			let z = nz/long
+			let share = 1.0/long
+			let x = nx*share
+			let y = ny*share
+			let z = nz*share
 			let offset = -(x*ax+y*ay+z*az)
 			let f = _reach(points, from, x, y, z, offset)
-			let before = f.high<=near&&f.low<-near
-			if !before&&!(f.low>=-near&&f.high>near) { continue }
+			let before = f.high<=near
+			if before ? f.low>=-near : f.low<-near { continue }
 			let p = _reach(points, pass, x, y, z, offset)
 			let side = Side { normal: space.vec(x, y, z), offset: offset }
 			if before&&p.low>=-near&&p.high>near {
