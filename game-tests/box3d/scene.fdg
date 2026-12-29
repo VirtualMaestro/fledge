@@ -1,0 +1,134 @@
+// A game that goes on: bodies come and go, jump, are asked with rays; prints the hash of the world and nothing else.
+use bodies
+use defs
+use height_fields
+use hulls
+use joints
+use maths
+use meshes
+use random
+use recordings
+use shapes
+use types
+use worlds
+
+fn ground(w: types.World, kind: int) {
+	let d = defs.default_body_def()
+	d.type = types.STATIC_BODY
+	d.position = vec3(0.0, -1.0, 0.0)
+	let s = defs.default_shape_def()
+	if kind==1 {
+		d.position = vec3(0.0, 0.0, 0.0)
+		shapes.create_mesh_shape(w, bodies.create_body(w, d), s, meshes.create_wave_mesh(16, 16, 1.0, 0.6, 0.1, 0.07), vec3(1.0, 1.0, 1.0))
+	} else if kind==2 {
+		d.position = vec3(-8.0, 0.0, -8.0)
+		shapes.create_height_field_shape(w, bodies.create_body(w, d), s, height_fields.create_wave(16, 16, vec3(1.0, 1.0, 1.0), 0.1, 0.07, false))
+	} else {
+		shapes.create_hull_shape(w, bodies.create_body(w, d), s, hulls.make_box_hull(20.0, 1.0, 20.0))
+	}
+}
+
+fn unit(g: random.Pcg) -> f32 = f32(random.below(g, 2001))/1000.0-1.0
+
+fn drop(w: types.World, g: random.Pcg, solids: [types.HullData]) -> types.BodyId {
+	let d = defs.default_body_def()
+	d.type = types.DYNAMIC_BODY
+	d.position = vec3(unit(g)*4.0, 6.0+unit(g)*3.0, unit(g)*4.0)
+	d.rotation = maths.make_quat_from_axis_angle(vec3(0.6, 0.8, 0.0), unit(g)*3.0)
+	d.is_bullet = random.below(g, 8)==0
+	let b = bodies.create_body(w, d)
+	let s = defs.default_shape_def()
+	let k = int(random.below(g, len(solids)+2))
+	if k==0 {
+		shapes.create_sphere_shape(w, b, s, types.Sphere { center: vec3(0.0, 0.0, 0.0), radius: 0.4 })
+	} else if k==1 {
+		shapes.create_capsule_shape(w, b, s, types.Capsule { center1: vec3(0.0, -0.4, 0.0), center2: vec3(0.0, 0.4, 0.0), radius: 0.3 })
+	} else {
+		shapes.create_hull_shape(w, b, s, solids[k-2])
+	}
+	return b
+}
+
+// one joint of any kind between two bodies near each other
+fn join_two(w: types.World, g: random.Pcg, a: types.BodyId, b: types.BodyId) {
+	var base = joints.default_joint_def()
+	base.body_id_a = a
+	base.body_id_b = b
+	base.local_frame_a = types.Transform { p: vec3(0.5, 0.0, 0.0), q: maths.make_quat_from_axis_angle(vec3(0.6, 0.8, 0.0), unit(g)) }
+	base.local_frame_b = types.Transform { p: vec3(-0.5, 0.0, 0.0), q: maths.QUAT_IDENTITY }
+	base.collide_connected = random.below(g, 2)==0
+	let k = random.below(g, 6)
+	if k==0 {
+		var d = joints.default_weld_joint_def()
+		d.base = base
+		d.angular_hertz = 4.0
+		joints.create_weld_joint(w, d)
+	} else if k==1 {
+		var d = joints.default_revolute_joint_def()
+		d.base = base
+		d.enable_limit = true
+		d.lower_angle = -0.5
+		d.upper_angle = 0.7
+		joints.create_revolute_joint(w, d)
+	} else if k==2 {
+		var d = joints.default_spherical_joint_def()
+		d.base = base
+		d.enable_cone_limit = true
+		d.cone_angle = 0.6
+		joints.create_spherical_joint(w, d)
+	} else if k==3 {
+		var d = joints.default_prismatic_joint_def()
+		d.base = base
+		d.enable_limit = true
+		d.lower_translation = -0.5
+		d.upper_translation = 0.7
+		joints.create_prismatic_joint(w, d)
+	} else if k==4 {
+		var d = joints.default_distance_joint_def()
+		d.base = base
+		d.length = 0.5
+		d.enable_spring = true
+		d.hertz = 2.0
+		d.damping_ratio = 0.5
+		joints.create_distance_joint(w, d)
+	} else {
+		var d = joints.default_wheel_joint_def()
+		d.base = base
+		d.enable_suspension_spring = true
+		d.suspension_hertz = 3.0
+		d.suspension_damping_ratio = 0.7
+		joints.create_wheel_joint(w, d)
+	}
+}
+
+fn main() {
+	let kind = int(args()[3])
+	let joined = args()[4]=="joints"
+	let steps = int(args()[0])
+	let most = int(args()[1])
+	let g = random.pcg(u64(args()[2]), u64(1))
+	let w = worlds.create_world(worlds.default_world_def())
+	ground(w, kind)
+	let solids = [hulls.make_box_hull(0.4, 0.3, 0.5), hulls.create_cylinder(1.0, 0.4, 0.0, 12), hulls.create_cone(1.0, 0.5, 0.2, 10), hulls.create_rock(0.5)]
+	let alive: [types.BodyId] = []
+	var hits = 0
+	for t in 0..steps {
+		if len(alive)<most||random.below(g, 3)==0 { push(alive, drop(w, g, solids)) }
+		if len(alive)>most {
+			let i = int(random.below(g, len(alive)))
+			bodies.destroy_body(w, alive[i])
+			remove(alive, i)
+		}
+		if joined&&t%7==0&&len(alive)>2 {
+			let i = 1+int(random.below(g, len(alive)-1))
+			join_two(w, g, alive[i-1], alive[i])
+		}
+		let one = alive[int(random.below(g, len(alive)))]
+		if t%5==0 { bodies.body_apply_linear_impulse_to_center(w, one, vec3(unit(g), 3.0, unit(g))*bodies.body_get_mass(w, one), true) }
+		worlds.world_step(w, 1.0/60.0, 4)
+		let r = worlds.world_cast_ray_closest(w, vec3(unit(g)*5.0, 10.0, unit(g)*5.0), vec3(0.0, -20.0, 0.0), defs.default_query_filter())
+		if r.hit { hits += 1 }
+		hits += len(worlds.world_get_contact_events(w).begin_events)
+		if t%(steps/5)==0||t==steps-1 { print(t, recordings.hash_world_state(w), hits, worlds.world_get_awake_body_count(w)) }
+	}
+}

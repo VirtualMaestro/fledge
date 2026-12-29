@@ -1,0 +1,35 @@
+use bodies
+use defs
+use hulls
+use joints
+use maths
+use shapes
+use types
+use worlds
+
+fn main() {
+	let w = worlds.create_world(worlds.default_world_def())
+	let ids: [types.BodyId] = []
+	for i in 0..2 {
+		let d = defs.default_body_def()
+		d.type = types.DYNAMIC_BODY
+		d.position = vec3(f32(i)*2.0, 8.0+f32(i), 0.0)
+		let b = bodies.create_body(w, d)
+		shapes.create_hull_shape(w, b, defs.default_shape_def(), hulls.make_box_hull(0.4, 0.2, 0.3))
+		push(ids, b)
+	}
+	var d = joints.default_wheel_joint_def()
+	d.base.body_id_a = ids[0]
+	d.base.body_id_b = ids[1]
+	d.base.local_frame_a = types.Transform { p: vec3(0.5, 0.0, 0.0), q: maths.make_quat_from_axis_angle(vec3(0.6, 0.8, 0.0), f32(args()[0])) }
+	d.base.local_frame_b = types.Transform { p: vec3(-0.5, 0.0, 0.0), q: maths.QUAT_IDENTITY }
+	d.enable_suspension_spring = args()[1]=="1"
+	d.suspension_hertz = 3.0
+	d.suspension_damping_ratio = 0.7
+	joints.create_wheel_joint(w, d)
+	for t in 0..60 {
+		worlds.world_step(w, 1.0/60.0, 4)
+		let p = bodies.body_get_position(w, ids[1])
+		if t%10==9 { print(t, p.x, p.y, p.z) }
+	}
+}

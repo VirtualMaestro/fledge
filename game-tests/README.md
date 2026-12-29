@@ -5,7 +5,8 @@ The compiler and the runtime are not changed on this branch: each fix has a bran
 
 ## What was sent to the author
 
-43 pull requests and 9 issues. On 28 December 2026 all of them are in main; of the issues only #72 is open, for 1.1. The texts are in `outbox/`.
+The table has what was sent up to 28 December 2026; all of that is in main. What came after is in `outbox/`, one file for each pull
+request or issue.
 
 | Pull request | In short |
 |---|---|
@@ -152,6 +153,18 @@ entries in one store.
 | `bind_names.py`, `bind_impl.py`, `bind_layout.py` | bindings of random Windows names: they check, compile, and have the layout of mingw |
 | `par_error_fuzz.py` | runtime errors in parallel code: the same error as without `parallel`, with 1, 2 and 8 threads |
 | `reduce.py` | makes a failing program smaller |
+| `stack_fuzz.py` | arrays that go between variables, loops, functions and older data: none may be seen after its place was given back |
+| `order_fuzz.py`, `quiet_fuzz.py` | the order in which parts of an expression run, and stores whose right side changes the place |
+| `bytes_fuzz.py`, `wide_fuzz.py` | numbers read from bytes; loops that become vector code |
+| `export_short_fuzz.py` | exported functions with values at the edges, called from C |
+| `vector_data.py` | json, reflect and config with vectors in data |
+| `numbers_matrix.py`, `places_matrix.py` | every form of a value in every place that takes one |
+| `same_choice.py`, `rounds_of_tests.py` | the tests of the repository with `x` written as `(c ? x : x)`, or run five times in a loop |
+| `literal_growth.py` | which new values keep memory in which places |
+| `kept.sh`, `hook.c` | which functions made the memory that a program still holds at its end |
+
+`packages/*_model.py` check the packages (geometry, spatial, navigation, grid and others) against plain search with exact numbers;
+`box3d/` has scenes for the physics engine and a program that repeats them in the C library. `embed/memory` watches a host in C.
 
 ## Mutation testing
 

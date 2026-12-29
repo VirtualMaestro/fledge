@@ -1,0 +1,48 @@
+// parts of scene.fdg, one by one: how the memory grows
+use bodies
+use defs
+use hulls
+use maths
+use shapes
+use types
+use worlds
+
+fn main() {
+	let steps = int(args()[0])
+	let n = int(args()[1])
+	let what = args()[2]
+	let w = worlds.create_world(worlds.default_world_def())
+	let d = defs.default_body_def()
+	d.position = vec3(0.0, -1.0, 0.0)
+	shapes.create_hull_shape(w, bodies.create_body(w, d), defs.default_shape_def(), hulls.make_box_hull(20.0, 1.0, 20.0))
+	let box = hulls.make_box_hull(0.4, 0.3, 0.5)
+	let all: [types.BodyId] = []
+	for i in 0..n {
+		let e = defs.default_body_def()
+		e.type = types.DYNAMIC_BODY
+		e.position = what=="far" ? vec3(f32(i)*3.0, 1000.0, 0.0) : vec3(f32(i%5)*1.2-3.0, 1.0+f32(i/25)*1.1, f32(i/5%5)*1.2-3.0)
+		e.enable_sleep = false
+		let b = bodies.create_body(w, e)
+		if what=="ball" { shapes.create_sphere_shape(w, b, defs.default_shape_def(), types.Sphere { center: vec3(0.0, 0.0, 0.0), radius: 0.4 }) } else { shapes.create_hull_shape(w, b, defs.default_shape_def(), box) }
+		push(all, b)
+	}
+	var hits = 0
+	for t in 0..steps {
+		if what=="add" {
+			let e = defs.default_body_def()
+			e.type = types.DYNAMIC_BODY
+			e.position = vec3(50.0, 50.0, 50.0)
+			let b = bodies.create_body(w, e)
+			shapes.create_hull_shape(w, b, defs.default_shape_def(), box)
+			bodies.destroy_body(w, b)
+		}
+		if what=="jump" { bodies.body_apply_linear_impulse_to_center(w, all[t%n], vec3(0.0, 3.0, 0.0)*bodies.body_get_mass(w, all[t%n]), true) }
+		if what!="nostep" { worlds.world_step(w, 1.0/60.0, 4) }
+		if what=="ray"||what=="nostep" {
+			let r = worlds.world_cast_ray_closest(w, vec3(0.0, 10.0, 0.0), vec3(0.0, -20.0, 0.0), defs.default_query_filter())
+			if r.hit { hits += 1 }
+		}
+		if what=="events" { hits += len(worlds.world_get_contact_events(w).begin_events) }
+	}
+	print(hits)
+}
