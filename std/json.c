@@ -382,7 +382,10 @@ const char *fdg_json_take(js_out *o) {
 
 // The first byte of s from i on that ends or breaks a string: a quote, a backslash or one below 32; n if none does.
 int64_t fdg_json_plain(const char *s, int64_t n, int64_t i) {
-    for (; i + 8 <= n; i += 8) if (js_special(js_load(s + i))) break;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t found = js_special(js_load(s + i));
+        if (found) return i + (__builtin_ctzll(found) >> 3);   // the lowest one is always right
+    }
     for (; i < n; i++) {
         unsigned char c = (unsigned char)s[i];
         if (c < 32 || c == '"' || c == '\\') break;
@@ -394,12 +397,14 @@ _Bool fdg_json_same(const char *s, int64_t n, int64_t at, int64_t size, const ch
     (void)n;
     return size == k_n && !memcmp(s + at, k, (size_t)size);
 }
-// The place of a key of size bytes at at in the 64 places of std/json.fdg's Reader.keys: a hash of its bytes.
+// The place of a key of size bytes at at in the 64 places of std/json.fdg's Reader.keys: a hash of its first and
+// last 8 bytes and its size.
 int64_t fdg_json_slot(const char *s, int64_t n, int64_t at, int64_t size) {
-    (void)n;
-    uint32_t h = 2166136261u;
-    for (int64_t i = 0; i < size; i++) h = (h ^ (unsigned char)s[at + i]) * 16777619u;
-    return (h ^ h >> 16) & 63;
+    uint64_t h = 0;
+    if (size >= 8) h = js_load(s + at) * 31 + js_load(s + at + size - 8);
+    else if (at + 8 <= n) h = js_load(s + at) & (((uint64_t)1 << 8 * size) - 1);
+    else for (int64_t i = 0; i < size; i++) h |= (uint64_t)(unsigned char)s[at + i] << 8 * i;
+    return (int64_t)((h ^ (uint64_t)size) * 0x9e3779b97f4a7c15u >> 58);
 }
 // The closing quote of the string whose text is at i; -1 if there is none.
 int64_t fdg_json_closing(const char *s, int64_t n, int64_t i) {

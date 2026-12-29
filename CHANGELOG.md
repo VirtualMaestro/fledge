@@ -101,7 +101,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
-  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml,
+  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml, OpenGL ES 3.2 and OpenGL 3.3 (`gl`) from gl.xml,
   and Objective-C on macOS (`objc`): objects (`objc.id`) released by the region that took them, blocks, classes, and
   generated bindings of Apple frameworks (examples/metal); inflate (gzip, zlib and deflate in pieces), and for the
   browser js, webgl and webgpu.
@@ -121,7 +121,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
 grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions and over planets; several agents, crowds and flocks).
-Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of detail of a mesh), and unwrap (lays meshes flat for light maps).
+Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of detail of a mesh), unwrap (lays meshes flat for light maps), and atlas (places pictures on the pages of a texture atlas).
 `fledge add https://github.com/chromealex/fledge --path packages/grid` installs one.
 
 ### Tools
@@ -195,6 +195,8 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   memory of its own, which any thread may use and free (`fledge spec export`).
   Function values for C take and give arrays.
 - Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter, 1 ns for one of only arithmetic.
+- With GCC (computers without clang) programs are a third smaller and build a third faster: the text of runtime errors is
+  no longer in every function with a check.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).
@@ -212,6 +214,8 @@ Measurements are in README.md and bench/*/README.md.
 - Release builds compile their C in parallel units, cache object files and keep the runtime as a precompiled header:
   rebuilding after a small change is quick.
 - Small functions of standard modules are inlined in all backends.
+- Small loops over `a[i*k+c]` with a literal `k`, and `a[c-i]`, run without a check per item, as those over `a[i+c]` do, and C compilers
+  now make vectors of more of both. Small arrays of zeros are made several times as fast.
 - Objective-C callbacks no longer retain unused arguments or objects used only for `is_nil` and `key`.
   Hot reload asks for a restart if the callback needs to retain different arguments.
 - Loops that store into older data free what they do not keep, in both backends; long texts and file buffers are
@@ -241,6 +245,8 @@ Measurements are in README.md and bench/*/README.md.
 - Calls of C functions with `str` parameters copy each text once; `link` of a library in a usual place no longer runs
   pkg-config, which shortens the start of `fledge run`.
 - Many smaller gains in the fast backend, the runtime (strings, sorting, hashing) and the interpreter.
+- Arrays of 2 MB and more no longer begin at the same place of a huge page: a loop over several of them was up to four times slower, because their items shared a few places of the cache.
+- `encoding.get_le`, `put_le` and the like read and write 2, 4 and 8 bytes in one step; new `encoding.bytes(s)` copies a text into `[u8]`. `json.parse` finds the end of short strings and known keys without looking at each byte.
 
 ### Platforms
 
@@ -264,6 +270,8 @@ Measurements are in README.md and bench/*/README.md.
   cannot lose the rename.
 - Exported structs with mutable fields and nested values now use the natural C alignment. A pair of
   f32 coordinates followed by an int takes 12 bytes. Generated headers check alignment and field offsets.
+- Structs and value structs in a map that went through a `mutex`, a channel, `spawn` or a function value were not copied: when the
+  thread that made them had ended, the map had garbage.
 - A `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
 - `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built
@@ -301,6 +309,7 @@ Measurements are in README.md and bench/*/README.md.
   other items may point to too is not changed in place. A struct that stands twice in `es` stops the loop before it
   starts (FDG1034).
 - Empty `parallel for` ranges stay empty even when the bounds are the largest and smallest `long`.
+- `vk.reset` keeps one block of memory and clears only the bytes that were used, instead of freeing and clearing 64 KB each time.
 - `crypto`, `objc` and `vk.open` synchronize initialization across threads. Concurrent color detection in `terminal`
   keeps the setting chosen by the program.
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.

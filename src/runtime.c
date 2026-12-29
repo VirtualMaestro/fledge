@@ -368,8 +368,12 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 // Rare code (errors, slow paths, cleanup): a unit calls the one of the runtime unit instead of compiling a copy of
 // its own, which made most of the code of each unit and of the time to compile it (bench/big). Only declared in a
 // unit (gnu_inline: the body is not compiled there), whole in the runtime unit and in one file.
-#if defined(TN_UNIT)
+// GCC takes no `noinline` beside gnu_inline and put the whole text of a panic into each function with a check, so
+// there each unit has one copy of those it calls.
+#if defined(TN_UNIT) && defined(__clang__)
 #define TN_FAR extern inline __attribute__((gnu_inline, noinline))
+#elif defined(TN_UNIT)
+#define TN_FAR static __attribute__((unused, noinline))
 #elif defined(TN_ONE)
 #define TN_FAR static __attribute__((unused, noinline))
 #else
@@ -1438,6 +1442,7 @@ void __lsan_unregister_root_region(const void *p, size_t size);
 // VirtualAlloc gives zeroed pages; a block is always freed whole, so tn_unmap does not need its size
 __attribute__((malloc)) static void *tn_big(size_t n) { return VirtualAlloc(0, tn_round(n), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
 static void tn_unmap(void *p, size_t n) { (void)n; VirtualFree(p, 0, MEM_RELEASE); }
+#define tn_big_data tn_big
 #elif defined(__wasi__)
 // no mmap: aligned blocks from malloc, which wasm grows in pages that start zeroed but are reused after a free
 __attribute__((malloc)) static void *tn_big(size_t n) {
@@ -1447,14 +1452,25 @@ __attribute__((malloc)) static void *tn_big(size_t n) {
     return p;
 }
 static void tn_unmap(void *p, size_t n) { (void)n; free(p); }
+#define tn_big_data tn_big
 #else
+// Data of arrays begins somewhere in the first page of its block (tn_big_data), not at its first byte: a loop over
+// several arrays whose blocks all begin at the start of a huge page is up to four times slower, as their items share
+// a few places of the cache. So a block has TN_BIG_MORE bytes after its last huge page, and tn_unmap finds its start.
+#define TN_BIG_MORE ((size_t)1 << 16)
+static char *tn_big_start(const void *p) { return (char *)((uintptr_t)p & ~(uintptr_t)(TN_BIG - 1)); }
 // A few freed blocks of one TN_BIG each stay mapped for the next tn_big of that size: a loop that makes and drops
 // a text of 1 to 2 MB in each round (a piece of a file, its encryption) then touches no new pages. Any thread takes
 // them; at most TN_BIG_KEPT, so they hold 8 MB at most.
 #define TN_BIG_KEPT 4
 TN_VAR void *tn_big_kept[TN_BIG_KEPT];
-static void tn_unmap_now(void *p, size_t n) { TN_UNROOT(p, n); munmap(p, n); }
+static void tn_unmap_now(void *p, size_t n) {
+    p = tn_big_start(p);
+    TN_UNROOT(p, n + TN_BIG_MORE);
+    munmap(p, n + TN_BIG_MORE);
+}
 static void tn_unmap(void *p, size_t n) {
+    p = tn_big_start(p);
 #ifndef TN_ASAN
     if (n == TN_BIG)
         for (int i = 0; i < TN_BIG_KEPT; i++) {
@@ -1462,28 +1478,32 @@ static void tn_unmap(void *p, size_t n) {
             if (__atomic_compare_exchange_n(&tn_big_kept[i], &none, p, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) return;
         }
 #endif
-    TN_UNROOT(p, n);
-    munmap(p, n);
+    tn_unmap_now(p, n);
 }
 __attribute__((malloc)) static void *tn_big(size_t n) {
 #ifndef TN_ASAN
     if (tn_round(n) == TN_BIG)
         for (int i = 0; i < TN_BIG_KEPT; i++) {
             void *k = __atomic_exchange_n(&tn_big_kept[i], 0, __ATOMIC_ACQUIRE);
-            if (k) return memset(k, 0, n); // zeroed as from mmap, as far as asked
+            if (k) return memset(k, 0, n < TN_BIG ? n + 4096 : n + TN_BIG_MORE); // zeroed as from mmap, as far as asked, wherever the data begins
         }
 #endif
     n = tn_round(n);
-    char *p = mmap(0, n + TN_BIG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    char *p = mmap(0, n + TN_BIG + TN_BIG_MORE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) return 0;
     size_t skip = tn_round((size_t)p) - (size_t)p;
     if (skip) munmap(p, skip);
-    if (skip < TN_BIG) munmap(p + skip + n, TN_BIG - skip);
+    if (skip < TN_BIG) munmap(p + skip + n + TN_BIG_MORE, TN_BIG - skip);
 #ifdef MADV_HUGEPAGE
-    madvise(p + skip, n, MADV_HUGEPAGE);
+    madvise(p + skip, n + TN_BIG_MORE, MADV_HUGEPAGE); // all of it: mremap moves only one mapping
 #endif
-    TN_ROOT(p + skip, n);
+    TN_ROOT(p + skip, n + TN_BIG_MORE);
     return p + skip;
+}
+__attribute__((malloc)) static void *tn_big_data(size_t n) {
+    static uint32_t turn;
+    char *p = tn_big(n);
+    return p ? p + (__atomic_fetch_add(&turn, 1, __ATOMIC_RELAXED) * 17 & 63) * 64 : 0;
 }
 #endif
 typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
@@ -2031,7 +2051,7 @@ static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t 
         return tn_alloc((int64_t)n);
     }
     tn_lim_take((int64_t)n);
-    void *p = n < TN_MAP ? tn_mem(n) : tn_big(n);
+    void *p = n < TN_MAP ? tn_mem(n) : tn_big_data(n);
     if (!p) tn_panic(10, line, 0, 0);
     return p;
 }
@@ -2052,15 +2072,20 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
         if (tn_round(old) == tn_round(n)) return p;
         q = tn_big(n); // a place for the old pages, so that they stay aligned
 #ifdef MREMAP_MAYMOVE
-        if (q) { TN_UNROOT(q, tn_round(n)); TN_UNROOT(p, tn_round(old)); }
-        if (q) q = mremap(p, tn_round(old), tn_round(n), MREMAP_MAYMOVE | MREMAP_FIXED, q);
-        if (q && q != MAP_FAILED) TN_ROOT(q, tn_round(n));
+        char *start = tn_big_start(p); // the data keeps its place in the first page
+        size_t was = tn_round(old) + TN_BIG_MORE, now = tn_round(n) + TN_BIG_MORE;
+        if (q) { TN_UNROOT(q, now); TN_UNROOT(start, was); }
+        if (q) q = mremap(start, was, now, MREMAP_MAYMOVE | MREMAP_FIXED, q);
+        if (q && q != MAP_FAILED) TN_ROOT(q, now);
         if (!q || q == MAP_FAILED) tn_panic(10, 0, 0, 0);
+        q = (char *)q + ((char *)p - start);
 #elif defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) // macOS: move the pages to the new place, copy nothing
         if (!q) tn_panic(10, 0, 0, 0);
+        char *start = tn_big_start(p); // the data keeps its place in the first page
         uint64_t to = (uint64_t)(uintptr_t)q;
+        q = (char *)q + ((char *)p - start);
         int cur, max;
-        if (mach_vm_remap(mach_task_self_, &to, tn_round(old < n ? old : n), 0, TN_VM_FIXED_OVERWRITE, mach_task_self_, (uint64_t)(uintptr_t)p, 0, &cur, &max, 1) != 0)
+        if (mach_vm_remap(mach_task_self_, &to, tn_round(old < n ? old : n) + TN_BIG_MORE, 0, TN_VM_FIXED_OVERWRITE, mach_task_self_, (uint64_t)(uintptr_t)start, 0, &cur, &max, 1) != 0)
             memcpy(q, p, old < n ? old : n);
         tn_unmap_now(p, tn_round(old)); // its pages may now be q's: never kept for another block
 #else // no mremap: copy the pages
@@ -2691,13 +2716,18 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     uint64_t b[2] = { 0, 0 };
     if (size > 16) return tn_arr_fill_with(n, x, size, line); // a value struct (spec/values.md)
     memcpy(b, x, (size_t)size);
+    if (n >= 0 && n * size <= TN_SMALL && !(b[0] | b[1])) {
+        tn_arr *a = tn_arr_new(n, size, line);
+        if (n) memset(a->p, 0, (size_t)(n * size));
+        return a;
+    }
     if (n * size <= TN_SMALL || n > INT32_MAX || (b[0] | b[1])) return tn_arr_fill_with(n, x, size, line);
     tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
     size_t all = (size_t)(n * size);
     tn_lim_take((int64_t)all);
     a->p = 0;
     tn_own_big(a, size);
-    a->p = all < TN_MAP ? tn_mem0(all) : tn_big(all); // the same source as in tn_data
+    a->p = all < TN_MAP ? tn_mem0(all) : tn_big_data(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
     return a;
 }
@@ -4641,7 +4671,7 @@ static void tn_give_rest(char *p, size_t from, size_t n) {
     (void)from;
     tn_unmap(p, n);
 #else
-    if (from < n) munmap(p + from, n - from);
+    munmap(p + from, n + TN_BIG_MORE - from);
 #endif
 }
 // split(s, sep) of a long text that only this call sees, such as `split(read_file(p), "\n")` (cgen.rs): the same as
@@ -4653,6 +4683,9 @@ TN tn_arr *tn_split_drop(tn_str *s, tn_str *sep, int64_t line) {
         int k = 0;
         for (tn_bigrec *q = tn_bigs; q && k < 64; q = q->next, k++)
             if (q->owner == (void *)s && TN_OWN_BLOCK(q)) { r = q; break; }
+#if !defined(_WIN32) && !defined(__wasi__)
+        if ((uintptr_t)s & (TN_BIG - 1)) r = 0; // not at the start of its block
+#endif
     }
     if (!r) {
         tn_arr *a = tn_split(s, sep, line);
@@ -4664,7 +4697,7 @@ TN tn_arr *tn_split_drop(tn_str *s, tn_str *sep, int64_t line) {
     const char *d = s->d;
     int64_t len = s->len, size = -r->size;
 #if !defined(_WIN32) && !defined(__wasi__)
-    TN_UNROOT(base, tn_round((size_t)size));
+    TN_UNROOT(base, tn_round((size_t)size) + TN_BIG_MORE);
 #endif
     size_t gone = 0, step = 4 * TN_BIG;
     tn_arr *a = tn_arr_new(0, sizeof(tn_str *), line);

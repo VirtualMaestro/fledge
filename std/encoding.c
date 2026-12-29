@@ -356,11 +356,22 @@ int64_t fdg_encoding_bad(void) { return en_bad; }
 
 /* Numbers as bytes, size 1 to 8, lowest byte first or (big) last; Fledge has checked the place. */
 void fdg_encoding_put(uint8_t *b, int64_t at, uint64_t x, int32_t size, int32_t big) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    uint8_t *p = b + at;
+    if (size == 8) { uint64_t v = big ? __builtin_bswap64(x) : x; memcpy(p, &v, 8); return; }
+    if (size == 4) { uint32_t v = big ? __builtin_bswap32((uint32_t)x) : (uint32_t)x; memcpy(p, &v, 4); return; }
+    if (size == 2) { uint16_t v = big ? __builtin_bswap16((uint16_t)x) : (uint16_t)x; memcpy(p, &v, 2); return; }
+#endif
     for (int32_t i = 0; i < size; i++) b[at + i] = (uint8_t)(x >> 8 * (big ? size - 1 - i : i));
 }
 uint64_t fdg_encoding_get(const char *s, int64_t n, int64_t at, int32_t size, _Bool big) {
     (void)n;
     const uint8_t *p = (const uint8_t *)s + at;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    if (size == 8) { uint64_t v; memcpy(&v, p, 8); return big ? __builtin_bswap64(v) : v; }
+    if (size == 4) { uint32_t v; memcpy(&v, p, 4); return big ? __builtin_bswap32(v) : v; }
+    if (size == 2) { uint16_t v; memcpy(&v, p, 2); return big ? __builtin_bswap16(v) : v; }
+#endif
     uint64_t v = 0;
     for (int32_t i = 0; i < size; i++) v |= (uint64_t)p[i] << 8 * (big ? size - 1 - i : i);
     return v;
@@ -368,6 +379,7 @@ uint64_t fdg_encoding_get(const char *s, int64_t n, int64_t at, int32_t size, _B
 uint64_t fdg_encoding_bget(const uint8_t *b, int64_t at, int32_t size, int32_t big) {
     return fdg_encoding_get((const char *)b, 0, at, size, big);
 }
+void fdg_encoding_copy(uint8_t *b, const char *s, int64_t n) { if (n > 0) memcpy(b, s, (size_t)n); }
 _Bool fdg_encoding_is_utf8(const char *s, int64_t n) { return en_is_utf8((const uint8_t *)s, (size_t)n); }
 
 double fdg_encoding_f32_from(uint64_t b) { uint32_t u = (uint32_t)b; float f; memcpy(&f, &u, 4); return f; }
