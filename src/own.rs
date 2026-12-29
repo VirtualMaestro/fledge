@@ -2855,6 +2855,7 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
                 _ => false,
             },
             SK::Return(Some(_)) if here(s) => true, // it stores v once (`stores_once`)
+            SK::Let(..) if here(s) => true, // so does it
             _ if here(s) => false,
             // plain items and texts are read out of the data
             SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) && inside(a, v, at, values),
@@ -2865,13 +2866,33 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
     })
 }
 
+/// Is variable v not named in a block?
+fn unused(b: &[Stmt], v: usize) -> bool {
+    let mut n = HashMap::new();
+    reads(b, &mut n);
+    !n.contains_key(&v)
+}
+/// Does nothing use variable v after statement `at` of the body b? None: `at` is not in b. After it comes what follows in
+/// its blocks, and in a loop around it the next round.
+fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool) -> Option<bool> {
+    for (i, s) in b.iter().enumerate() {
+        if std::ptr::eq(s, at) {
+            return Some(declared && unused(&b[i + 1..], v));
+        }
+        if let Some(ok) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared)) {
+            return Some(ok && (!declared || matches!(s.k, SK::If(..) | SK::Match(_)) && unused(&b[i + 1..], v)));
+        }
+        declared |= matches!(s.k, SK::Let(.., x) if x == v);
+    }
+    None
+}
 /// Has the value of variable `v` of `f` no other name and no part that something else has, up to the statements `at`, which
 /// store or return it? Its only `let` makes it, only new values go into it, and it is used only as `only_used` says.
 fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth: usize) -> bool {
-    fn lets<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<&'a Expr>) {
+    fn lets<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<(&'a Expr, &'a Stmt)>) {
         for s in b {
             if let SK::Let(.., e, x) = &s.k {
-                if *x == v { out.push(e); }
+                if *x == v { out.push((e, s)); }
             }
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
         }
@@ -2883,11 +2904,21 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
             _ => None,
         }
     }
+    // `let r = Room { tiles: tiles }`: tiles is alone up to there, and nothing uses it later
+    fn parts_new(p: &Prog, values: &Vals, f: &Func, e: &Expr, whole: &Expr, at: &Stmt, depth: usize) -> bool {
+        match &e.k {
+            _ if strict(e, values) => true,
+            EK::Struct(_, a) => a.iter().all(|i| parts_new(p, values, f, &i.val, whole, at, depth)),
+            EK::Array(a) | EK::Variant(_, _, a) => a.iter().all(|x| parts_new(p, values, f, x, whole, at, depth)),
+            EK::Var(_, x) => depth < 15 && stores_once(whole, *x, values) && after(&f.body, *x, at, false) == Some(true) && alone(p, values, f, *x, &[at], depth + 5),
+            _ => new_value(p, values, e, depth + 1),
+        }
+    }
     let new = |e: &Expr| strict(e, values) || new_value(p, values, e, depth + 1);
     let mut made = vec![];
     lets(&f.body, v, &mut made);
-    let [e] = made[..] else { return false };
-    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !new(e) || !only_used(&f.body, v, at, values) {
+    let [(e, at_let)] = made[..] else { return false };
+    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !(new(e) || parts_new(p, values, f, e, e, at_let, depth)) || !only_used(&f.body, v, at, values) {
         return false;
     }
     let mut stores = vec![];
@@ -2896,24 +2927,6 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
 }
 /// Is `e`, which statement `at` of `f` stores, a variable that is `alone` and that nothing uses after it? Then its value moves.
 fn ends(p: &Prog, values: &Vals, f: &Func, e: &Expr, at: &Stmt) -> bool {
-    fn unused(b: &[Stmt], v: usize) -> bool {
-        let mut n = HashMap::new();
-        reads(b, &mut n);
-        !n.contains_key(&v)
-    }
-    // None: `at` is not in b. After it comes what follows in its blocks, and in a loop around it the next round
-    fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool) -> Option<bool> {
-        for (i, s) in b.iter().enumerate() {
-            if std::ptr::eq(s, at) {
-                return Some(declared && unused(&b[i + 1..], v));
-            }
-            if let Some(ok) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared)) {
-                return Some(ok && (!declared || matches!(s.k, SK::If(..) | SK::Match(_)) && unused(&b[i + 1..], v)));
-            }
-            declared |= matches!(s.k, SK::Let(.., x) if x == v);
-        }
-        None
-    }
     let Some(v) = var(e) else { return false };
     after(&f.body, v, at, false) == Some(true) && alone(p, values, f, v, &[at], 0)
 }
