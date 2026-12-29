@@ -1,6 +1,6 @@
 // The nearest seed of each cell, exact, for a box of cells in two or three dimensions: `use grid/nearest`. This is the
 // Voronoi diagram of the cells. Of seeds at the same distance it is the one that comes first in the list.
-use grid/volume
+use volume
 use random
 
 struct Nearest {

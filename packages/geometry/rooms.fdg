@@ -2,7 +2,7 @@
 // `sets` for all places of all rooms at once. Neither ever leaves out something that can be seen; walls inside of a room
 // are not known here, so they may name a room too many.
 use random
-use geometry/space
+use space
 
 // A hole in the wall between the rooms a and b: a flat convex polygon with at least 3 corners.
 struct Gate {
