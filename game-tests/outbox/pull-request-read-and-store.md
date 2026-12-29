@@ -37,7 +37,9 @@ Peak memory after 100,000 rounds, 500 numbers in each array, `build --release`:
 
 The interpreters do not free these stores, also not the simple ones, so nothing changes there.
 
-I compared random programs around one value with two or three names (made, put into another, stored in branches, returned, changed through each name at any place) with main, in `run` and `--interpret`, and those whose C differs also under ASan: FUZZ. Builds with one condition taken out were a check of the generator, and it finds them.
+I compared random programs around one value with two or three names (made, put into another, stored in branches, returned, changed through each name at any place) with `--interpret`: about 20,000 programs, 0 wrong. About 350 of them whose C differs from main also ran under ASan without a report. Builds with one condition taken out were a check of the generator, and it finds them.
+
+This branch contains the commit of `fix-inline-items` (rows kept by `sum(rows, row => keep(w, row))`), because it touches the same rule.
 
 It changes what is freed, so if you want nothing of that kind before the release, it can wait.
 
