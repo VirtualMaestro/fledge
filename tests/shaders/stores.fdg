@@ -29,6 +29,10 @@ fn hurt(units: [Unit], i: int) {
 @compute(1)
 fn stores(@builtin(global_invocation_id) id: uvec3, from: [Unit], units: [Unit], old: [Body], bodies: [Body], few: [ivec4], left: [Pair], right: [Pair]) {
 	let i = int(id.x)
+	// a value read before another buffer is written
+	left[i].a = right[i].a+1
+	right[i].a = from[i].id
+	left[i].b = from[i].hp
 	// the whole struct, then one field
 	units[i] = from[i]
 	units[i].hp = 4
@@ -56,10 +60,6 @@ fn stores(@builtin(global_invocation_id) id: uvec3, from: [Unit], units: [Unit],
 	}
 	hurt(units, i)
 	units[i].kind += 10
-	// a value read before another buffer is written
-	left[i].a = right[i].a+1
-	right[i].a = from[i].id
-	left[i].b = from[i].hp
 	// a loop that FXC writes out, from the end to the start
 	for k in 0..3 {
 		few[i*3+2-k] = ivec4(k)
