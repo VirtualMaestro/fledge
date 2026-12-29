@@ -192,6 +192,8 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   (experimental) is version 1: `NAME_abi_version()` returns 1, and a change gets a new number that a host checks.
   Native plugins (experimental): `fledge bind adapter.fdg --plugin api.fdg Iface` loads implementations of an interface
   from shared libraries at run time (provider ABI 1).
+- With GCC (computers without clang) programs are a third smaller and build a third faster: the text of runtime errors is
+  no longer in every function with a check.
 - Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
 - `@c value struct`: a value struct with its fields in the order of C, so arrays of structs that a C++ program already has are read and
   changed in place, whatever their size.
