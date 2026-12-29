@@ -542,13 +542,15 @@ fn refresh(l: Levels) {
 				cost[c] = min(255, ((sum[c]+open[c]-1)/open[c]*all[c]+open[c]-1)/open[c])
 			}
 		}
-		if let links = navigation.grid(n, 1, cost) {
-			for j in 0..len(g.links) {
-				let x = g.links[j]
-				if up[x.from]==up[x.to] { continue }
-				if let k = navigation.link(links, navigation.Link { from: up[x.from], to: up[x.to], cost: x.cost, both_ways: x.both_ways, ticks: x.ticks }) { links.open[k] = g.open[j] }
-			}
-			l._coarse[i].grid = links
+		// links are only ever added, so those of the last call are still right
+		let over = l._coarse[i].grid
+		var k = 0
+		for j in 0..len(g.links) {
+			let x = g.links[j]
+			if up[x.from]==up[x.to] { continue }
+			if k==len(over.links) { let _ = navigation.link(over, navigation.Link { from: up[x.from], to: up[x.to], cost: x.cost, both_ways: x.both_ways, ticks: x.ticks }) }
+			over.open[k] = g.open[j]
+			k += 1
 		}
 	}
 }
