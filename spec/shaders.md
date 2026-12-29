@@ -435,9 +435,9 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 |---|---|---|
 | `float`, `int`, `u32` | 4 | 4 |
 | `long`, `u64`, `buffer_address` | 8 | 8 |
-| `vec2` | 8 | 8 |
-| `vec3` | 12 | 16 |
-| `vec4` | 16 | 16 |
+| `vec2`, `ivec2`, `uvec2` | 8 | 8 |
+| `vec3`, `ivec3`, `uvec3` | 12 | 16 |
+| `vec4`, `ivec4`, `uvec4` | 16 | 16 |
 | `mat3`, `mat4` | 48, 64 | 16 |
 | `f16`, `half2` | 2, 4 | 2, 4 |
 | `half3`, `half4` | 6, 8 | 8 |
@@ -445,7 +445,7 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 
 `bool` and `mat2` cannot be in a buffer. The error's fix adds padding fields `_pad0: float`, ... where they are
 needed: `{ a: float, v: vec3 }` becomes `{ a: float, _pad0: float, _pad1: float, _pad2: float, v: vec3 }`.
-In MSL a vec3 field of such a struct is a `packed_float3` (a half3 a `packed_half3`), so all targets agree.
+In MSL a vec3 field of such a struct is a `packed_float3` (a half3 a `packed_half3`, an ivec3 a `packed_int3`), so all targets agree.
 A gap of 2 bytes gets `_padN: f16`.
 
 An array in a struct has a fixed length (EXPERIMENTAL), N a number or a constant of the file:
@@ -504,8 +504,8 @@ A program may keep some shaders in Metal's language beside those of Fledge, such
   In a single library the two texts must not define the same name twice.
 - Indices: in the order of the parameters, counted from 0 for buffers (also uniforms), textures and samplers apart,
   and anew for each entry point. `@builtin` and `@location` parameters and `@workgroup` arrays take none of these.
-- Structs in buffers: "Buffer layout" above, with the fields in the same order. A `vec3` field is a `packed_float3`, but an item
-  of a `[vec3]` a `float3` (16 bytes); the others are `float2`, `float4`, `int`, `uint`, `long`, `float4x4` and so on.
+- Structs in buffers: "Buffer layout" above, with the fields in the same order. A `vec3` field is a `packed_float3`, an
+  `ivec3` a `packed_int3`, but an item of a `[vec3]` a `float3` (16 bytes); the others are `float2`, `float4`, `int`, `uint`, `long`, `float4x4` and so on.
 - From the vertex to the fragment shader: `@location(n)` is `[[user(locnN)]]`, with the number for N (`[[user(locn0)]]`), and
   `@builtin(position)` is `[[position]]`.
 - The workgroup size is not in the MSL code but in the comment above a kernel, `// workgroup size 64 1 1`: the host passes it.
