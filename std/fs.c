@@ -811,6 +811,24 @@ int32_t fdg_fs_sync(const char *path) {
 #endif
 }
 
+// The permission bits of a file or folder; on Windows only whether it may be written.
+int32_t fdg_fs_set_mode(const char *path, int32_t mode) {
+    tn_cap_path(path, 1);
+#ifdef _WIN32
+    wchar_t *w = tn_wide(path);
+    if (!w) return fs_fail();
+    int r = _wchmod(w, mode & 0200 ? _S_IREAD | _S_IWRITE : _S_IREAD), e = errno;
+    free(w); errno = e;
+    return r ? fs_fail() : 0;
+#elif defined(__wasi__)
+    (void)mode;
+    errno = ENOTSUP;
+    return fs_fail();
+#else
+    return chmod(path, (mode_t)(mode & 07777)) ? fs_fail() : 0;
+#endif
+}
+
 // Takes the file for this program alone, and makes it if it is not there: a handle for fdg_fs_unlock, -1 also when another
 // one has it. The system gives it back when the program ends, in whatever way. Child programs do not get it.
 int64_t fdg_fs_lock(const char *path) {
