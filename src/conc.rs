@@ -310,6 +310,10 @@ impl<'a> Desc<'a> {
                 let v = if v.is_128() {
                     self.ents.push("b".into());
                     self.ents.len() - 1
+                } else if self.value(v) {
+                    // in a map each value struct or enum is a box of its own
+                    self.ents.push(format!("r {} 0", self.size(v)));
+                    self.ents.len() - 1
                 } else {
                     self.ent(v)
                 };
