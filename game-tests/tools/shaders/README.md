@@ -9,6 +9,9 @@ Each tool makes shaders, runs them on the CPU with `fledge run` and on a target,
 | `flowfuzz.py COMPILER SEED N` | random loops with return, break and continue through the real FXC; `asmrun.py` runs its assembly |
 | `natstore.py COMPILER SEED N` | structs in buffers, written field by field in any order, through the real FXC |
 | `flowstore.py COMPILER SEED N` | the same with branches, loops, functions and two buffers; the CPU run says what is right |
+| `old_fuzz.py COMPILER SEED N` | random fragment shaders for Direct3D 9 (hlsl30) through the real FXC; `asm3.py` runs the ps_3_0 assembly |
+| `loop3.py COMPILER SEED N KIND` | the same, small loops; KIND of the exits: break, continue, return, all, none |
+| `layout3.py COMPILER SEED N` | random uniform structs for Direct3D 9 |
 | `storefuzz.py SEED N` | the same as HLSL alone, without Fledge; `VAR=` tries ways round the bug of FXC |
 | `gpu_pack.py` | runs what `PACK=DIR` wrote, on another machine: Metal, DXC with WARP, FXC with Direct3D 11 |
 

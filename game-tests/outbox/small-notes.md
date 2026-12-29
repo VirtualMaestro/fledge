@@ -8,3 +8,5 @@ Small things, to be sent together later:
 - `navigation/regions`: "a little dearer" holds for grids of one cost (3 to 5 % on average, 14 % at most). With costs from 1 to 9 it was
   29 % on average and 72 % at most, on patches of two costs 20 % and 62 %: a door is chosen without a look at the costs. One more door at
   the cheapest place to cross brought the averages down to 18 % and 12 %.
+
+- FXC, ps_3_0: a loop in a loop where every round overwrites what the one before made (`for i in 0..3 { for j in 1..3 { x = u.m[j] } }`) can end with the value of a round before the last. 1 of 6,000 random shaders, no program has a reason to do that. Not repaired.
