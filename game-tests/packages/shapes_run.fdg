@@ -1,0 +1,65 @@
+// Cases of shapes_model.py: kind;numbers;numbers;numbers
+use ball
+use distance
+use fit
+use parts
+use space
+
+fn nums(s: str) -> [f64] {
+	return map(filter(split(s, " "), x => x!=""), x => f64(x))
+}
+
+fn vecs(w: [f64]) -> [space.Vec] {
+	return map(range(0, len(w)/3), i => space.vec(w[3*i], w[3*i+1], w[3*i+2]))
+}
+
+fn v(p: space.Vec) -> str = str(p.x)+" "+str(p.y)+" "+str(p.z)
+
+fn sphere(s: space.Sphere?) -> str {
+	if let b = s { return v(b.center)+" "+str(b.radius) }
+	return "none"
+}
+
+fn answer(w: [str]) -> [str] {
+	let out: [str] = []
+	let a = nums(w[1])
+	let b = nums(w[2])
+	let c = nums(w[3])
+	if w[0]=="ball" {
+		push(out, sphere(ball.smallest(vecs(a))))
+		push(out, sphere(ball.quick(vecs(a))))
+		let balls = map(range(0, len(b)/4), i => space.Sphere { center: space.vec(b[4*i], b[4*i+1], b[4*i+2]), radius: b[4*i+3] })
+		push(out, sphere(ball.around(balls)))
+		for x in balls { push(out, sphere(ball.narrow(x))) }
+	}
+	if w[0]=="fit" {
+		if let t = fit.turned(vecs(a)) { push(out, join(map([t.center, t.x, t.y, t.z, t.half], p => v(p)), " ")) } else { push(out, "none") }
+	}
+	if w[0]=="distance" {
+		if let s = distance.surface(a, map(b, x => int(x))) {
+			for i in 0..len(c)/3 {
+				if let d = distance.signed(s, c[3*i], c[3*i+1], c[3*i+2]) { push(out, str(d)) } else { push(out, "none") }
+			}
+			let g = distance.Grid { x: c[0], y: c[1], z: c[2], step: c[len(c)-1], nx: 5, ny: 4, nz: 6, near: 0.0, most: 1000000000 }
+			if let all = distance.grid(s, g) { push(out, join(map(all, x => str(x)), " ")) } else { push(out, "none") }
+		} else {
+			push(out, "none")
+		}
+	}
+	if w[0]=="parts" {
+		let n = map(c, x => int(x))
+		if let k = parts.cubes(vecs(a), map(b, x => int(x)), space.vec(0.0, 0.0, 0.0), 1.0, n[0], n[1], n[2]) {
+			push(out, join(map(k.solid, x => x ? "1" : "0"), ""))
+			for p in parts.parts(k, parts.Settings { hollow: f64(n[3])/100.0, most: n[4], depth: n[5], planes: n[6] }) {
+				push(out, $"{p.cubes} {p.hollow}|"+join(map(p.corners, q => v(q)), " ")+"|"+join(map(p.faces, f => $"{f.a} {f.b} {f.c}"), " "))
+			}
+		} else {
+			push(out, "none")
+		}
+	}
+	return out
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") { print("= "+join(answer(split(line, ";")), ";")) }
+}

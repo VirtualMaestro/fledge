@@ -1,0 +1,142 @@
+// Cases of steps_model.py, one a line: words of whole numbers.
+use bvh
+use cells
+use changes
+use contacts
+use nearest
+use neighbors
+use spatial
+use volume
+
+struct In {
+	w: [str]
+	at: int
+}
+
+fn next(r: In) -> long {
+	r.at++
+	return long(r.w[r.at-1])
+}
+
+fn point(r: In) -> spatial.Point {
+	let x = next(r)
+	let y = next(r)
+	return spatial.Point { x: x, y: y, z: next(r) }
+}
+
+fn box(r: In) -> spatial.Box {
+	let low = point(r)
+	return spatial.Box { low: low, high: point(r) }
+}
+
+fn items(r: In) -> [spatial.Item] {
+	let out: [spatial.Item] = []
+	for i in 0..next(r) {
+		let id = next(r)
+		push(out, spatial.Item { id: id, box: box(r) })
+	}
+	return out
+}
+
+fn ids(x: [long]) -> str = join(map(x, i => str(i)), " ")
+
+fn pairs(x: [spatial.Pair]) -> str = join(map(x, p => str(p.a)+" "+str(p.b)), " ")
+
+fn side(b, region: spatial.Box) -> bvh.Side {
+	if !spatial.overlap(b, region) { return bvh.Side.Outside }
+	return spatial.inside(b, region) ? bvh.Side.Inside : bvh.Side.Partly
+}
+
+fn answer(kind: str, r: In) -> [str]? {
+	let out: [str] = []
+	if kind=="neighbors" {
+		let radius = next(r)
+		if let n = neighbors.neighbors(radius, next(r)) {
+			for i in 0..next(r) {
+				let b: [neighbors.Body] = []
+				for k in 0..next(r) {
+					let id = next(r)
+					push(b, neighbors.Body { id: id, at: point(r) })
+				}
+				let good = neighbors.update(n, b)
+				push(out, $"{good} {n.made}")
+				for k in 0..len(n.bodies) { push(out, ids(neighbors.of(n, k))) }
+			}
+		}
+	}
+	if kind=="heard" {
+		var last: [spatial.Pair] = []
+		for i in 0..next(r) {
+			let w: [changes.Watcher] = []
+			for k in 0..next(r) {
+				let id = next(r)
+				let at = point(r)
+				let enter = next(r)
+				push(w, changes.Watcher { id: id, at: at, enter: enter, leave: next(r) })
+			}
+			if let now = changes.heard(w, items(r), last) {
+				let c = changes.changes(last, now)
+				push(out, pairs(now))
+				push(out, pairs(c.began))
+				push(out, pairs(c.ended))
+				last = now
+			} else {
+				push(out, "none")
+			}
+		}
+	}
+	if kind=="contacts" {
+		let m: [contacts.Mover] = []
+		for i in 0..next(r) {
+			let id = next(r)
+			let b = box(r)
+			push(m, contacts.Mover { id: id, box: b, by: point(r) })
+		}
+		if let c = contacts.contacts(m, items(r)) {
+			for x in c { push(out, $"{x.a} {x.b} {x.still} {x.time.negative} {x.time.above} {x.time.below}") }
+		} else {
+			push(out, "none")
+		}
+	}
+	if kind=="moved" {
+		let e = items(r)
+		let policy = [bvh.Policy.Median, bvh.Policy.Area, bvh.Policy.Merge][int(next(r))]
+		let leaf = int(next(r))
+		let t = bvh.tree_with(e, policy, leaf, int(next(r)))?
+		for i in 0..next(r) {
+			let a = box(r)
+			let b = box(r)
+			let m = bvh.moved(t, x => side(x, a), x => side(x, b))
+			push(out, ids(m.came))
+			push(out, ids(m.went))
+		}
+	}
+	if kind=="swept" {
+		let c = cells.cells(next(r))?
+		for e in items(r) { cells.put(c, e.id, e.box) }
+		for i in 0..next(r) {
+			let a = point(r)
+			let b = point(r)
+			push(out, ids(cells.swept(c, a, b, point(r))))
+		}
+	}
+	if kind=="nearest" {
+		let b = volume.Box { width: int(next(r)), height: int(next(r)), depth: int(next(r)) }
+		let s: [int] = []
+		for i in 0..next(r) { push(s, int(next(r))) }
+		if let n = nearest.nearest(b, s) {
+			push(out, join(map(n.seed, x => str(x)), " "))
+			push(out, ids(n.square))
+		} else {
+			push(out, "none")
+		}
+	}
+	return out
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, " ")
+		print("= "+join(answer(w[0], In { w: w, at: 1 })??["failed"], ";"))
+	}
+}

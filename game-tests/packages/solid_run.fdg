@@ -1,0 +1,65 @@
+// Cases of solid_model.py: kind;numbers of points;points to look for.
+use delaunay
+use exact
+use hull
+
+fn nums(s: str) -> [f64] {
+	return map(filter(split(s, " "), x => x!=""), x => f64(x))
+}
+
+fn spots(w: [f64]) -> [exact.Spot] {
+	return map(range(0, len(w)/3), i => exact.Spot { x: w[3*i], y: w[3*i+1], z: w[3*i+2] })
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let p = spots(nums(w[1]))
+		let out: [str] = []
+		if w[0]=="exact" {
+			for i in 0..len(p)/5 {
+				let a = p[5*i]
+				let b = p[5*i+1]
+				let c = p[5*i+2]
+				let d = p[5*i+3]
+				let e = p[5*i+4]
+				push(out, $"{exact.turn(a, b, c)} {exact.side(a, b, c, d)} {exact.side_slow(a, b, c, d)} {exact.sphere(a, b, c, d, e)} {exact.sphere_slow(a, b, c, d, e)}")
+			}
+		}
+		if w[0]=="plane" {
+			for t in delaunay.plane(map(p, q => delaunay.Dot { x: int(q.x), y: int(q.y) })) { push(out, $"{t.a} {t.b} {t.c}") }
+		}
+		if w[0]=="space" {
+			let s = delaunay.space(p)
+			push(out, $"{s.failure} {s.places} "+join(map(s.first, x => str(x)), " "))
+			for c in s.cells { push(out, $"{c.a} {c.b} {c.c} {c.d} {c.na} {c.nb} {c.nc} {c.nd}") }
+			if s.failure==0 {
+				let sides: [delaunay.Side] = []
+				for i in 0..len(s.cells) {
+					let c = s.cells[i]
+					if c.na<0 { push(sides, delaunay.Side { cell: i, slot: 0 }) }
+					if c.nb<0 { push(sides, delaunay.Side { cell: i, slot: 1 }) }
+					if c.nc<0 { push(sides, delaunay.Side { cell: i, slot: 2 }) }
+					if c.nd<0 { push(sides, delaunay.Side { cell: i, slot: 3 }) }
+				}
+				let q = spots(nums(w[2]))
+				for i in 0..len(q) {
+					let f = delaunay.find(p, s.cells, sides, q[i], i%len(s.cells))
+					push(out, $"F {f.inside} {f.cell} {f.a} {f.b} {f.c} {f.d} {f.wa} {f.wb} {f.wc} {f.wd} {f.distance}")
+				}
+			}
+		}
+		if w[0]=="hull" {
+			let q = map(p, q => hull.point(int(q.x), int(q.y), int(q.z)))
+			if let h = hull.hull(q) {
+				push(out, join(map(h.corners, x => str(x)), " "))
+				push(out, str(hull.volume(q, h)))
+				push(out, join(map(hull.planes(q, h), x => $"{x.nx} {x.ny} {x.nz} {x.far}"), ","))
+				for f in h.faces { push(out, $"{f.a} {f.b} {f.c}") }
+			} else {
+				push(out, "none")
+			}
+		}
+		print("= "+join(out, ";"))
+	}
+}
