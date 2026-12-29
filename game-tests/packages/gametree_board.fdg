@@ -1,0 +1,50 @@
+use gametree
+use random
+
+struct Board {
+	cells: [int] // 0: empty, 1 and 2: the sides
+	side: int
+}
+
+fn moves(s: Board) -> [int] = filter(range(0, 9), i => s.cells[i]==0)
+
+fn play(s: Board, m: int) -> Board {
+	let next = copy(s.cells)
+	next[m] = s.side+1
+	return Board { cells: next, side: 1-s.side }
+}
+
+fn over(s: Board) -> long? {
+	for l in [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]] {
+		let a = s.cells[l[0]]
+		if a!=0&&s.cells[l[1]]==a&&s.cells[l[2]]==a { return a==1 ? gametree.WIN : -gametree.WIN }
+	}
+	return all(s.cells, c => c!=0) ? long(0) : none
+}
+
+fn side(s: Board) -> int = s.side
+
+fn value(s: Board) -> long = 0
+
+fn main() {
+	let rules = gametree.Rules { moves: moves, play: play, side: side, over: over, value: value }
+	let g = random.pcg(3, 3)
+	let limits = gametree.Limits { games: 3000, length: 20, scale: 1000, explore: 1414 }
+	var asked = 0
+	var worse = 0
+	for t in 0..400 {
+		var b = Board { cells: array(9, 0), side: 0 }
+		for i in 0..int(random.below(g, 6)) { if over(b)==none { b = play(b, moves(b)[int(random.below(g, len(moves(b))))]) } }
+		if over(b)!=none { continue }
+		if let f = gametree.best_move(rules, b, 9, 10000000) {
+			if let q = gametree.sampled_move(rules, b, g, limits) {
+				asked++
+				for x in f.scores { if x.move==q.move&&x.score<f.score {
+					// scores of the last depth: a win may be missing there
+					worse++
+				} }
+			} else { print("none") }
+		}
+	}
+	print("asked", asked, "worse", worse)
+}
