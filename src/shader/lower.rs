@@ -2339,7 +2339,7 @@ impl Lower<'_> {
                     }
                 }
                 let s = ts[0].kind().unwrap();
-                if ts.iter().any(|t| t.kind() != Some(s)) || s == S::B || (k == Fk::Float && !s.float()) || (name == "abs" && s == S::U) {
+                if ts.iter().any(|t| t.kind() != Some(s)) || s == S::B || (k == Fk::Float && !s.float()) {
                     let all: Vec<String> = ts.iter().map(|t| t.name()).collect();
                     return fail(self, format!("{name} does not take ({})", all.join(", ")));
                 }
