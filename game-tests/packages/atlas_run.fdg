@@ -1,0 +1,28 @@
+// The orders of atlas_model.py, one a line: settings; sprites (w h rotate first last ..); rows; groups; names.
+use atlas
+
+fn numbers(s: str) -> [int] {
+	return map(filter(split(s, " "), w => len(w)>0), w => int(w))
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let p = split(line, ";")
+		let s = numbers(p[0])
+		let n = numbers(p[1])
+		let sprites = map(range(0, len(n)/5), i => atlas.Sprite { w: n[5*i], h: n[5*i+1], rotate: n[5*i+2], first: n[5*i+3], last: n[5*i+4] })
+		let words = split(p[3], ",")
+		let names = split(p[4], ",")
+		let order = atlas.Order {
+			sprites: sprites
+			rows: numbers(p[2])
+			groups: p[3]=="" ? [] : words
+			names: p[4]=="" ? [] : names
+			settings: atlas.Settings { most_page: s[0], padding: s[1], extrude: s[2], align: s[3], least_page: s[4], pow2: s[5], tight: s[6] }
+		}
+		match atlas.pack(order) {
+			ok(r) => print("ok "+join(map(r.sizes, x => str(x)), " ")+";"+join(map(r.places, a => $"{a.page} {a.x} {a.y} {a.turned}"), " "))
+			err(e) => print("err "+e)
+		}
+	}
+}

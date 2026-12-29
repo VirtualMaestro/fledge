@@ -231,3 +231,5 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   output, no stop. Fledge refuses some damaged Huffman streams that C takes, as its page says.
 - `spatial_model.py`: `cells`, `moving`, `rtree`, `bvh`, `sweep` against a plain search with exact numbers, coordinates up to 2^62.
   Found two wrong answers of `cells` at the limit (branch `fix-spatial-segment`); with it 32,000 worlds are right.
+- `atlas_model.py`: `packages/atlas` checked pixel by pixel. Found four cases where it refused what fits or took too much room
+  (branch `fix-atlas`); with it 32,000 orders are right.
