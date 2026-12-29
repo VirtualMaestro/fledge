@@ -198,6 +198,8 @@ that `paste` and `resize` darken the edges of transparent pictures (branch `fix-
 `builtins_model.py` (the built-in functions of str, arrays and maps against Python): 16,200 runs, none wrong.
 `cvalue_fuzz.py` (`@c value struct` and plain value structs against the same code in C, in every mode and as a library): 180 programs, layouts and
 values right; it found that a vector in a struct was unknown after `if let`, in maps and in generic functions (`fix-vector-types`).
+`vector_places_fuzz.py` (vector expressions, plain and with each part sent through options, maps, generic functions, closures): both forms must
+print the same. `vector_copies_forms.py OLD NEW` tries each way to store a vector alone (branch `fix-interpreter-vectors`).
 `numbers_model.py` (all integer types, `checked`, `unchecked`, `--release` for UBSan) is right for 22,000 expressions. `floats_model.py`
 (numpy) found that some powers of two do not print as the shortest text (branch `fix-shortest-text`). `fmt_fuzz.py` found nothing.
 

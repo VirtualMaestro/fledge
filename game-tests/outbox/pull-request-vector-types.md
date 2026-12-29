@@ -24,11 +24,18 @@ On main these are refused, for `*`, `+`, swizzles, `m[1].y`, `v[i]`, `dot`, `len
 - functions of an `impl`, and defaults of an interface;
 - module-level variables: `var at = vec3(1.0)*2.0` gives "unknown function `vec3`".
 
+Also `let o: vec3? = v` gave "this is a vec3, not a ?", and an inline function with a written type, `let f: fn(vec2) -> vec2 = v => v+vec2(2.0)`, was refused.
+
 What the branch does:
 
-- The lowering notes the places whose type it does not know. The checker, which knows all types, says which of them are vectors, matrices or numbers. If the program has errors of types or names, it is made once more with that. A program that compiled before is made once, as before.
-- The lowering now also visits generic functions, `impl` functions, interface defaults and the values of module-level variables.
+- The lowering notes the places whose type it does not know. The checker, which knows all types, says which of them are vectors, matrices, structs or numbers, and the program is made once more with that, until nothing new comes. A program where nothing is missing is made once, as before.
+- It does this for a right program too, if a vector was not seen: a copy or the rounding of a `u32` depended on it. `u+q.n` for a `u32` u gave 4500000000 when `q` came from `if let`, and 205032704 when it was a parameter; now it is the second one in both.
+- The lowering now also visits generic functions, `impl` functions, interface defaults and the values of module-level variables. The rules of ordinary functions hold there now: a lane of a parameter cannot be assigned (FDG0007), which these places did not check.
 
-The test is `tests/ok/vector_types.fdg`. It goes further than #136, which gave the lowering the type of what `map` and `filter` make; that one is still useful, since it saves the second round.
+The second round costs a parse and a check: 0.19 s in all for a file of 227 KB that needs it. If you would rather have the types in the lowering itself, or vector operators in the checker, this is easy to take out again.
+
+All 1,203 `.fdg` files of the repository and our game tests give the same as on main. A generator of vector expressions, plain and with each part sent through options, maps, arrays, generic functions and function values, gives the same for both forms in 300 programs. I changed one test in `tests/shaders.sh`: the inline function with a written type works now, so the refusal is checked with one that has none.
+
+The other test is `tests/ok/vector_types.fdg`. #136 is still useful: what it knows needs no second round.
 
 Cheers
