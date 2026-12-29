@@ -180,6 +180,8 @@ test "names, copies and numbers" {
 	assert start.x==0.0
 	let plus: fn(vec3) -> vec3 = v => v+vec3(2.0)
 	assert plus(vec3(1.0)).z==3.0
+	let mix: fn(vec3) -> vec3 = v => v*2.0
+	assert (mix(vec3(1.0))*2.0).x==4.0
 	let some: vec3? = plus(up)
 	assert ((some??up)*2.0).y==8.0
 	let o: P? = p

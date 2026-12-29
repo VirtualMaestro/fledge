@@ -389,6 +389,8 @@ pub struct Lower<'a> {
     globals: HashMap<(usize, String), G>,
     /// the type parameters of the generic function, which hide structs of their names
     hidden: Vec<String>,
+    /// the variables and parameters of this function that are functions: a call of one is no built-in, `mix` too
+    closures: HashSet<String>,
     /// the arguments of the call lowered last, if it may give an error
     kept: Vec<Expr>,
     scopes: Vec<HashMap<String, G>>,
@@ -523,6 +525,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         consts: HashMap::new(),
         globals: HashMap::new(),
         hidden: vec![],
+        closures: HashSet::new(),
         kept: vec![],
         scopes: vec![],
         params: HashSet::new(),
@@ -879,6 +882,7 @@ impl Lower<'_> {
         self.gpu = gpu;
         self.scopes = vec![HashMap::new()];
         self.params.clear();
+        self.closures = f.params.iter().filter(|p| matches!(p.2, TyEx::Fn(..))).map(|p| p.0.clone()).collect();
         if gpu && f.ext.is_some() {
             self.err("FDG0013", f.sp, "a C function cannot run on the GPU");
         }
@@ -1139,6 +1143,9 @@ impl Lower<'_> {
         match &mut s.k {
             SK::Let(name, _, _, _, t, v, _) => {
                 let mut tv = self.ex(v);
+                if matches!(t, Some(TyEx::Fn(..))) {
+                    self.closures.insert(name.clone());
+                }
                 let g = match t {
                     Some(t) => {
                         let g = self.ty(t, false);
@@ -1834,6 +1841,9 @@ impl Lower<'_> {
             if ts.len() == 1 {
                 at = std::mem::replace(&mut self.index_ty, G::Other);
             }
+        }
+        if self.closures.contains(&name) && self.scopes.iter().any(|s| s.contains_key(&name)) && self.look(&name) == G::Other {
+            return G::Other;
         }
         if let Some((r, ext)) = self.func_of(&name) {
             if ext {
