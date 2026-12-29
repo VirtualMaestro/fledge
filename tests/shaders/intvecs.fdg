@@ -17,14 +17,16 @@ struct Grid {
 @compute(1)
 fn intvecs(@builtin(global_invocation_id) id: uvec3, grid: Grid, cells: [Cell], out: [Cell], sums: [int]) {
 	let i = int(id.x)
-	let c = cells[i]
+	var c = cells[i]
 	sums[i*2] = c.kind+grid.count*10+grid.first.kind*100+c.at.y
 	sums[i*2+1] = int(c.mass*grid.scale)+int(c.size.z*grid.step.y)+int(grid.first.mass)
-	out[i] = c
 	out[i].at = c.at+grid.low
-	out[i].size.y = grid.step.z
 	out[i].kind = grid.first.at.z
-	out[i].mass = 0.0
+	out[i].size.x = c.size.x
+	out[i].size.y = grid.step.z
+	out[i].size.z = c.size.z
+	c.mass = 0.0
+	out[i+3] = c
 }
 
 fn main() {
@@ -35,6 +37,8 @@ fn main() {
 	let out: [Cell] = []
 	for i in 0..3 {
 		push(cells, Cell { at: ivec3(i, i+1, i+2), kind: i*7, size: uvec3(i+3, i+4, i+5), mass: float(i)*0.5 })
+	}
+	for i in 0..6 {
 		push(out, Cell { at: ivec3(0), kind: 0, size: uvec3(0), mass: 0.0 })
 	}
 	let sums: [int] = array(6, 0)
