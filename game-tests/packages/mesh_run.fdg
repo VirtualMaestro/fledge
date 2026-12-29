@@ -1,0 +1,48 @@
+// Bodies of mesh_model.py: kind;points;corners;numbers. Prints meshes as mark a b c / points.
+use mesh
+use space
+
+fn nums(s: str) -> [f64] {
+	return map(filter(split(s, " "), x => x!=""), x => f64(x))
+}
+
+fn vecs(w: [f64]) -> [space.Vec] {
+	return map(range(0, len(w)/3), i => space.vec(w[3*i], w[3*i+1], w[3*i+2]))
+}
+
+fn text(m: mesh.Mesh) -> str {
+	let p = join(map(m.points, v => str(v.x)+" "+str(v.y)+" "+str(v.z)), " ")
+	var f = "none"
+	if let x = mesh.faults(m) { f = str(x.open)+" "+str(x.crowded)+" "+str(x.flat) }
+	return p+"|"+join(map(m.corners, x => str(x)), " ")+"|"+join(map(m.marks, x => str(x)), " ")+"|"+join(map(m.values, x => str(x)), " ")+"|"+f
+}
+
+fn answer(kind: str, m: mesh.Mesh, w: [f64]) -> str {
+	if kind=="cut" {
+		if let c = mesh.cut(m, space.Plane { point: space.vec(w[0], w[1], w[2]), normal: space.vec(w[3], w[4], w[5]) }, 7) { return text(c.front)+";"+text(c.back) }
+	}
+	if kind=="shatter" {
+		if let c = mesh.shatter(m, vecs(w), 7) { return join(map(c, s => str(s.site)+"|"+text(s.mesh)), ";") }
+	}
+	if kind=="mass" {
+		if let c = mesh.mass(m) { return join(map([c.volume, c.area, c.center.x, c.center.y, c.center.z, c.xx, c.yy, c.zz, c.xy, c.xz, c.yz], x => str(x)), " ") }
+	}
+	if kind=="parts" {
+		if let c = mesh.parts(m) { return join(map(c, x => text(x)), ";") }
+	}
+	return "none"
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let m = mesh.mesh(vecs(nums(w[1])), map(nums(w[2]), x => int(x)))
+		m.width = 3
+		for p in m.points {
+			push(m.values, p.x)
+			push(m.values, p.y)
+			push(m.values, 2.0*p.z+1.0)
+		}
+		print("= "+answer(w[0], m, nums(w[3])))
+	}
+}

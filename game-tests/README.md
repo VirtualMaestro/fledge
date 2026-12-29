@@ -242,3 +242,5 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   `fix-delaunay`), the rest is right.
 - `convex_model.py`: `geometry/convex` against the hull of all differences (needs numpy and scipy). No wrong answer, but contacts
   without points or `Unknown` (branch `fix-contact-points`).
+- `mesh_model.py`: `geometry/mesh`: cuts, shards, parts and mass of 20,000 bodies are closed, on the right side and keep the volume
+  (needs numpy). No error found.
