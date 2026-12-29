@@ -642,6 +642,14 @@ impl Facts {
                 .all(|field| number(field) || *field == Ty::Str && !changed[*i]));
         for (i, f) in p.funcs.iter().enumerate() {
             let info = &mut self.funcs[i];
+            // a function that keeps nothing and ends in a call: the interpreters make no jump of that call, so it can
+            // free its work after it
+            if !info.keeps && info.makes && !tail_jumps && plain(&f.ret_ty, &self.values) && self.stores[i].is_empty()
+                && f.name != "main" && !f.is_test && f.ext.is_none() {
+                self.tidy[i] = true;
+                info.makes = false;
+                continue;
+            }
             if !info.keeps || !f.env.off.is_empty() || !number(&f.ret_ty)
                 || !f.locals[..f.nparams].iter().all(input) {
                 continue;
@@ -670,10 +678,12 @@ impl Facts {
             p.funcs[i].locals[..p.funcs[i].nparams].iter().for_each(|t| fn_types(t, &mut foreign));
         }
         p.funcs.iter().filter(|f| f.ext.is_some()).for_each(|f| fn_types(&f.ret_ty, &mut foreign));
-        let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| matches!(t, Ty::Fn(_, r) if scalar(r) || crate::own::fresh_fn(p, &values, t)) && called.contains(t) && !foreign.contains(t)).collect();
+        let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| called.contains(t) && !foreign.contains(t)).collect();
+        // by type, as `fn(int) -> Unit`, or by what the function does, as `fn(Board, Move) -> Board` that makes a new board
+        let fresh = |f: &Facts, t: &Ty, g: usize| matches!(t, Ty::Fn(_, r) if scalar(r)) || crate::own::fresh_fn(p, &values, t) || f.links.sums[g].new_result();
         loop {
             let f = Facts::with_quiet(p, values.clone(), quiet.clone(), lend);
-            let loud: HashSet<Ty> = made.iter().filter(|(_, g)| f.funcs[*g].keeps || !f.stores[*g].is_empty()).map(|(t, _)| t.clone()).collect();
+            let loud: HashSet<Ty> = made.iter().filter(|(t, g)| f.funcs[*g].keeps || !f.stores[*g].is_empty() || !fresh(&f, t, *g)).map(|(t, _)| t.clone()).collect();
             if loud.iter().all(|t| !quiet.contains(t)) {
                 return f;
             }
