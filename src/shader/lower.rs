@@ -325,8 +325,8 @@ pub const UNKNOWN: &str = "?args";
 #[derive(Default)]
 pub struct Found {
     pub asked: HashSet<(usize, usize)>,
-    /// None: seen with two types
-    known: HashMap<(usize, usize), Option<G>>,
+    /// what the checker saw, None for two types, and how often that changed
+    known: HashMap<(usize, usize), (Option<G>, u8)>,
     /// the keys of the structs by file and name (`Lower::skeys`), and those with an f16 field, which is
     /// rounded; a u32 field is a long outside GPU code
     pub keys: HashMap<(usize, String), String>,
@@ -342,14 +342,19 @@ impl Found {
     /// Adds what the checker saw. True if the program has to be made again: it has errors that this may explain, or it
     /// was made without knowing a value that is copied or rounded.
     pub fn add(&mut self, seen: Vec<(Span, G)>, errors: bool) -> bool {
-        let (mut new, mut matters) = (false, errors || self.mixed);
+        // the types of this round; one place with two types (code that is checked twice) has none
+        let mut round: HashMap<(usize, usize), Option<G>> = HashMap::new();
         for (sp, g) in seen {
-            let own = g.is_value() || matches!(&g, G::St(k) if self.half.contains(k));
-            let g = Some(g);
-            let old = self.known.get(&(sp.s, sp.e));
-            let g = if old.is_none_or(|o| *o == g) { g } else { None };
-            if old != Some(&g) {
-                self.known.insert((sp.s, sp.e), g);
+            round.entry((sp.s, sp.e)).and_modify(|o| if o.as_ref() != Some(&g) { *o = None }).or_insert(Some(g));
+        }
+        let (mut new, mut matters) = (false, errors || self.mixed);
+        for (at, g) in round {
+            let own = g.as_ref().is_some_and(|g| g.is_value() || matches!(g, G::St(k) if self.half.contains(k)));
+            // a later round knows more: what is around an error may have had a wrong type before. The limit only makes
+            // sure that this ends
+            let (old, changes) = self.known.entry(at).or_insert((None, 0));
+            if *old != g && *changes < 8 {
+                (*old, *changes) = (g, *changes + 1);
                 new = true;
                 matters |= own;
             }
@@ -358,7 +363,7 @@ impl Found {
     }
     /// Of the expression at `sp`, if it was asked for before.
     fn get(&self, sp: Span) -> G {
-        self.known.get(&(sp.s, sp.e)).cloned().flatten().unwrap_or(G::Other)
+        self.known.get(&(sp.s, sp.e)).and_then(|k| k.0.clone()).unwrap_or(G::Other)
     }
 }
 
@@ -1138,7 +1143,7 @@ impl Lower<'_> {
                     Some(t) => {
                         let g = self.ty(t, false);
                         tv = self.fit_half(v, &tv, &g);
-                        if (g.is_value() || tv.is_value()) && tv != G::Other && g != tv && !(tv == I1 && g == U1) {
+                        if (g.is_value() || tv.is_value()) && tv != G::Other && g != G::Other && g != tv && !(tv == I1 && g == U1) {
                             self.err("FDG0006", v.sp, format!("this is a {}, not a {}", tv.name(), g.name()));
                         }
                         g
