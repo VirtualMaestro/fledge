@@ -18,11 +18,13 @@ let m = c ? {"a": 1} : {"b": 2}               // unexpected `{` after the statem
 
 And one gave a wrong number: `h*(c ? 0.1 : 1.0)` with an f16 h was not rounded, so it differed from `h*0.1`.
 
-1. `long`, `u64`, `i128` and `u128` give x the wide type as a hint, so that `long(n*n)` is computed as a long. For a `? :` this hint is a rule for each arm. Now a choice gets no hint and its whole numbers are widened afterwards, so `long(c ? n*n : 1)` still does not overflow.
-2. The lowering of vectors did not know the type of a `? :`. Now it has the type of its arms if they are the same number, and a choice of literals counts as a literal, also beside an f16 or a u32.
+1. `long`, `u64`, `i128` and `u128` give x the wide type as a hint, so that `long(n*n)` is computed as a long. For a `? :` this hint is a rule for each arm. Now a choice of floats gets no hint. One of whole numbers gets it as before, so `long(c ? n*n : 1)` still does not overflow and `i128(c ? n : u)` takes an int and a u64.
+2. The lowering of vectors did not know the type of a `? :`. Now it has the type of its arms if they are the same number, and a choice of literals counts as a literal, also beside an f16 or a u32, and in `min`, `max` and `clamp` with one. `min(0.1, h)` is now taken like `min(h, 0.1)`.
 3. In the checker, a choice of f64 literals becomes f32 like one literal, and the look at the first argument that finds `collections.deque_push_back` or `fixed.q32_abs` sees through a `? :`.
 4. The parser takes `{` as the start of a value after the `?`. As before, it needs a `:` on the same line, so `while next()? {` stays what it is.
 
-tests/ok/choice_places.fdg has nine tests, also of the sums that must stay long. It passes in every mode and with ASan. The branch merges with claude/last-1229 and with the pull request for vector types.
+5. `sqrt(h)` of an f16 or a half vector stopped the compiler ("shader prelude: no function shader_fn_sqrt_f16"), without any choice in it. It works now.
+
+tests/ok/choice_places.fdg has ten tests, also of the sums that must stay long. It passes in every mode and with ASan. I also compared 6,600 conversions and 8,300 calls of vector functions with main: nothing that main takes is refused, except `min(a, c ? i : j)` of a u32 and two int variables, which main refuses without the choice too. The branch merges with claude/last-1229 and with the pull request for vector types.
 
 Cheers

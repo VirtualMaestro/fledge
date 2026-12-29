@@ -21,7 +21,7 @@ Now a leading `[]`, `{}`, `none` or number as written takes the type of the firs
 
 It is in the checker only. The later value is checked once ahead, on a copy, as `f32_args` does it, and not deeper than three levels, so the time does not grow with the nesting: a chain of 150 `? :` is checked at once. All .fdg files of the repository check as before.
 
-tests/ok/choice_empty.fdg has six tests, run in every mode and with ASan. I found these with a table of number expressions in 37 places that want a type (12,000 small programs): what one place takes, all should take.
+tests/ok/choice_empty.fdg has eight tests, run in every mode and with ASan. I found these with a table of number expressions in 37 places that want a type (12,000 small programs): what one place takes, all should take.
 
 This stands on top of my pull request for `c ? a : b` (fix-wide-choice), so its commit is in here too.
 
