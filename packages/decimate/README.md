@@ -27,6 +27,8 @@ fn main() {
 ends it. The options keep the open border or single points, take errors as distances (`absolute`), and take more values of each point (normals, colours) with a
 weight, so that they count as well as the shape.
 
+For several tries at one mesh with other numbers, `prepare` it once and ask `reduce_prepared` each time.
+
 - The same results to the bit as `meshopt_simplifyWithAttributes` of meshoptimizer 1.3, which it follows; see NOTICE.
 - 500,000 triangles to a quarter: 0.15 s in a release build on an Apple M3 Ultra, 0.27 s with 8 more values; the C++
   original takes 0.09 and 0.15.
