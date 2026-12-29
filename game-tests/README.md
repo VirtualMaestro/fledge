@@ -200,6 +200,7 @@ that `paste` and `resize` darken the edges of transparent pictures (branch `fix-
 values right; it found that a vector in a struct was unknown after `if let`, in maps and in generic functions (`fix-vector-types`).
 `vector_places_fuzz.py` (vector expressions, plain and with each part sent through options, maps, generic functions, closures): both forms must
 print the same. `vector_copies_forms.py OLD NEW` tries each way to store a vector alone (branch `fix-interpreter-vectors`).
+`delete_model.py` (`delete` of structs, arrays and maps in a changing graph, against a model that knows what is dead).
 `numbers_model.py` (all integer types, `checked`, `unchecked`, `--release` for UBSan) is right for 22,000 expressions. `floats_model.py`
 (numpy) found that some powers of two do not print as the shortest text (branch `fix-shortest-text`). `fmt_fuzz.py` found nothing.
 
