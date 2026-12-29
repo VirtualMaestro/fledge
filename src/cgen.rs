@@ -3076,6 +3076,8 @@ impl<'a> C<'a> {
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if let Some(v) = self.in_place(*f, args) {
+                    // a value struct holds no pointers: the arena that own.rs planned for the call is not needed
+                    self.keep.of_call(e);
                     return v;
                 }
                 if let Some(v) = self.simd_items(*f, args) {
@@ -3408,15 +3410,26 @@ impl<'a> C<'a> {
             let fs: Vec<usize> = ["x", "y", "z", "w"].iter().take(self.p.structs[si].tys.len()).map(|c| lane(c)).collect();
             let l = self.lval(&args[0]);
             let i = self.expr(&args[1]);
-            let i = self.atom(&args[1].ty, &i);
-            let v = self.expr(&args[2]);
-            let v = self.atom(&args[2].ty, &v);
+            let mut i = self.atom(&args[1].ty, &i);
+            let mut to: Vec<String> = fs.iter().map(|f| format!("{l}.{}", self.fld(si, *f))).collect();
+            // lane args[2] of the column args[1]: the lanes of all columns, counted on
+            if rest.starts_with("put_lane_") {
+                let j = self.expr(&args[2]);
+                let j = self.atom(&args[2].ty, &j);
+                i = self.atom(&args[1].ty, &format!("({i} * {} + {j})", fs.len()));
+                let sv = self.p.value(&self.p.structs[si].tys[0])?;
+                let ls: Vec<String> = ["x", "y", "z", "w"].iter().take(fs.len()).map(|c| self.fld(sv, self.p.structs[sv].fields.iter().position(|x| x.0 == *c).unwrap())).collect();
+                to = to.iter().flat_map(|p| ls.iter().map(move |l| format!("{p}.{l}"))).collect();
+            }
+            let val = args.last()?;
+            let v = self.expr(val);
+            let v = self.atom(&val.ty, &v);
             let mut o = String::new();
-            for (k, f) in fs.iter().enumerate() {
-                if k + 1 < fs.len() {
-                    let _ = write!(o, "if ({i} == {k}) {l}.{} = {v}; else ", self.fld(si, *f));
+            for (k, p) in to.iter().enumerate() {
+                if k + 1 < to.len() {
+                    let _ = write!(o, "if ({i} == {k}) {p} = {v}; else ");
                 } else {
-                    let _ = write!(o, "{l}.{} = {v};", self.fld(si, *f));
+                    let _ = write!(o, "{p} = {v};");
                 }
             }
             self.line(o);
