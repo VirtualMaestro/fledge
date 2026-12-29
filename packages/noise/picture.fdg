@@ -8,16 +8,14 @@ const _DOWN: long = 668265263
 const _SEED: long = 2246822519
 
 fn _mixed(sum: long) -> long {
-	unchecked {
-		let h = sum&_MASK
-		let k = ((h^h>>13)*1274126177)&_MASK
-		return k^k>>16
-	}
+	let h = sum&_MASK
+	let k = ((h^h>>13)*1274126177)&_MASK
+	return k^k>>16
 }
 
 // 32 random bits of a cell. A seed has 32 bits as well, higher ones are left out.
 fn hash(x, y: int, seed: long) -> long {
-	unchecked { return _mixed(long(x)*_ACROSS+long(y)*_DOWN+(seed&_MASK)*_SEED) }
+	return _mixed(long(x)*_ACROSS+long(y)*_DOWN+(seed&_MASK)*_SEED)
 }
 
 // A random number of a cell, from 0 to 1, both included.
@@ -52,14 +50,13 @@ fn value(u, v: f32, period: int, seed: long) -> f32 {
 	let right = left+1<period ? left+1 : 0
 	let top = wrap(y0, period)
 	let low = top+1<period ? top+1 : 0
-	unchecked { // as `chance` of the four, whose sums have parts in common
-		let above = long(top)*_DOWN+(seed&_MASK)*_SEED
-		let below = long(low)*_DOWN+(seed&_MASK)*_SEED
-		let one = long(left)*_ACROSS
-		let two = long(right)*_ACROSS
-		let n = vec4(_share(one+above), _share(two+above), _share(one+below), _share(two+below))/f32(0xffffff)
-		return n.x+(n.y-n.x)*sx+(n.z-n.x)*sy+(n.x-n.y-n.z+n.w)*sx*sy
-	}
+	// As `chance` of the four, whose sums have parts in common.
+	let above = long(top)*_DOWN+(seed&_MASK)*_SEED
+	let below = long(low)*_DOWN+(seed&_MASK)*_SEED
+	let one = long(left)*_ACROSS
+	let two = long(right)*_ACROSS
+	let n = vec4(_share(one+above), _share(two+above), _share(one+below), _share(two+below))/f32(0xffffff)
+	return n.x+(n.y-n.x)*sx+(n.z-n.x)*sy+(n.x-n.y-n.z+n.w)*sx*sy
 }
 
 fn _share(sum: long) -> f32 {
