@@ -325,7 +325,9 @@ pub struct Lower<'a> {
     /// the keys of the structs written `value struct`
     by_value: HashSet<String>,
     /// the operators of the program's structs: name, operands and result
-    ops: Vec<(String, Vec<G>, G)>,
+    ops: Vec<(String, Vec<G>, G, usize)>,
+    /// the operators of structs that the functions of the GPU lowered so far use, as places in `p.funcs`
+    gpu_ops: Vec<usize>,
     /// the file that a file calls `name` in its `use` lines
     uses: &'a dyn Fn(usize, &str) -> Option<usize>,
     /// by file and name
@@ -455,6 +457,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         skeys: HashMap::new(),
         by_value: HashSet::new(),
         ops: vec![],
+        gpu_ops: vec![],
         uses,
         funcs: HashMap::new(),
         file: 0,
@@ -521,12 +524,12 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             l.structs.insert(n.to_string(), fs.iter().map(|(f, t)| (f.to_string(), G::builtin(t).unwrap())).collect());
         }
     }
-    for f in p.funcs.iter().filter(|f| !f.is_test) {
+    for (i, f) in p.funcs.iter().enumerate().filter(|(_, f)| !f.is_test) {
         l.file = file_of(f.sp.s);
         let ps: Vec<G> = f.params.iter().map(|x| l.g(&x.2)).collect();
         let r = f.ret.as_ref().map_or(G::Void, |t| l.g(t));
         if !f.name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
-            l.ops.push((f.name.clone(), ps.clone(), r.clone()));
+            l.ops.push((f.name.clone(), ps.clone(), r.clone(), i));
         }
         l.funcs.entry((l.file, f.name.clone())).or_insert((ps, r, f.ext.is_some()));
     }
@@ -544,7 +547,9 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         };
         l.consts.insert((file_of(c.sp.s), c.name.clone()), g);
     }
-    let gpu = l.reachable(p, file_of);
+    let entries: Vec<usize> = p.funcs.iter().enumerate().filter(|(_, f)| p.attrs.iter().any(|a| a.on == f.sp && STAGES.contains(&a.name.as_str()))).map(|x| x.0).collect();
+    let mut gpu = BTreeSet::new();
+    l.reachable(p, file_of, &entries, &mut gpu);
     // the checks of entry points and layouts know a struct by its key: for them it is the name
     let keyed = l.key_names(p, file_of);
     let mut entries = vec![];
@@ -589,9 +594,18 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     for (i, k, t) in types {
         *(if k == usize::MAX { p.funcs[i].ret.as_mut().unwrap() } else { &mut p.funcs[i].params[k].2 }) = t;
     }
-    for (i, f) in p.funcs.iter_mut().enumerate() {
+    // the operator of a struct is no call: which function it is, the lowering of its operands tells
+    let mut done = vec![false; p.funcs.len()];
+    while let Some(i) = gpu.iter().copied().find(|i| !done[*i]) {
+        l.file = file_of(p.funcs[i].sp.s);
+        l.func(&mut p.funcs[i], true);
+        done[i] = true;
+        let used = std::mem::take(&mut l.gpu_ops);
+        l.reachable(p, file_of, &used, &mut gpu);
+    }
+    for (_, f) in p.funcs.iter_mut().enumerate().filter(|(i, _)| !done[*i]) {
         l.file = file_of(f.sp.s);
-        l.func(f, gpu.contains(&i));
+        l.func(f, false);
     }
     for s in &mut p.structs {
         for f in &mut s.fields {
@@ -735,13 +749,15 @@ impl Lower<'_> {
     }
 
     /// Functions that run on the GPU: the entry points and all they call. Reports recursion.
-    fn reachable(&mut self, p: &Prog, file_of: &dyn Fn(usize) -> usize) -> HashSet<usize> {
+    /// Adds `from` and the functions that they call to `out`.
+    fn reachable(&mut self, p: &Prog, file_of: &dyn Fn(usize) -> usize, from: &[usize], out: &mut BTreeSet<usize>) {
+        if from.iter().all(|i| out.contains(i)) {
+            return;
+        }
         let idx = index(p, file_of);
         let uses = self.uses;
-        let mut out = HashSet::new();
-        let entries: Vec<usize> = p.funcs.iter().enumerate().filter(|(_, f)| p.attrs.iter().any(|a| a.on == f.sp && STAGES.contains(&a.name.as_str()))).map(|x| x.0).collect();
         #[allow(clippy::too_many_arguments)]
-        fn visit(p: &Prog, i: usize, idx: &Index, uses: &dyn Fn(usize, &str) -> Option<usize>, file_of: &dyn Fn(usize) -> usize, stack: &mut Vec<usize>, out: &mut HashSet<usize>, errs: &mut Vec<Diag>) {
+        fn visit(p: &Prog, i: usize, idx: &Index, uses: &dyn Fn(usize, &str) -> Option<usize>, file_of: &dyn Fn(usize) -> usize, stack: &mut Vec<usize>, out: &mut BTreeSet<usize>, errs: &mut Vec<Diag>) {
             stack.push(i);
             out.insert(i);
             let mut calls = vec![];
@@ -764,10 +780,11 @@ impl Lower<'_> {
             }
             stack.pop();
         }
-        for e in entries {
-            visit(p, e, &idx, uses, file_of, &mut vec![], &mut out, &mut self.errs);
+        for &i in from {
+            if !out.contains(&i) {
+                visit(p, i, &idx, uses, file_of, &mut vec![], out, &mut self.errs);
+            }
         }
-        out
     }
 
     fn func(&mut self, f: &mut Func, gpu: bool) {
@@ -926,6 +943,66 @@ impl Lower<'_> {
         at.and_then(|(f, x)| self.consts.get(&(f, x.to_string()))).cloned().unwrap_or(G::Other)
     }
 
+    /// A write to lanes of a column whose number is not a literal, `m[i].y = v`: m[i] is a call that gives a copy, so
+    /// shader_put_lane writes to the matrix itself. True: `val` is the call to make instead.
+    fn column_write(&mut self, place: &mut Expr, at: &Place, op: Option<Op>, val: &mut Expr, tv: &G, sp: Span) -> bool {
+        if !in_column(place) {
+            return false;
+        }
+        let lanes = match (at, &place.k) {
+            (Place::Swz(_, l), _) => l.clone(),
+            (_, EK::Field(_, f, ..)) => f.clone(),
+            _ => String::new(),
+        };
+        if op.is_some() || lanes.len() > 1 {
+            self.once(place);
+        }
+        let (EK::Field(col, ..) | EK::Index(col, _)) = &mut place.k else { unreachable!() };
+        let EK::Call(name, _, a, _) = &mut col.k else { unreachable!() };
+        let mat = name.rsplit('_').next().unwrap_or("").to_string();
+        if lanes.len() > 1 && !matches!(a[1].k, EK::Var(..)) {
+            self.before(&mut a[1]);
+        }
+        let (m, i, col) = (a[0].clone(), a[1].clone(), (**col).clone());
+        let vec = mat.replace("mat", "vec");
+        let t = G::V(S::F, lanes.len().max(1) as u8);
+        let j = match &place.k {
+            EK::Index(_, j) => Some(in_lanes((**j).clone(), G::builtin(&mat).map_or(4, |g| g.lanes()), sp)),
+            _ => None,
+        };
+        let mut v = take(val);
+        if let Some(o) = op {
+            let cur = match &j {
+                Some(j) => self.call(format!("shader_at_{vec}"), sp, vec![col, j.clone()]),
+                None if lanes.len() > 1 => self.call(format!("shader_swz_{vec}_{lanes}"), sp, vec![col]),
+                None => place.clone(),
+            };
+            v = self.bin(o, cur, t, v, tv.clone(), sp).0;
+        } else if (t.is_value() || tv.is_value()) && t != *tv && *tv != G::Other {
+            self.err("FDG0006", v.sp, format!("this is a {}, not a {}", tv.name(), t.name()));
+        }
+        let put = |l: &mut Self, j: Expr, v: Expr| l.call(format!("shader_put_lane_{mat}"), sp, vec![m.clone(), i.clone(), j, v]);
+        let lane = |c: char| mk(EK::Int("xyzw".find(c).unwrap_or(0) as i128), sp);
+        if let Some(j) = j {
+            *val = put(self, j, v);
+        } else if lanes.len() == 1 {
+            *val = put(self, lane(lanes.chars().next().unwrap_or('x')), v);
+        } else {
+            self.before(&mut v);
+            let last = lanes.len() - 1;
+            for (k, c) in lanes.chars().enumerate() {
+                let x = mk(EK::Field(Box::new(v.clone()), LANES[k].into(), sp, 0), sp);
+                let c = put(self, lane(c), x);
+                if k == last {
+                    *val = c;
+                } else {
+                    self.pre.push(Stmt { k: SK::Expr(c), sp });
+                }
+            }
+        }
+        true
+    }
+
     fn block(&mut self, b: &mut Vec<Stmt>) {
         self.scopes.push(HashMap::new());
         let mut i = 0;
@@ -955,6 +1032,13 @@ impl Lower<'_> {
                 self.once(a);
                 if calls(i) {
                     self.before(i);
+                }
+            }
+            // a column of a matrix: a copy of it would take the write
+            EK::Call(n, _, a, _) if n.starts_with("shader_at_") => {
+                self.once(&mut a[0]);
+                if calls(&a[1]) {
+                    self.before(&mut a[1]);
                 }
             }
             EK::Call(..) | EK::CallFn(..) => self.before(place),
@@ -1087,7 +1171,12 @@ impl Lower<'_> {
                         }
                     }
                 }
-                match self.place(place) {
+                let at = self.place(place);
+                if self.column_write(place, &at, op.take_if(|_| in_column(place)), val, &tv, s.sp) {
+                    s.k = SK::Expr(take(val));
+                    return;
+                }
+                match at {
                     Place::Plain(t) => {
                         if let Some(o) = *op {
                             if t.is_value() || tv.is_value() || t == U1 || t == H1 || (self.gpu && t == G::V(S::L, 1)) {
@@ -1310,15 +1399,24 @@ impl Lower<'_> {
     }
 
     /// The type of an operator of a struct. A number may be a literal that fits another type of number.
-    fn op_ty(&self, name: &str, ts: &[G]) -> G {
+    fn op_ty(&mut self, name: &str, ts: &[G]) -> G {
+        // `>` is made from `<`, `!=` from `==`
+        let name = match name {
+            ">" | "<=" | ">=" => "<",
+            "!=" => "==",
+            n => n,
+        };
         let fits = |p: &G, t: &G| p == t || (*t == G::Other || t.is_scalar()) && (*p == G::Other || p.is_scalar());
-        let same = |o: &&(String, Vec<G>, G)| o.0 == name && o.1 == ts;
-        let near = |o: &&(String, Vec<G>, G)| o.0 == name && o.1.len() == ts.len() && o.1.iter().zip(ts).all(|(p, t)| fits(p, t));
-        if let Some(o) = self.ops.iter().find(same) {
-            return o.2.clone();
+        let same = |o: &&(String, Vec<G>, G, usize)| o.0 == name && o.1 == ts;
+        let near = |o: &&(String, Vec<G>, G, usize)| o.0 == name && o.1.len() == ts.len() && o.1.iter().zip(ts).all(|(p, t)| fits(p, t));
+        let mut found: Vec<_> = self.ops.iter().filter(same).take(1).collect();
+        if found.is_empty() {
+            found = self.ops.iter().filter(near).collect();
         }
-        let mut found = self.ops.iter().filter(near).map(|o| &o.2);
-        found.next().filter(|r| found.all(|x| x == *r)).cloned().unwrap_or(G::Other)
+        if self.gpu {
+            self.gpu_ops.extend(found.iter().map(|o| o.3));
+        }
+        found.first().filter(|o| found.iter().all(|x| x.2 == o.2)).map_or(G::Other, |o| o.2.clone())
     }
 
     /// `a op b` for typed, lowered operands.
@@ -1373,7 +1471,8 @@ impl Lower<'_> {
         let vector = |t: &G| matches!(t, G::V(_, 2..) | G::M(_));
         // an operator of a struct (spec/interfaces.md) is a function that the checker finds
         if matches!(ta, G::St(_)) || matches!(tb, G::St(_)) {
-            let t = if op.is_cmp() { B1 } else { self.op_ty(op_sym(op), &[ta, tb]) };
+            let t = self.op_ty(op_sym(op), &[ta, tb]);
+            let t = if op.is_cmp() { B1 } else { t };
             return (mk(EK::Bin(op, Box::new(a), Box::new(b)), sp), t);
         }
         if self.in_fun > 0 && !matches!(op, Op::And | Op::Or) && ((ta == G::Other && vector(&tb)) || (tb == G::Other && vector(&ta))) {
@@ -1467,6 +1566,9 @@ impl Lower<'_> {
                 if t.is_value() {
                     let x = take(a);
                     *e = self.call(format!("shader_neg_{}", t.name()), sp, vec![x]);
+                } else if t == U1 {
+                    let x = take(e);
+                    *e = self.call("shader_u32".into(), sp, vec![x]);
                 }
                 t
             }
@@ -1474,7 +1576,16 @@ impl Lower<'_> {
                 self.ex(a);
                 B1
             }
-            EK::Inv(a) | EK::Widen(a) => self.ex(a),
+            // a u32 is a long on the CPU: without this ~x is negative
+            EK::Inv(a) => {
+                let t = self.ex(a);
+                if t == U1 {
+                    let x = take(e);
+                    *e = self.call("shader_u32".into(), sp, vec![x]);
+                }
+                t
+            }
+            EK::Widen(a) => self.ex(a),
             EK::Call(..) => self.call_ex(e),
             EK::Index(a, i) => {
                 if let EK::Var(n, _) = &a.k {
@@ -1836,9 +1947,12 @@ impl Lower<'_> {
         }
         let wide_arg = ts.len() == 1 && ts[0].kind().is_some_and(S::wide) && ts[0].is_scalar();
         let half_arg = ts.len() == 1 && ts[0] == H1;
+        // int(x) of a u32 keeps the bits, as on every GPU; other code of the CPU stops where it does not fit
+        let bits_arg = ts.len() == 1 && ts[0] == U1;
         let conv = name == "u32"
             || name == "f16"
             || (half_arg && matches!(name.as_str(), "int" | "float" | "f32" | "long" | "i64" | "u64"))
+            || (self.gpu && name == "int" && bits_arg)
             || (self.gpu && (matches!(name.as_str(), "long" | "i64" | "u64") || (wide_arg && matches!(name.as_str(), "int" | "float"))));
         if let Some(g) = G::builtin(&name).filter(|g| !g.is_scalar() || conv) {
             match &g {
@@ -1861,8 +1975,8 @@ impl Lower<'_> {
                     rewrite(self, format!("shader_cvt_{}_f16", g.name()), args);
                     return g;
                 }
-                // int(x) and float(x) of a 64-bit integer: the low 32 bits, or the nearest float
-                G::V(S::I | S::F, 1) if wide_arg => {
+                // int(x) and float(x) of a 64-bit integer: the low 32 bits, or the nearest float; int(x) of a u32
+                G::V(S::I | S::F, 1) if wide_arg || bits_arg => {
                     let g = g.clone();
                     rewrite(self, format!("shader_cvt_{}_{}", g.name(), ts[0].name()), args);
                     return g;
@@ -2345,6 +2459,10 @@ impl Lower<'_> {
     }
 }
 
+/// Whether `e` is a lane, or lanes, of a column of a matrix whose number is not a literal.
+fn in_column(e: &Expr) -> bool {
+    matches!(&e.k, EK::Field(c, ..) | EK::Index(c, _) if matches!(&c.k, EK::Call(n, ..) if n.starts_with("shader_at_mat")))
+}
 const LANES: [&str; 4] = ["x", "y", "z", "w"];
 
 /// The index `i` if it is a literal below `n`.

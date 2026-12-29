@@ -100,6 +100,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   config (TOML and .env), log, cli (options and generated `--help`).
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
+- `fs.is_link`, `fs.real`, `fs.link` (hard links), `fs.free_space`, and `fs.sync` for data that has to survive a power cut.
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
   shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml, OpenGL ES 3.2 and OpenGL 3.3 (`gl`) from gl.xml,
   and Objective-C on macOS (`objc`): objects (`objc.id`) released by the region that took them, blocks, classes, and
@@ -120,7 +121,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Packages of algorithms
 
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
-grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions and over planets; several agents, crowds and flocks).
+grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions, between round obstacles and over planets; several agents, crowds and flocks).
 Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of detail of a mesh), unwrap (lays meshes flat for light maps), and atlas (places pictures on the pages of a texture atlas).
 `fledge add https://github.com/chromealex/fledge --path packages/grid` installs one.
 
@@ -213,6 +214,7 @@ Measurements are in README.md and bench/*/README.md.
 - Release builds compile their C in parallel units, cache object files and keep the runtime as a precompiled header:
   rebuilding after a small change is quick.
 - Small functions of standard modules are inlined in all backends.
+- `long(x)` of a float is one instruction and a comparison in builds for x86-64, with the same results.
 - Small loops over `a[i*k+c]` with a literal `k`, and `a[c-i]`, run without a check per item, as those over `a[i+c]` do, and C compilers
   now make vectors of more of both. Small arrays of zeros are made several times as fast.
 - Objective-C callbacks no longer retain unused arguments or objects used only for `is_nil` and `key`.
@@ -232,6 +234,10 @@ Measurements are in README.md and bench/*/README.md.
   file may now give an error instead of a picture, or the reverse. Frames of Motion JPEG without Huffman tables are read
   with the standard tables; before, they came out grey.
 - `audio`: square, saw and triangle tones are made faster, with the same samples.
+- Release builds read a number made of bytes that lie side by side, `u64(b[i])|u64(b[i+1])<<8|...`, with one check and one load,
+  and `simd` loads and stores in a loop read the length and address of the array once.
+- `simd` loads and stores take `int(i)` of a long without a check of its own, and loops that read bytes of a text read its
+  length once.
 - Breaking: `audio.mix` of a stereo sound into a mono one takes the average of left and right; it took the left one only.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 - `regex`: groups by a bounded backtracker, search from an inner literal.

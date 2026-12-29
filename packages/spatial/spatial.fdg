@@ -31,6 +31,12 @@ fn at(p: Point) -> Box {
 	return Box { low: p, high: p }
 }
 
+// The box of all points at most r away along each axis, r up to LIMIT.
+fn around(p: Point, r: long) -> Box {
+	let l = LIMIT // l+l is more than a long holds
+	return box(max(p.x-r, -l), max(p.y-r, -l), max(p.z-r, -l), min(p.x, l-r)+r, min(p.y, l-r)+r, min(p.z, l-r)+r)
+}
+
 fn _in(a, b: long) -> bool {
 	return a>=-LIMIT&&a<=b&&b<=LIMIT
 }

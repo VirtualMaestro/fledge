@@ -30,8 +30,8 @@ enum Place {
     Local(String),
     /// `at` bytes into the registers of the uniform `name`; `index`: numbers of registers to add
     Uniform { name: String, at: u32, index: Vec<String> },
-    /// lane `lane` of the vector at the place
-    Lane(Box<Place>, Handle<Type>, String),
+    /// a lane of the vector at the place, which the pointer points to
+    Lane(Box<Place>, H, String),
 }
 
 /// A function being written.
@@ -764,6 +764,21 @@ impl<'a> W<'a> {
         }
     }
 
+    /// What the pointer `h` points to. A pointer to a column of a matrix has no handle.
+    fn target(&self, fun: &Fun<'a>, h: H) -> R<TypeInner> {
+        match fun.info[h].ty.inner_with(&self.m.types) {
+            TypeInner::Pointer { base, .. } => Ok(self.inner(*base).clone()),
+            TypeInner::ValuePointer { size: Some(size), scalar, .. } => Ok(TypeInner::Vector { size: *size, scalar: *scalar }),
+            _ => Err("internal error: a place without a type".into()),
+        }
+    }
+
+    /// The members of the struct that the pointer `h` points to
+    fn members(&mut self, fun: &Fun<'a>, h: H) -> R<Vec<String>> {
+        let t = self.pointee(fun, h).ok_or("internal error: a place without a type")?;
+        Ok(self.strukt(t)?.1.to_vec())
+    }
+
     /// The variables that a store through the pointer `h` writes, each with the conditions on the indices.
     fn stores(&mut self, fun: &Fun<'a>, h: H) -> R<Vec<(Vec<String>, String)>> {
         let (base, at) = match &fun.f.expressions[h] {
@@ -774,8 +789,8 @@ impl<'a> W<'a> {
                 _ => return Err("internal error: a store to a uniform".into()),
             },
         };
-        let t = self.pointee(fun, base).ok_or("internal error: a place without a type")?;
-        let n = match self.inner(t) {
+        let t = self.target(fun, base)?;
+        let n = match &t {
             TypeInner::Array { size: naga::ArraySize::Constant(n), .. } => n.get(),
             TypeInner::Vector { size, .. } | TypeInner::Matrix { columns: size, .. } => lanes(*size) as u32,
             _ => 0,
@@ -783,7 +798,7 @@ impl<'a> W<'a> {
         let mut out = vec![];
         for (cond, p) in self.stores(fun, base)? {
             match &at {
-                Err(k) if matches!(self.inner(t), TypeInner::Struct { .. }) => out.push((cond, format!("{p}.{}", self.strukt(t)?.1[*k as usize]))),
+                Err(k) if matches!(t, TypeInner::Struct { .. }) => out.push((cond, format!("{p}.{}", self.members(fun, base)?[*k as usize]))),
                 Err(k) => out.push((cond, format!("{p}[{k}]"))),
                 Ok(i) => out.extend((0..n).map(|k| ([&cond[..], &[format!("{i} == {k}")]].concat(), format!("{p}[{k}]")))),
             }
@@ -799,15 +814,15 @@ impl<'a> W<'a> {
                 None => return no("such a variable"),
             },
             Ex::AccessIndex { base, index } => {
-                let t = self.pointee(fun, *base).ok_or("internal error: a place without a type")?;
+                let t = self.target(fun, *base)?;
                 match self.place(fun, *base)? {
-                    Place::Local(p) => Place::Local(match self.inner(t) {
-                        TypeInner::Struct { .. } => format!("{p}.{}", self.strukt(t)?.1[*index as usize]),
+                    Place::Local(p) => Place::Local(match &t {
+                        TypeInner::Struct { .. } => format!("{p}.{}", self.members(fun, *base)?[*index as usize]),
                         TypeInner::Vector { .. } => format!("{p}.{}", ["x", "y", "z", "w"][*index as usize]),
                         _ => format!("{p}[{index}]"),
                     }),
                     Place::Uniform { name, at, index: i } => {
-                        let step = match self.inner(t) {
+                        let step = match &t {
                             TypeInner::Struct { members, .. } => members[*index as usize].offset,
                             TypeInner::Array { stride, .. } => stride * index,
                             TypeInner::Matrix { rows, .. } => column(*rows) * index,
@@ -820,9 +835,9 @@ impl<'a> W<'a> {
             }
             Ex::Access { base, index } => {
                 let i = self.expr(fun, *index)?;
-                let t = self.pointee(fun, *base).ok_or("internal error: a place without a type")?;
-                match (self.place(fun, *base)?, self.inner(t)) {
-                    (p, TypeInner::Vector { .. }) => Place::Lane(Box::new(p), t, i),
+                let t = self.target(fun, *base)?;
+                match (self.place(fun, *base)?, &t) {
+                    (p, TypeInner::Vector { .. }) => Place::Lane(Box::new(p), *base, i),
                     (Place::Local(p), _) => Place::Local(format!("{p}[{i}]")),
                     (Place::Uniform { name, at, index: mut all }, inner) => {
                         let stride = match inner {
@@ -899,12 +914,8 @@ impl<'a> W<'a> {
                 }
                 _ => return no("integers or bools in uniforms: its registers are floats (use float)"),
             },
-            Place::Lane(p, t, i) => {
-                let v = match *p {
-                    Place::Uniform { name, at, index } => self.read(&name, at, &index, t)?,
-                    Place::Local(p) => p,
-                    Place::Lane(..) => return Err("internal error: a lane of a lane".into()),
-                };
+            Place::Lane(p, vector, i) => {
+                let v = self.load(fun, *p, vector)?;
                 format!("{v}[{i}]")
             }
         })
