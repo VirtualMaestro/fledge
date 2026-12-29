@@ -1,0 +1,67 @@
+// Cases of plane_model.py: a name, then numbers. `;` divides lists.
+use geometry
+use plane
+
+fn nums(s: str) -> [f64] {
+	return map(filter(split(s, " "), x => x!=""), x => f64(x))
+}
+
+fn points(s: str) -> [geometry.Point] {
+	let w = map(filter(split(s, " "), x => x!=""), x => long(x))
+	return map(range(0, len(w)/2), i => geometry.Point { x: w[2*i], y: w[2*i+1] })
+}
+
+fn vecs(s: str) -> [plane.Vec] {
+	let w = nums(s)
+	return map(range(0, len(w)/2), i => plane.Vec { x: w[2*i], y: w[2*i+1] })
+}
+
+fn whole(p: [geometry.Point]?) -> str {
+	if let v = p { return join(map(v, q => str(q.x)+" "+str(q.y)), " ") }
+	return "none"
+}
+
+fn flat(p: [plane.Vec]) -> str {
+	return join(map(p, q => str(q.x)+" "+str(q.y)), " ")
+}
+
+fn ids(a: [int]?) -> str {
+	if let v = a { return join(map(v, x => str(x)), " ") }
+	return "none"
+}
+
+fn answer(name: str, a, b: str) -> str {
+	if name=="hull" { return whole(geometry.convex_hull(points(a))) }
+	if name=="line" { return whole(geometry.simplify(points(a))) }
+	if name=="cut" { return ids(geometry.triangulate(points(a))) }
+	if name=="meet" {
+		let p = points(a)
+		return str(geometry.segments_meet(p[0], p[1], p[2], p[3])??false)
+	}
+	if name=="in" {
+		let place = geometry.locate(points(a), points(b)[0])??geometry.Place.Outside
+		return match place {
+			geometry.Place.Outside => "0"
+			geometry.Place.Inside => "1"
+			geometry.Place.Boundary => "2"
+		}
+	}
+	if name=="thin" { return ids(plane.simplify(vecs(a), nums(b)[0])) }
+	if name=="clip" {
+		if let p = plane.clip(vecs(a), vecs(b)) { return flat(p) }
+		return "none"
+	}
+	if name=="cells" {
+		let c = vecs(b)
+		if let v = plane.voronoi(vecs(a), c[0], c[1]) { return join(map(v, p => flat(p)), ";") }
+		return "none"
+	}
+	return ids(plane.delaunay(vecs(a)))
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		print("= "+answer(w[0], w[1], w[2]))
+	}
+}

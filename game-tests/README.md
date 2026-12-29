@@ -238,3 +238,5 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   `minus` (branch `fix-huge`); with it 200,000 questions are right.
 - `graphs_model.py`, `kd_model.py`: `packages/graphs` with proofs of the best answer, and `spatial/kd` against looking at every
   point. Right but for flows above 1,000,000,000 (branch `fix-max-flow`).
+- `plane_model.py`: `geometry` and `geometry/plane` against exact fractions. `delaunay` had gaps and overlaps (branch
+  `fix-delaunay`), the rest is right.
