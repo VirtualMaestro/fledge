@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Value structs of random layouts, `@c` and plain, against the same code in C: cvalue_fuzz.py FLEDGE SEED COUNT
 Changes in place, copies, calls, options, closures, maps; as a program in every mode and as a library called from C."""
-import os, random, re, subprocess, sys
+import os, random, re, subprocess, sys, tempfile
 fl, seed, n = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+os.chdir(tempfile.mkdtemp())
 CT = {'i8': 'int8_t', 'i16': 'int16_t', 'u8': 'uint8_t', 'u16': 'uint16_t', 'u32': 'uint32_t', 'int': 'int32_t', 'long': 'int64_t', 'u64': 'uint64_t', 'f32': 'float', 'f64': 'double', 'bool': 'bool', 'E': 'E'}
 VEC = {'vec2': ('f32', 'xy'), 'vec3': ('f32', 'xyz'), 'vec4': ('f32', 'xyzw'), 'ivec2': ('int', 'xy'), 'ivec3': ('int', 'xyz'), 'ivec4': ('int', 'xyzw')}
 def leaves(t, D):
