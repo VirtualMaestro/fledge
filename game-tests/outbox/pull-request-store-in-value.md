@@ -38,8 +38,10 @@ Now all modes do what the spec says for `a[i] = e` and `m[k] = e`: the array or 
 
 The second look costs one check of the index or one lookup, and only where the right side calls something that may change the program's data. A small pass at the end of `prepare` (`values::changes`) finds that out for each function, so `ps[i].x += drag(ps[i].x)*dt` and `u.at += u.speed*dt` stay as they were, in the VM too.
 
-tests/ok/store_twice.fdg has eight tests, tests/store_gone.sh the errors in five modes. I found these with random programs whose operands write into what the other operands read; 1,500 of them now give the same in run, the VM, the tree interpreter and --release.
+tests/ok/store_twice.fdg has nine tests, tests/store_gone.sh the errors in five modes. I found these with random programs whose operands write into what the other operands read; 1,500 of them now give the same in run, the VM, the tree interpreter and --release.
 
-This stands on my pull request for vectors in the interpreter, so its commit is in here too.
+`m[i][j] = f(w)` and `m[i].y = f(w)` need the same second look, so I merged #131 (lanes of a matrix) in here: both change the same lines, and a merge by hand could lose it without an error. The last test in store_twice.fdg checks those. The commit of my pull request for vectors in the interpreter (#150) is in here as well.
+
+With claude/last-1229 only one line of tests/parts is in conflict: `store_gone.sh` belongs to the part `language`.
 
 Cheers
