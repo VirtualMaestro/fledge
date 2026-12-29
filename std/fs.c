@@ -10,6 +10,7 @@
 #ifndef _WIN32
 #include <dirent.h>
 #ifndef __wasi__
+#include <sys/file.h>
 #include <sys/statvfs.h>
 #endif
 #include <unistd.h>
@@ -807,6 +808,40 @@ int32_t fdg_fs_sync(const char *path) {
     int e = errno;
     close(f); errno = e;
     return r < 0 ? (int32_t)fs_fail() : 0;
+#endif
+}
+
+// Takes the file for this program alone, and makes it if it is not there: a handle for fdg_fs_unlock, -1 also when another
+// one has it. The system gives it back when the program ends, in whatever way. Child programs do not get it.
+int64_t fdg_fs_lock(const char *path) {
+    tn_cap_path(path, 1);
+#ifdef _WIN32
+    wchar_t *w = tn_wide(path);
+    if (!w) return fs_fail();
+    HANDLE h = CreateFileW(w, GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, 0);
+    int taken = h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION;
+    int r = fs_win(h != INVALID_HANDLE_VALUE), e = taken ? EBUSY : errno;
+    free(w); errno = e;
+    return r ? fs_fail() : (int64_t)(intptr_t)h;
+#elif defined(__wasi__)
+    errno = ENOTSUP;
+    return fs_fail();
+#else
+    int f = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+    if (f < 0) return fs_fail();
+    int r;
+    do r = flock(f, LOCK_EX | LOCK_NB); while (r < 0 && errno == EINTR);
+    if (!r) return f;
+    int e = errno == EWOULDBLOCK ? EBUSY : errno;
+    close(f); errno = e;
+    return fs_fail();
+#endif
+}
+void fdg_fs_unlock(int64_t lock) {
+#ifdef _WIN32
+    CloseHandle((HANDLE)(intptr_t)lock);
+#else
+    close((int)lock);
 #endif
 }
 
