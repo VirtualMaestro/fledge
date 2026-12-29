@@ -9316,11 +9316,20 @@ TN_VAR const char *tn_lib_prefix;      // of the functions of the library, as "g
 typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; struct tn_dels *dels; } tn_lib_arena;
 TN_TLS(tn_lib_arena, tn_lib_other, ) // the arena of the call before
 #define tn_lib_other TN_TL(tn_lib_other)
+// One value at a time: two in one register would be read before the store of the newer one is done, which waits.
+#define TN_LIB_SWAP(T, x, y) do { __typeof__(T) a_ = (x); __typeof__(T) b_ = (y); __asm__("" : "+r"(a_), "+r"(b_)); (x) = b_; (y) = a_; } while (0)
 static void tn_lib_swap(void) {
-    tn_lib_arena a = tn_lib_other;
-    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by, tn_loans, tn_ar.dels };
-    tn_cur = a.cur; tn_end = a.end; tn_now_chunk = a.chunk; tn_bigs = a.bigs; tn_lib_base = a.base;
-    tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans; tn_ar.dels = a.dels;
+    TN_LIB_SWAP(char *, tn_cur, tn_lib_other.cur);
+    TN_LIB_SWAP(char *, tn_end, tn_lib_other.end);
+    TN_LIB_SWAP(tn_chunk *, tn_now_chunk, tn_lib_other.chunk);
+    TN_LIB_SWAP(char *, tn_lib_base, tn_lib_other.base);
+    if (tn_bigs || tn_lib_other.bigs) TN_LIB_SWAP(tn_bigrec *, tn_bigs, tn_lib_other.bigs);
+    if (tn_loans || tn_lib_other.loans) TN_LIB_SWAP(struct tn_lent *, tn_loans, tn_lib_other.loans);
+    if (tn_ar.dels || tn_lib_other.dels) TN_LIB_SWAP(struct tn_dels *, tn_ar.dels, tn_lib_other.dels);
+    if (tn_lib_check) {
+        TN_LIB_SWAP(uint64_t, tn_lib_by_gen, tn_lib_other.gen);
+        TN_LIB_SWAP(const char *, tn_lib_by, tn_lib_other.by);
+    }
 }
 #ifdef TN_ASAN
 // for tn_old_check: is x in an arena of this thread that is set aside, or in one of a callback (those are never freed)?
@@ -9490,8 +9499,7 @@ TN_TLS(int, tn_lib_gmine, )
 #define tn_lib_gmine TN_TL(tn_lib_gmine)
 #define TN_LIB_LOOP "{\"code\":\"FDG1020\",\"message\":\"deadlock: the initial value of a global of the library calls the library again\"}"
 static void tn_lib_gset(void *x) { (void)x; tn_lib_globals(); }
-TN void tn_lib_globals_ready(void) {
-    if (!tn_lib_globals || __atomic_load_n(&tn_lib_gstate, __ATOMIC_ACQUIRE) == 2) return;
+TN_FAR void tn_lib_globals_set(void) {
     if (tn_lib_gmine) { memcpy(tn_err, TN_LIB_LOOP, sizeof TN_LIB_LOOP); tn_raise(); }
     for (;;) {
         int z = 0;
@@ -9517,64 +9525,63 @@ TN void tn_lib_globals_ready(void) {
     }
     __atomic_store_n(&tn_lib_gstate, 2, __ATOMIC_RELEASE);
 }
+TN_INLINE void tn_lib_globals_ready(void) {
+    if (__builtin_expect(tn_lib_globals && __atomic_load_n(&tn_lib_gstate, __ATOMIC_ACQUIRE) != 2, 0)) tn_lib_globals_set();
+}
 // A call from the host, or (top = 0) of a function value that C got: that one frees nothing, as the function value
 // itself is memory of an earlier call.
-TN void tn_lib_enter(tn_lib_frame *f, int top) {
-    // the usual call from the host: both arenas have a chunk and nothing to destroy
-    if (TN_LIKELY(top && tn_lib_ready && !tn_lib_check && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part)) {
-        tn_lib_arena *o = &tn_lib_other;
-        if (TN_LIKELY(tn_now_chunk && o->chunk && !tn_ar.dels && !o->dels)) {
-            char *cur = tn_cur, *end = tn_end, *base = tn_lib_base;
-            __typeof__(tn_now_chunk) chunk = tn_now_chunk;
-            __typeof__(tn_bigs) bigs = tn_bigs;
-            __typeof__(tn_loans) loans = tn_loans;
-            tn_cur = o->cur; tn_end = o->end; tn_lib_base = o->base; tn_now_chunk = o->chunk; tn_bigs = o->bigs; tn_loans = o->loans;
-            o->cur = cur; o->end = end; o->base = base; o->chunk = chunk; o->bigs = bigs; o->loans = loans;
-            if (tn_cur != tn_lib_base) tn_release(tn_lib_base);
-            f->mark = 0;
-            tn_lib_status = 0;
-            f->before = 0; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = 0; f->sides = tn_sides_now();
-            tn_lib_depth = 1;
-            tn_guard = &f->j;
-            return;
-        }
+TN_COLD TN_FAR void tn_lib_first(void) {
+    tn_lib_init();
+    tn_lib_ready = 1;
+    __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST); // a host thread can always go on, see tn_awake
+    if (tn_lib_check && tn_now_chunk) tn_cur = tn_end; // calls of a debug library start in chunks of their own
+    tn_lib_base = tn_mark();
+}
+TN_FAR void tn_lib_turn(void) {
+    tn_lib_swap();
+    if (tn_lib_check) {
+        tn_lib_retire();
+        tn_lib_by = tn_lib_fn;
+        tn_lib_by_gen = ++tn_lib_gen;
+    } else {
+        // an arena without a chunk gets one that stays: else the first memory of every call took it from the spare
+        // ones, and the next call gave it back
+        if (__builtin_expect(!tn_now_chunk, 0)) { tn_alloc(8); tn_lib_base = tn_mark(); }
+        tn_release(tn_lib_base);
     }
+    tn_del_close(-1);
+}
+// Inline, as small functions are called often: the arenas turn only after a call that left something in its own.
+TN_INLINE void tn_lib_enter(tn_lib_frame *f, int top) {
     // A function value can grow a captured map or array in another arena.
     // Use the same owner tracking as for callbacks from C (tn_outside).
-    if (!top) __atomic_store_n(&tn_cb_ran, 1, __ATOMIC_RELAXED);
-    if (!tn_lib_ready) {
-        tn_lib_init();
-        tn_lib_ready = 1;
-        __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST); // a host thread can always go on, see tn_awake
-        if (tn_lib_check && tn_now_chunk) tn_cur = tn_end; // calls of a debug library start in chunks of their own
-        tn_lib_base = tn_mark();
-    }
+    if (!top && !__atomic_load_n(&tn_cb_ran, __ATOMIC_RELAXED)) __atomic_store_n(&tn_cb_ran, 1, __ATOMIC_RELAXED);
+    if (__builtin_expect(!tn_lib_ready, 0)) tn_lib_first();
     // a thread of Fledge (a task, a worker of `parallel`, a module's) that reaches here through C holds live data
-    if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part) {
-        tn_lib_swap();
-        if (tn_lib_check) {
-            tn_lib_retire();
-            tn_lib_by = tn_lib_fn;
-            tn_lib_by_gen = ++tn_lib_gen;
-        } else {
-            // an arena without a chunk gets one that stays: else the first memory of every call took it from the spare
-            // ones, and the next call gave it back
-            if (__builtin_expect(!tn_now_chunk, 0)) { tn_alloc(8); tn_lib_base = tn_mark(); }
-            tn_release(tn_lib_base);
-        }
-        tn_del_close(-1);
-    }
+    if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part && (tn_cur != tn_lib_base || !tn_now_chunk || tn_ar.dels || tn_lib_check)) tn_lib_turn();
     f->mark = 0;
     tn_lib_status = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
-    if (tn_lib_depth) {
+    if (f->depth) {
         f->outer_slots = tn_cstr_nested;
         f->outer_next = tn_cstr_next;
         tn_cstr_nested = 0;
         tn_cstr_next = 0;
     }
-    tn_lib_depth++;
+    tn_lib_depth = f->depth + 1;
     tn_guard = &f->j;
+}
+TN_FAR void tn_lib_nested(tn_lib_frame *f) {
+    if (tn_cstr_nested) {
+        tn_cstr_clear(tn_cstr_nested);
+        free(tn_cstr_nested);
+    }
+    tn_cstr_nested = f->outer_slots;
+    tn_cstr_next = f->outer_next;
+}
+TN_INLINE void tn_lib_leave(tn_lib_frame *f) {
+    if (f->depth) tn_lib_nested(f);
+    tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign;
 }
 // A call from the host that gives a number, a bool or nothing: no one can hold its memory after it. So it works above
 // the result of the call before, in the same arena, and gives its memory back when it returns; the arenas do not take
@@ -9589,17 +9596,6 @@ TN_INLINE void tn_lib_enter_num(tn_lib_frame *f) {
         tn_lib_depth = 1;
         tn_guard = &f->j;
     } else tn_lib_enter(f, 1);
-}
-TN_INLINE void tn_lib_leave(tn_lib_frame *f) {
-    if (f->depth) {
-        if (tn_cstr_nested) {
-            tn_cstr_clear(tn_cstr_nested);
-            free(tn_cstr_nested);
-        }
-        tn_cstr_nested = f->outer_slots;
-        tn_cstr_next = f->outer_next;
-    }
-    tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign;
 }
 TN_INLINE void tn_lib_leave_num(tn_lib_frame *f) {
     if (TN_LIKELY(f->mark != 0)) {

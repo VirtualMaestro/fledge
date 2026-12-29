@@ -494,9 +494,6 @@ impl Gen<'_> {
         let ipt: String = ips.iter().map(|t| format!(", {t}")).collect();
         let call = format!("(({irt} (*)(void *{ipt}))*(void **)ctx)(ctx{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
         o.push_str("\ttn_lib_frame fr;\n");
-        if *r != K::Void {
-            let _ = writeln!(o, "\tvolatile {crt} r;\n\tmemset((void *)&r, 0, sizeof r);");
-        }
         o.push_str("\ttn_lib_enter(&fr, 0);\n\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
         if self.debug {
             let _ = writeln!(o, "\t\ttn_lib_chk(ctx, \"the ctx of a function value that C called\");");
@@ -510,13 +507,23 @@ impl Gen<'_> {
         if *r == K::Void {
             let _ = writeln!(o, "\t\t{call};\n\t\ttn_lib_ok();");
         } else {
-            let _ = writeln!(o, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};", self.cout(r, "x"));
+            let _ = writeln!(o, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\t{crt} r = {};", self.cout(r, "x"));
         }
-        o.push_str("\t\ttn_lib_leave(&fr);\n\t} else tn_lib_failed(&fr);\n");
-        o.push_str(if *r == K::Void { "}\n" } else { "\treturn r;\n}\n" });
+        o.push_str(&after(if *r == K::Void { "" } else { &crt }, "memset(&r, 0, sizeof r)", false));
         self.code.push_str(&o);
         n
     }
+}
+
+/// The end of a wrapper that has the result, a `ty`, in `r` ("": none): `none` sets `r` after a runtime error, `num`: what the
+/// call made is garbage now (tn_lib_leave_num).
+/// No variable lives across the jump, which would have to be volatile.
+fn after(ty: &str, none: &str, num: bool) -> String {
+    let leave = if num { "tn_lib_leave_num" } else { "tn_lib_leave" };
+    if ty.is_empty() {
+        return format!("\t\t{leave}(&fr);\n\t}} else tn_lib_failed(&fr);\n}}\n");
+    }
+    format!("\t\t{leave}(&fr);\n\t\treturn r;\n\t}}\n\ttn_lib_failed(&fr);\n\t{};\n\t{none};\n\treturn r;\n}}\n", decl(ty, "r"))
 }
 
 /// `int32_t n`, `void *p`
@@ -662,16 +669,6 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         let _ = writeln!(decls, "{sig};{doc}");
         // the wrapper
         let mut w = format!("{api} {} {{\n\ttn_lib_frame fr;\n", sigs[1]);
-        let plain_res = match &r {
-            Ret::Plain(K::Void) => false,
-            Ret::Plain(_) => true,
-            _ => false,
-        };
-        if plain_res {
-            let _ = writeln!(w, "\t{rty} r;");
-        } else if !matches!(r, Ret::Plain(_)) {
-            w.push_str("\tint32_t r;\n");
-        }
         if lib.debug {
             let _ = writeln!(w, "\ttn_lib_fn = \"{cname}\";");
         }
@@ -726,11 +723,11 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
                 let _ = writeln!(w, "\t\t{call};\n\t\ttn_lib_ok();");
             }
             Ret::Plain(k) => {
-                let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};", g.cout(k, "x"));
+                let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\t{} = {};", decl(&rty, "r"), g.cout(k, "x"));
             }
             Ret::Opt(k, e) | Ret::Res(k, e, _) => {
                 let value = p.enums[*e].value;
-                let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();");
+                let _ = writeln!(w, "\t\tint32_t r;\n\t\t{irt} x = {call};\n\t\ttn_lib_ok();");
                 let tag = if value { "x.tag".to_string() } else { "((tn_enum *)x)->tag".into() };
                 let payload = |v: usize| if value { format!("x.v{v}_0") } else { format!("((V{e}_{v} *)x)->f0") };
                 let mut body = String::new();
@@ -762,15 +759,11 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
                 }
             }
         }
-        let leave = if num { "tn_lib_leave_num" } else { "tn_lib_leave" };
-        // r is set in both ways, so it need not survive the jump
-        let bad = if plain_res { " memset(&r, 0, sizeof r);" } else if matches!(r, Ret::Plain(_)) { "" } else { " r = 101;" };
-        let _ = write!(w, "\t\t{leave}(&fr);\n\t}} else {{ tn_lib_failed(&fr);{bad} }}\n");
-        if matches!(r, Ret::Plain(K::Void)) {
-            w.push_str("}\n");
-        } else {
-            w.push_str("\treturn r;\n}\n");
-        }
+        w.push_str(&match &r {
+            Ret::Plain(K::Void) => after("", "", num),
+            Ret::Plain(_) => after(&rty, "memset(&r, 0, sizeof r)", num),
+            _ => after(&rty, "r = 101", num),
+        });
         wraps.push_str(&w);
     }
     // the header

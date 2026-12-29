@@ -59,6 +59,8 @@ for kind in static shared; do
     # the DLL is found next to the program on Windows
     $cc $flags -I"$out" host.c $link -pthread -o "$out/host" > "$dir/log" 2>&1 || { fail "$kind: C host does not build: $(head -c 1500 "$dir/log")"; continue; }
     check "$kind C host" "$out/host" want.txt
+    $cc $flags -I"$out" calls.c $link -pthread -o "$out/calls" > "$dir/log" 2>&1 || fail "$kind: calls.c does not build: $(head -c 1500 "$dir/log")"
+    check "$kind small calls" "$out/calls" want_calls.txt
     if [ -n "$cxx" ]; then
         $cxx -std=c++11 $flags -I"$out" host.cpp $link -pthread -o "$out/hostpp" > "$dir/log" 2>&1 || { fail "$kind: C++ host does not build: $(head -c 1500 "$dir/log")"; continue; }
         check "$kind C++ host" "$out/hostpp" want_cpp.txt
