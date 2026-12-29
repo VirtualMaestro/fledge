@@ -1916,10 +1916,10 @@ impl E<'_> {
             k => !matches!(k, EK::Int(_)),
         }
     }
-    /// For FXC: whether the place `e`, or its lane or column `at` (or lane of a column), is in a local and has a lane or a column that is known
-    /// only when the shader runs. FXC cannot write there (X3500).
+    /// For FXC: whether the place `e`, or its lane or column `at` (or lane of a column), is in a local and has a lane
+    /// or a column that is known only when the shader runs. FXC cannot write there (X3500). hlsl3.rs has its own way.
     fn moving_lane(&self, mut e: &Expr, at: &[Expr]) -> bool {
-        if !matches!(self.t, Target::HlslFxc(_)) {
+        if self.t != Target::HlslFxc(50) {
             return false;
         }
         let mut y = at.iter().any(Self::moving);
