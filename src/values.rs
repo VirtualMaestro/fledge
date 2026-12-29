@@ -270,6 +270,22 @@ pub fn copies(p: &mut Prog) {
         c.block(&mut f.body);
     }
 }
+/// The same for vectors and matrices, which are values everywhere (spec/shaders.md). Only the interpreter needs it:
+/// src/shader/lower.rs copies them where it knows the type, but not in `{1: v}`, `c ? v : w`, `At(v)` or what `m[k]`,
+/// `pop(xs)` and an option give.
+/// None if the program has none.
+pub fn vector_copies(p: &Prog) -> Option<Prog> {
+    let bv: Vec<bool> = p.structs.iter().map(|s| is_vector(&s.name)).collect();
+    if !bv.contains(&true) {
+        return None;
+    }
+    let mut p = p.clone();
+    let c = Copies { bv: &bv };
+    for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
+        c.block(&mut f.body);
+    }
+    Some(p)
+}
 
 struct Copies<'a> {
     bv: &'a [bool],
@@ -367,6 +383,8 @@ impl Copies<'_> {
                     if Some(k) == kept { self.own(x) } else { self.expr(x) }
                 }
             }
+            // the prelude of shaders reads its arguments, or changes the first one in place
+            EK::Call(n, _, a, Callee::User(_)) if n.starts_with("shader_") => a.iter_mut().for_each(|x| self.expr(x)),
             EK::Call(_, _, a, _) | EK::Array(a) | EK::Variant(_, _, a) | EK::Closure(_, a) => a.iter_mut().for_each(|x| self.own(x)),
             EK::Fmt(a) => a.iter_mut().for_each(|x| self.expr(x)),
             EK::CallFn(g, a) => {
