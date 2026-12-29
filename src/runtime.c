@@ -933,6 +933,10 @@ static void tn_stack_again(void) { if (tn_over && _resetstkoflw()) tn_over = 0; 
 static void tn_left_free(void);
 // first in every place that a runtime error jumps to: frees what a copy left that a stack overflow ended, too
 static void tn_caught(void) { tn_stack_again(); tn_left_free(); }
+// The guard below the stack of a thread (std/jobs.c and others have the same): as wide as the gap in tn_is_overflow,
+// because a function may have arrays there (src/own.rs, `on_stack`), and a C compiler joins the frames of functions
+// that it puts into each other. None may step over it.
+#define TN_GUARD ((size_t)1 << 20)
 #ifdef __wasi__ // wasm has no signals: a stack overflow there is a trap of the engine
 #define tn_stack_note() ((void)0)
 #else
@@ -988,10 +992,6 @@ static int tn_is_overflow(uintptr_t at, uintptr_t sp) {
     if (hi && (!sp || (sp + gap >= lo && sp <= hi))) return at + gap >= lo && at < (hi - lo < gap ? hi : lo + gap);
     return at + gap >= sp && at < sp + gap;
 }
-// The guard below the stack of a thread (std/jobs.c and others have the same): as wide as the gap above, because a function
-// may have arrays there (src/own.rs, `on_stack`), and a C compiler joins the frames of functions that it puts into each
-// other. None may step over it.
-#define TN_GUARD ((size_t)1 << 20)
 static size_t tn_cat(char *o, size_t k, size_t cap, const char *s, char end) {
     while (*s && *s != end && k + 1 < cap) o[k++] = *s++;
     o[k] = 0;
