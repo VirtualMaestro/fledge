@@ -1,0 +1,20 @@
+use encoding
+use random
+use unicode
+use url
+
+fn main() {
+	for l in split(read_file("in.txt"), "\n") {
+		let p = split(l, " ")
+		if len(p)<2 { continue }
+		let d = encoding.from_hex(p[1])?
+		if p[0]=="u" { print(encoding.hex(url.decode_loose(d))) }
+		if p[0]=="b" { print(encoding.hex(unicode.from_utf16(d, true))) }
+		if p[0]=="l" { print(encoding.hex(unicode.from_utf16(d, false))) }
+		if p[0]=="m" {
+			var x = u64(0)
+			for i in 0..len(d) { x = x*256+u64(d[i]) }
+			print(random.mix(x))
+		}
+	}
+}
