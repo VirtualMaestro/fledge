@@ -3,11 +3,21 @@
 
 const _MASK: long = 0xffffffff
 
+const _ACROSS: long = 374761393
+const _DOWN: long = 668265263
+const _SEED: long = 2246822519
+
+fn _mixed(sum: long) -> long {
+	unchecked {
+		let h = sum&_MASK
+		let k = ((h^h>>13)*1274126177)&_MASK
+		return k^k>>16
+	}
+}
+
 // 32 random bits of a cell. A seed has 32 bits as well, higher ones are left out.
 fn hash(x, y: int, seed: long) -> long {
-	var h = ((long(x)&_MASK)*374761393+(long(y)&_MASK)*668265263+(seed&_MASK)*2246822519)&_MASK
-	h = ((h^h>>13)*1274126177)&_MASK
-	return h^h>>16
+	unchecked { return _mixed(long(x)*_ACROSS+long(y)*_DOWN+(seed&_MASK)*_SEED) }
 }
 
 // A random number of a cell, from 0 to 1, both included.
@@ -17,7 +27,14 @@ fn chance(x, y: int, seed: long) -> f32 {
 
 // The cell from 0 to period-1 that has the place of cell i.
 fn wrap(i, period: int) -> int {
+	if i>=0&&i<period { return i }
 	return (i%period+period)%period
+}
+
+// The whole number below x.
+fn _below(x: f32) -> int {
+	let i = int(x)
+	return f32(i)>x ? max(i, -2147483647)-1 : i
 }
 
 // Smoothly joined random numbers, from 0 to 1.
@@ -25,8 +42,8 @@ fn value(u, v: f32, period: int, seed: long) -> f32 {
 	assert period>=1
 	let x = u*f32(period)
 	let y = v*f32(period)
-	let x0 = int(floor(x))
-	let y0 = int(floor(y))
+	let x0 = _below(x)
+	let y0 = _below(y)
 	let fx = x-f32(x0)
 	let fy = y-f32(y0)
 	let sx = fx*fx*(3.0-2.0*fx)
@@ -35,11 +52,18 @@ fn value(u, v: f32, period: int, seed: long) -> f32 {
 	let right = left+1<period ? left+1 : 0
 	let top = wrap(y0, period)
 	let low = top+1<period ? top+1 : 0
-	let a = chance(left, top, seed)
-	let b = chance(right, top, seed)
-	let c = chance(left, low, seed)
-	let d = chance(right, low, seed)
-	return a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy
+	unchecked { // as `chance` of the four, whose sums have parts in common
+		let above = long(top)*_DOWN+(seed&_MASK)*_SEED
+		let below = long(low)*_DOWN+(seed&_MASK)*_SEED
+		let one = long(left)*_ACROSS
+		let two = long(right)*_ACROSS
+		let n = vec4(_share(one+above), _share(two+above), _share(one+below), _share(two+below))/f32(0xffffff)
+		return n.x+(n.y-n.x)*sx+(n.z-n.x)*sy+(n.x-n.y-n.z+n.w)*sx*sy
+	}
+}
+
+fn _share(sum: long) -> f32 {
+	return f32(int(_mixed(sum)&0xffffff))
 }
 
 // The mean of `octaves` of them, each with cells half as large and half as strong as the one before: 1 to 16, `period` times their sizes below 2^30.
@@ -61,8 +85,8 @@ fn cells(u, v: f32, period: int, seed: long) -> f32 {
 	assert period>=1
 	let x = u*f32(period)
 	let y = v*f32(period)
-	let ix = int(floor(x))
-	let iy = int(floor(y))
+	let ix = _below(x)
+	let iy = _below(y)
 	var best: f32 = 8.0
 	for cy in iy-1..iy+2 {
 		for cx in ix-1..ix+2 {
