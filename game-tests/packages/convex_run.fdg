@@ -1,0 +1,40 @@
+// Pairs of bodies of convex_model.py: tolerance rounds;points;points.
+use convex
+use space
+
+fn vecs(s: str) -> [space.Vec] {
+	let w = map(split(s, " "), x => f64(x))
+	return map(range(0, len(w)/3), i => space.vec(w[3*i], w[3*i+1], w[3*i+2]))
+}
+
+fn name(r: convex.Relation) -> str {
+	return match r {
+		convex.Relation.Apart => "A"
+		convex.Relation.Together => "T"
+		convex.Relation.Unknown => "U"
+	}
+}
+
+fn v(p: space.Vec) -> str {
+	return str(p.x)+" "+str(p.y)+" "+str(p.z)
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let o = split(w[0], " ")
+		let t = f64(o[0])
+		let rounds = int(o[1])
+		let a = vecs(w[1])
+		let b = vecs(w[2])
+		var out = "= "
+		if let r = convex.relation(a, b, t, rounds) { out += name(r) }
+		if let g = convex.distance(a, b, t, rounds) { out += ";"+name(g.relation)+" "+str(g.distance)+" "+v(g.a)+" "+v(g.b) }
+		if let c = convex.contact(a, b, t, rounds) { out += ";"+name(c.relation)+" "+str(c.depth)+" "+v(c.normal)+" "+v(c.a)+" "+v(c.b)+" "+str(c.points) }
+		if len(a)==3&&len(b)==3 {
+			let x = space.Triangle { a: a[0], b: a[1], c: a[2] }
+			if let r = convex.triangles_meet(x, space.Triangle { a: b[0], b: b[1], c: b[2] }) { out += ";"+name(r) }
+		}
+		print(out)
+	}
+}

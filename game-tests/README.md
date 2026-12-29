@@ -240,3 +240,5 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   point. Right but for flows above 1,000,000,000 (branch `fix-max-flow`).
 - `plane_model.py`: `geometry` and `geometry/plane` against exact fractions. `delaunay` had gaps and overlaps (branch
   `fix-delaunay`), the rest is right.
+- `convex_model.py`: `geometry/convex` against the hull of all differences (needs numpy and scipy). No wrong answer, but contacts
+  without points or `Unknown` (branch `fix-contact-points`).
