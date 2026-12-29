@@ -100,6 +100,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   config (TOML and .env), log, cli (options and generated `--help`).
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
+- `fs.is_link`, `fs.real`, `fs.link` (hard links), `fs.free_space`, and `fs.sync` for data that has to survive a power cut.
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
   shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml, OpenGL ES 3.2 and OpenGL 3.3 (`gl`) from gl.xml,
   and Objective-C on macOS (`objc`): objects (`objc.id`) released by the region that took them, blocks, classes, and
@@ -196,6 +197,8 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - With GCC (computers without clang) programs are a third smaller and build a third faster: the text of runtime errors is
   no longer in every function with a check.
 - Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
+- `@c value struct`: a value struct with its fields in the order of C, so arrays of structs that a C++ program already has are read and
+  changed in place, whatever their size.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).

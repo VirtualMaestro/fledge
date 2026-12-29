@@ -9,7 +9,7 @@ test "paths" {
 
 test "folders and files" {
 	let d = fs.temp_dir()?
-	assert fs.is_dir(d)&&!fs.is_link(d)&&!fs.is_link(fs.join(d, "no"))&&len(fs.list(d)?)==0
+	assert fs.is_dir(d)&&len(fs.list(d)?)==0
 	fs.make_dir(fs.join(d, "a/b/c"))?
 	fs.make_dir(fs.join(d, "a/b"))?
 	write_file(fs.join(d, "a/x.txt"), "hello")
@@ -157,6 +157,19 @@ test "lines of a file one by one" {
 		assert fs.err(d)=="fs: cannot read "+dir+": Is a directory"
 		fs.remove(dir)?
 	}
+}
+
+test "on the disk" {
+	let d = fs.temp_dir()?
+	let f = fs.join(d, "a.txt")
+	fs.write(f, "kept")?
+	fs.sync(f)?
+	assert read_file(f)=="kept"
+	assert !fs.is_link(f)&&!fs.is_link(d)&&!fs.is_link(fs.join(d, "none"))
+	if let _ = fs.sync(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot sync ") }
+	if let _ = fs.free_space(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot read the free space of ") }
+	if let _ = fs.real(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot resolve ") }
+	fs.remove(d)?
 }
 
 test "errors" {
