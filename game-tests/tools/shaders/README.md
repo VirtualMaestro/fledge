@@ -12,6 +12,8 @@ Each tool makes shaders, runs them on the CPU with `fledge run` and on a target,
 | `old_fuzz.py COMPILER SEED N` | random fragment shaders for Direct3D 9 (hlsl30) through the real FXC; `asm3.py` runs the ps_3_0 assembly |
 | `loop3.py COMPILER SEED N KIND` | the same, small loops; KIND of the exits: break, continue, return, all, none |
 | `es_fuzz.py COMPILER SEED N` | the shaders of `old_fuzz.py` on OpenGL ES of the machine (Mesa) through EGL; `TARGET=webgl2` or `glsl` |
+| `vary_fuzz.py COMPILER SEED N` | random vertex attributes, values between the stages and color outputs, on OpenGL ES |
+| `link_fuzz.py COMPILER SEED N` | the same pairs through the real FXC: are the registers of both stages the same? |
 | `layout3.py COMPILER SEED N` | random uniform structs for Direct3D 9 |
 | `storefuzz.py SEED N` | the same as HLSL alone, without Fledge; `VAR=` tries ways round the bug of FXC |
 | `gpu_pack.py` | runs what `PACK=DIR` wrote, on another machine: Metal, DXC with WARP, FXC with Direct3D 11 |
