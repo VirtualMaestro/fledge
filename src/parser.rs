@@ -2069,7 +2069,7 @@ impl Parser {
     /// Is the `?` here the one of `c ? a : b`, and not `f(x)?`? A value follows on the same line, and then a `:`
     /// before the expression ends.
     fn at_ternary(&self) -> bool {
-        let starts = |t: &Tok| !t.nl && matches!(t.t, T::Id(_) | T::Int(_) | T::Float(_) | T::Str(_) | T::Fmt(..) | T::Kw("true" | "false") | T::P("(" | "[" | "!" | "-" | "~"));
+        let starts = |t: &Tok| !t.nl && matches!(t.t, T::Id(_) | T::Int(_) | T::Float(_) | T::Str(_) | T::Fmt(..) | T::Kw("true" | "false") | T::P("(" | "[" | "{" | "!" | "-" | "~"));
         if !starts(self.next()) {
             return false;
         }
