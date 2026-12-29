@@ -2288,6 +2288,16 @@ impl<'a> Walk<'a> {
                 self.sites.push(Site { stmt: s, once: None, push: None, call: Some(e), args, lent, around: around.to_vec(), root: None, whole: false, into: None, value: e, key: None, boxed: false, text: false, place: None });
             }
         }
+        match &e.k {
+            // `sum(rows, row => stash(w, row))`: row is as old as rows, and no other parameter of an inline function is old
+            EK::Call(_, _, a, Callee::Builtin(_)) => {
+                if let ([a, .., Expr { k: EK::Fun(v, _), .. }], Ty::Arr(_)) = (&a[..], a.first().map_or(&Ty::Void, |x| &x.ty)) {
+                    if let [x] = &v[..] { self.items.insert(x.2, a); }
+                }
+            }
+            EK::Fun(v, _) => v.iter().for_each(|x| { self.decl.entry(x.2).or_insert_with(|| around.to_vec()); }),
+            _ => {}
+        }
         parts(e, &mut |x| self.calls(s, x, around));
     }
     /// The arena that takes the stores of a site: the saved arena of a keep loop (an index into `keep`), or the
@@ -2868,6 +2878,8 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
             EK::Var(_, x) => *x != v,
             EK::Field(..) | EK::Index(..) if mine(e) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, at, values),
             EK::Fun(..) => none(e, v),
+            // `sum(rows, row => stash(w, row))` gives the items to a function, which may keep them
+            EK::Call(_, _, a, Callee::Builtin(B::Sum)) if a.len() > 1 && mine(&a[0]) && !matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) => false,
             EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push | B::Insert | B::Join | B::Contains | B::Has | B::Sum | B::Sort | B::Reverse)) => {
                 a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values) } else { uses(x, v, at, values) })
             }
