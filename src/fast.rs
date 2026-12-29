@@ -1167,7 +1167,8 @@ impl C<'_> {
         let guard = format!("{delta} > 0 && {end} - 1 + {delta} <= INT32_MAX && {fits}");
         Some((guard, sure, step as *const Expr))
     }
-    /// For a small innermost loop `for v in a..b`: the condition under which all its items `x[v + c]` are in range.
+    /// For a small innermost loop `for v in a..b`: the condition under which all its items `x[v + c]` and
+    /// `x[v * k + c]`, with a literal k, are in range; k is -1 in `x[c - v]`.
     /// The loop then stands twice, and the one for this case has no checks, which lets C compilers use vectors.
     pub fn in_range(&mut self, v: usize, a: &str, b: &str, body: &[Stmt], s: &Steady) -> Option<(String, Sure)> {
         if !s.inner || s.size > 150 {
@@ -1186,7 +1187,8 @@ impl C<'_> {
                 continue;
             }
             let mut need = vec![];
-            let Some(c) = self.offset(i, v, (a, b), &changed, &mut need) else { continue };
+            let Some((c, k)) = self.offset(i, v, (a, b), &changed, &mut need) else { continue };
+            let (a, b) = span(k, a, b);
             let (len, data) = match &x.k {
                 EK::Var(_, a) if !changed.contains(a) => match self.head(&format!("v{a}")) {
                     Some(h) => (format!("l{h}"), format!("d{h}")),
@@ -1219,25 +1221,59 @@ impl C<'_> {
         }
         (!sure.is_empty()).then(|| (tests.join(" && "), sure))
     }
-    /// The c in `v + c`, as 64 bits. `need` gets the conditions for no overflow in between for v from a to b-1.
-    fn offset(&mut self, e: &Expr, v: usize, (a, b): (&str, &str), changed: &HashSet<usize>, need: &mut Vec<String>) -> Option<String> {
+    /// The c, as 64 bits, and the k in `v * k + c`. `need` gets the conditions for no overflow in between for v from a to b-1.
+    fn offset(&mut self, e: &Expr, v: usize, (a, b): (&str, &str), changed: &HashSet<usize>, need: &mut Vec<String>) -> Option<(String, i64)> {
         if !matches!(e.ty, Ty::Int | Ty::Long) {
             return None;
         }
         let (op, x, c, l, r) = match &e.k {
-            EK::Var(_, id) if *id == v => return Some("INT64_C(0)".into()),
+            EK::Var(_, id) if *id == v => return Some(("INT64_C(0)".into(), 1)),
             EK::Widen(x) => return self.offset(x, v, (a, b), changed, need),
             EK::Bin(op @ (Op::Add | Op::Sub), l, r) if constant(r, changed) => (*op, l, r, l, r),
             EK::Bin(Op::Add, l, r) if constant(l, changed) => (Op::Add, r, l, l, r),
+            // backwards, as in `x[n - 1 - i]`
+            EK::Bin(Op::Sub, l, r) if constant(l, changed) => {
+                let (x, k) = self.offset(r, v, (a, b), changed, need)?;
+                let c = self.fixed(l, need);
+                let t = self.tmp(&Ty::Long, format!("{c} - {x}"));
+                if overflows(Op::Sub, &e.ty, l.rg, r.rg) {
+                    let (a, b) = span(-k, a, b);
+                    need.push(format!("tn_fits_int({t}, {a}, {b})"));
+                }
+                return Some((t, -k));
+            }
+            // ints only: with k below 2^16 nothing here leaves 64 bits
+            EK::Bin(Op::Mul, l, r) if e.ty == Ty::Int => {
+                let (x, by) = match (&l.k, &r.k) {
+                    (_, EK::Int(by)) => (l, *by as i64),
+                    (EK::Int(by), _) => (r, *by as i64),
+                    _ => return None,
+                };
+                if !(1..1 << 8).contains(&by) {
+                    return None;
+                }
+                let (c, k) = self.offset(x, v, (a, b), changed, need)?;
+                let k = k * by;
+                if k.abs() >= 1 << 16 {
+                    return None;
+                }
+                let t = self.tmp(&Ty::Long, format!("{c} * {by}"));
+                if overflows(Op::Mul, &e.ty, l.rg, r.rg) {
+                    let (a, b) = span(k, a, b);
+                    need.push(format!("tn_fits_int({t}, {a}, {b})"));
+                }
+                return Some((t, k));
+            }
             _ => return None,
         };
-        let x = self.offset(x, v, (a, b), changed, need)?;
+        let (x, k) = self.offset(x, v, (a, b), changed, need)?;
+        let (a, b) = span(k, a, b);
         let c = self.fixed(c, need);
         let t = self.tmp(&Ty::Long, format!("{x} {} {c}", if op == Op::Add { "+" } else { "-" }));
         if overflows(op, &e.ty, l.rg, r.rg) {
             need.push(format!("tn_fits_int({t}, {a}, {b})"));
         }
-        Some(t)
+        Some((t, k))
     }
     /// The value of a `constant`, as 64 bits. `need` gets the conditions for no overflow.
     fn fixed(&mut self, e: &Expr, need: &mut Vec<String>) -> String {
@@ -1293,6 +1329,16 @@ impl C<'_> {
         self.line(format!("tn_arr *r{n} = {a}; int64_t l{n} = r{n} ? r{n}->len : 0; void *d{n} = r{n} ? r{n}->p : 0;"));
         (format!("l{n}"), format!("d{n}"))
     }
+}
+/// Where `v * k` begins and ends for v from a to b-1: the least value, and one more than the greatest.
+fn span(k: i64, a: &str, b: &str) -> (String, String) {
+    if k == 1 {
+        return (a.into(), b.into());
+    }
+    if k < 0 {
+        return (format!("((int64_t)({b}) - 1) * {k}"), format!("(int64_t)({a}) * {k} + 1"));
+    }
+    (format!("(int64_t)({a}) * {k}"), format!("((int64_t)({b}) - 1) * {k} + 1"))
 }
 /// Int variables that a small innermost loop only counts: every change in its body is `v += k` or `v -= k`
 /// with a literal k, all of one sign, and v is declared before the loop. Gives each with the most it changes

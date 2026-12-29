@@ -53,6 +53,7 @@ struct _Mesh {
 	slopes: [simd.f32x4] // how each value changes over the triangles around a point
 	values: [f32]
 	count: int // values of a point
+	scale: f32 // what an error of 1.0 is
 }
 
 value struct _Errors {
@@ -86,15 +87,39 @@ fn _low(points: [Point]) -> Point {
 fn reduce(points: [Point], triangles: [int], wanted: int, limit: f32, options: Options) -> Result {
 	let list = copy(triangles)
 	if len(points)==0||len(list)==0 { return Result { triangles: list, error: 0.0 } }
-	let m = _mesh(points, list, options)
-	let scale: f32 = options.absolute ? size(points) : 1.0
+	return _reduce(_mesh(points, list, options), list, wanted, limit)
+}
+
+// What `reduce` finds out about a mesh before the first triangle goes: for several tries at the same mesh.
+struct Prepared {
+	mesh: _Mesh?
+	triangles: [int]
+}
+
+fn prepare(points: [Point], triangles: [int], options: Options) -> Prepared {
+	let list = copy(triangles)
+	return Prepared { mesh: len(points)==0||len(list)==0 ? none : _mesh(points, list, options), triangles: list }
+}
+
+// The same as `reduce` of that mesh. It can be asked again with other numbers.
+fn reduce_prepared(p: Prepared, wanted: int, limit: f32) -> Result {
+	let list = copy(p.triangles)
+	if let m = p.mesh {
+		return _reduce(_Mesh { points: m.points, same: m.same, ring: m.ring, kind: m.kind, after: copy(m.after), before: copy(m.before), start: m.start, ends: m.ends,
+			shape: copy(m.shape), look: copy(m.look), slopes: copy(m.slopes), values: m.values, count: m.count, scale: m.scale }, list, wanted, limit)
+	}
+	return Result { triangles: list, error: 0.0 }
+}
+
+fn _reduce(m: _Mesh, list: [int], wanted: int, limit: f32) -> Result {
+	let scale = m.scale
 	let most = limit*limit/(scale*scale)
 	var error: f32 = 0.0
 	let moves = array(len(list)/2+1, _Move { from: 0, to: 0, error: 0.0 })
 	var keys: [int] = []
 	var order: [int] = []
-	let to = range(0, len(points))
-	let done = array(len(points), false)
+	let to = range(0, len(m.points))
+	let done = array(len(m.points), false)
 	while len(list)>wanted*3 {
 		_connect(m, list, m.same)
 		let count = _moves(m, list, moves)
@@ -128,7 +153,7 @@ fn _mesh(points: [Point], list: [int], o: Options) -> _Mesh {
 	let scaled = map(points, p => simd.f32x4((p.x-low.x)*scale, (p.y-low.y)*scale, (p.z-low.z)*scale, 1.0))
 	let none = simd.f32x4_splat(0.0)
 	let zero = _Quadric { own: none, mixed: none, line: none }
-	let m = _Mesh { points: scaled, same: _same(points), ring: range(0, n), kind: array(n, Free), after: array(n, -1), before: array(n, -1), start: array(n+2, 0), ends: array(len(list), _Ends { next: 0, prev: 0 }), shape: array(n, zero), look: array(k>0 ? n : 0, zero), slopes: array(n*k, none), values: array(n*k, f32(0.0)), count: k }
+	let m = _Mesh { points: scaled, same: _same(points), ring: range(0, n), kind: array(n, Free), after: array(n, -1), before: array(n, -1), start: array(n+2, 0), ends: array(len(list), _Ends { next: 0, prev: 0 }), shape: array(n, zero), look: array(k>0 ? n : 0, zero), slopes: array(n*k, none), values: array(n*k, f32(0.0)), count: k, scale: o.absolute ? all : 1.0 }
 	for i in 0..n {
 		let r = m.same[i]
 		if r!=i {
@@ -626,6 +651,20 @@ test "an error as a distance" {
 	assert len(far.triangles)==len(part.triangles)
 	assert abs(far.error-part.error*8.0)<0.00001
 	assert len(reduce(points, _square(8), 10, 0.0001, o).triangles)>len(far.triangles)
+}
+
+test "several tries at a mesh that is prepared once" {
+	let points = map(range(0, 81), i => Point { x: f32(i%9), y: f32(i/9), z: f32(i*i%7)*0.1 })
+	let o = plain()
+	o.values = map(range(0, 81), i => f32(i%5))
+	o.weights = [0.1]
+	let p = prepare(points, _square(8), o)
+	for limit in [0.01, 0.1, 0.05] {
+		let a = reduce(points, _square(8), 20, f32(limit), o)
+		let b = reduce_prepared(p, 20, f32(limit))
+		assert len(a.triangles)==len(b.triangles)&&a.error==b.error
+		for k in 0..len(a.triangles) { assert a.triangles[k]==b.triangles[k] }
+	}
 }
 
 test "a colour can keep a point" {

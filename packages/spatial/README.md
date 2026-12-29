@@ -40,7 +40,7 @@ world leave z at 0. Ids are any `long`. Answers are ids in ascending order; `nea
 | `spatial/bricks` | values in the cells of a very large space | `bricks(empty)`, `set`, `value`, `within`, `ray` |
 | `spatial/changes` | what began and ended between two answers; who is near enough to hear of what | `changes`, `of_ids`, `heard` |
 | `spatial/kd` | points with f64 coordinates that stay | `tree(points)`, `within`, `nearest` |
-| `spatial/curve` | cells in an order that keeps neighbours together | `morton`, `hilbert`, `morton_cell`, `hilbert_cell` |
+| `spatial/curve` | cells in an order that keeps neighbours together | `morton`, `morton3` (three axes, faster), `hilbert`, `morton_cell`, `hilbert_cell` |
 
 `fledge outline` on a module lists everything with its types. A function that makes something gives `none` for values
 that are not valid; `put`, `update` and `refit` say `false` and change nothing; a question gives an empty list.

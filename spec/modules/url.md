@@ -11,6 +11,7 @@ Addresses of the web: parts, query strings and percent-encoding, by RFC 3986: `u
 | `url.resolve(base, ref)` | ref read relative to base, as a browser does with a link: `str!` |
 | `url.encode(s)` | s with every byte but `A-Z a-z 0-9 - . _ ~` as `%XX` |
 | `url.decode(s)` | s with `%XX` as bytes: `str!` |
+| `url.decode_loose(s)` | the same, but a `%` without two hex digits stays as it is, as in browsers: `str` |
 | `url.parse_query(q)` | `"a=1&b=x+y"` as a map `{"a": "1", "b": "x y"}`, decoded: `{str: str}!` |
 | `url.encode_query(m)` | a map as a query string, keys in the order of the map |
 

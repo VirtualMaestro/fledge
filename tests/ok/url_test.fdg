@@ -99,5 +99,12 @@ test "query strings" {
 	assert back["k&="]=="v+%"
 }
 
+test "decoding that never fails" {
+	assert url.decode_loose("a%20b%2")=="a b%2"
+	assert url.decode_loose("100%.png")=="100%.png"
+	assert url.decode_loose("%zz%41%")=="%zzA%"
+	assert url.decode_loose(url.encode("é +%"))=="é +%"
+}
+
 fn main() {
 }

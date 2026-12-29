@@ -40,11 +40,12 @@ The same seed with another stream gives independent numbers.
 | `random.alias(weights)`, `random.pick_alias(g, a)` | the same, faster for many draws |
 | `random.sample(g, n, k)` | k different ints from 0 to n-1, not in random order |
 | `random.advance(g, n)` | skips n calls of `draw` at once |
+| `random.mix(x)` | a u64 that looks random and depends on the u64 x alone (SplitMix64), for numbers of a place or a name |
 | `random.derive_seed(root, domain, key)` | a u64 seed for one part of a world |
 | `random.normal(g)` | f64 with mean 0.0 and standard deviation 1.0 |
 | `random.exponential(g, rate)`, `random.poisson(g, mean)` | f64 with mean 1/rate; an int, `mean` at most 64.0 |
 
-- `pcg` is PCG32 (XSH RR 64/32). It and `derive_seed` are fixed: every version and system gives the same numbers.
+- `pcg` is PCG32 (XSH RR 64/32). It, `mix` and `derive_seed` are fixed: every version and system gives the same numbers.
 - `normal`, `exponential` and `poisson` use `math.log` and `math.cos`, so their last bits may differ between systems.
 - Arguments out of range stop the program (FDG1008).
 

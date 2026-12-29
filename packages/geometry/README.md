@@ -136,6 +136,9 @@ fn main() {
 }
 ```
 
+`use geometry/outline`: `around(seen, w, h, corners, saving, units)` gives a convex polygon with few corners around the pixels of a
+picture that can be seen, and `area(polygon)` its area.
+
 Points nearer to each other than 0.00001 count as one. A cut may leave flat triangles, which keep the edges matched. `glass` uses `math.cos`: its last bits may differ between systems.
 
-Run `fledge test` on `geometry.fdg`, `plane.fdg`, `space.fdg`, `convex.fdg` and `mesh.fdg` to check the package. MIT license.
+Run `fledge test` on `geometry.fdg`, `plane.fdg`, `space.fdg`, `convex.fdg`, `mesh.fdg` and `outline.fdg` to check the package. MIT license.

@@ -18,6 +18,7 @@ README and tests; `tests/algorithms.sh` checks all of them. They are EXPERIMENTA
 - [zstd](zstd/README.md): reads and writes the format of zstd
 - [decimate](decimate/README.md): meshes with fewer triangles, for levels of detail
 - [unwrap](unwrap/README.md): lays meshes flat on sheets, for light maps and baked textures
+- [atlas](atlas/README.md): places many pictures on the pages of a texture atlas, as rectangles or by their shape
 
 Install one from its folder of the repository of Fledge, which pins the commit in fledge.lock:
 
