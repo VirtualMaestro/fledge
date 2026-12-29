@@ -33,16 +33,18 @@ fn go(@builtin(global_invocation_id) id: uvec3, xs: [u32]) {
 	xs[1] = d.high
 	let none = Wide { low: 0, high: 0 }
 	if d>none { xs[2] = u32(7) }
+	xs[3] = ~d.low
+	if ~d.high==0 { xs[3] = xs[3]+1 }
 }
 fn main() {
 	let xs: [u32] = [3, 1, 5, 1]
 	go(uvec3(0, 0, 0), xs)
-	print($"{xs[0]} {xs[1]} {xs[2]}")
+	print($"{xs[0]} {xs[1]} {xs[2]} {xs[3]}")
 }
 F
 "$fledge" build op.fdg -o fast > log && "$fledge" build --release op.fdg -o release > log || { echo "FAIL build op.fdg: $(cat log)"; bad=1; }
 for cmd in "$fledge run op.fdg" "$fledge run --interpret op.fdg" ./fast ./release; do
     out=$($cmd 2>&1)
-    [[ $out == "4294967294 4294967295 5" ]] || { echo "FAIL [$cmd] op.fdg: $out"; bad=1; }
+    [[ $out == "4294967294 4294967295 5 2" ]] || { echo "FAIL [$cmd] op.fdg: $out"; bad=1; }
 done
 exit $bad

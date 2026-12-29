@@ -1494,6 +1494,9 @@ impl Lower<'_> {
                 if t.is_value() {
                     let x = take(a);
                     *e = self.call(format!("shader_neg_{}", t.name()), sp, vec![x]);
+                } else if t == U1 {
+                    let x = take(e);
+                    *e = self.call("shader_u32".into(), sp, vec![x]);
                 }
                 t
             }
@@ -1501,7 +1504,16 @@ impl Lower<'_> {
                 self.ex(a);
                 B1
             }
-            EK::Inv(a) | EK::Widen(a) => self.ex(a),
+            // a u32 is a long on the CPU: without this ~x is negative
+            EK::Inv(a) => {
+                let t = self.ex(a);
+                if t == U1 {
+                    let x = take(e);
+                    *e = self.call("shader_u32".into(), sp, vec![x]);
+                }
+                t
+            }
+            EK::Widen(a) => self.ex(a),
             EK::Call(..) => self.call_ex(e),
             EK::Index(a, i) => {
                 if let EK::Var(n, _) = &a.k {
