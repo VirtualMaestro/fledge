@@ -229,9 +229,9 @@ cd "$here/export" || exit 1
 
 # `let` globals that the library only reads: tables, set once at the first call and read by 8 host threads; an
 # initial value that fails gives each call its error (badinit); one that calls the library again through C (reenter);
-# values set again after 100 errors, with tasks that read them (retry); functions that give a number (numbers); many
-# arrays in one call and arrays as results (arrays)
-for t in tables badinit reenter retry numbers arrays; do
+# values set again after 100 errors, with tasks that read them (retry); functions that give a number (numbers),
+# also one that leaves a function value in C (held); many arrays in one call and arrays as results (arrays)
+for t in tables badinit reenter retry numbers held arrays; do
     cd "$here/export/$t" || exit 1
     for lk in "--release --lib static" "--lib static"; do
         if "$fledge" build $lk lib.fdg -o "$dir/lib$t.a" > "$dir/log" 2>&1; then
