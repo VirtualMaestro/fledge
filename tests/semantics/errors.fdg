@@ -57,12 +57,30 @@ fn t30(x: int, k: int) -> int { let v = simd.i32x4(1, 2, x, 4)
 	if k==1 { return (v*3)[2] }
 	return (-v)[2] }
 fn t31(x: int) -> int = sum(simd.u8x16(250)+simd.u8x16(x))
-// a number made of bytes side by side, which release builds read with one check
-fn t32(i: int) -> u64 { let b: [u8] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 250]
-	return u64(b[i])|u64(b[i+1])<<8|u64(b[i+2])<<16|u64(b[i+3])<<24|u64(b[i+4])<<32|u64(b[i+5])<<40|u64(b[i+6])<<48|u64(b[i+7])<<56 }
-fn t33(s: str, i: int) -> int { return s[i]|s[i+1]<<8|s[i+2]<<16|
-		s[i+3]<<24 }
-fn t34(s: str, i: long) -> long { return long(s[i])|long(s[i+1])<<8 }
+// items side by side in a loop: the last round, the first one, and an index that does not fit an int
+fn t32(n, from: int) -> int {
+	let a = array(16, 1)
+	for i in 0..n {
+		a[from+i*4] = i
+		a[from+i*4+3] = i*2
+	}
+	return int(sum(a))
+}
+fn t33(from, n: int) -> int {
+	let a = array(16, 1)
+	var x = 0
+	for i in from..n { x += a[i*65536*16] }
+	return x
+}
+
+// from the end: the first round reads the last item, the last round the first one
+fn t34(c, n: int) -> int {
+	let a = array(16, 1)
+	var x = 0
+	for i in 0..n { x += a[c-i] }
+	return x
+}
+
 fn main() {
 	let k = args()[0]
 	if k=="1" {
@@ -213,36 +231,43 @@ fn main() {
 		print(t31(5))
 	}
 	if k=="32" {
-		print(t32(1))
+		print(t32(4, 0))
 	}
 	if k=="32b" {
-		print(t32(2))
+		print(t32(5, 0))
 	}
 	if k=="32c" {
-		print(t32(3))
+		print(t32(4, 1))
 	}
 	if k=="32d" {
-		print(t32(-1))
+		print(t32(2, -4))
 	}
 	if k=="32e" {
-		print(t32(2147483647))
+		print(t32(0, -4))
 	}
 	if k=="33" {
-		print(t33("abcdz", 1))
+		print(t33(0, 1))
 	}
 	if k=="33b" {
-		print(t33("abcd", 1))
+		print(t33(2048, 2049))
 	}
 	if k=="33c" {
-		print(t33("ab", 1))
+		print(t33(1, 2))
 	}
 	if k=="34" {
-		print(t34("ab", 0))
+		print(t34(15, 16))
 	}
 	if k=="34b" {
-		print(t34("ab", 1))
+		print(t34(16, 3))
 	}
 	if k=="34c" {
-		print(t34("", 0))
+		print(t34(15, 17))
 	}
+	if k=="34d" {
+		print(t34(-2147483647, 3))
+	}
+	if k=="34e" {
+		print(t34(99, 0))
+	}
+
 }
