@@ -1,0 +1,75 @@
+// Graphs of graphs_model.py: n start goal most, then links from,to,cost,capacity. Prints one line for each function.
+use graphs
+
+fn longs(a: [long]) -> str {
+	return join(map(a, x => x==graphs.INFINITE ? "i" : str(x)), " ")
+}
+
+fn ints(a: [int]) -> str {
+	return join(map(a, x => str(x)), " ")
+}
+
+fn way(p: graphs.Paths, s, g: int) -> str {
+	if let w = graphs.path(p, s, g) { return ints(w) }
+	return "none"
+}
+
+fn some(a: [int]?) -> str {
+	if let x = a { return ints(x) }
+	return "none"
+}
+
+fn pipes(f: graphs.Flow?) -> str {
+	if let x = f { return str(x.flow)+" "+str(x.cost)+" "+str(x.stopped)+" "+longs(x.used) }
+	return "none"
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, " ")
+		let n = int(w[0])
+		let s = int(w[1])
+		let t = int(w[2])
+		let most = long(w[3])
+		let g: [[int]] = []
+		let e: [[graphs.Edge]] = []
+		let guess: [long] = []
+		for v in 0..n {
+			let a: [int] = []
+			let b: [graphs.Edge] = []
+			push(g, a)
+			push(e, b)
+			push(guess, long(w[4+v]))
+		}
+		let links: [graphs.Link] = []
+		let good: [graphs.Link] = []
+		let pipe: [graphs.Pipe] = []
+		for k in 4+n..len(w) {
+			let q = split(w[k], ",")
+			let from = int(q[0])
+			let to = int(q[1])
+			let cost = long(q[2])
+			push(g[from], to)
+			push(e[from], graphs.Edge { to: to, cost: abs(cost) })
+			push(links, graphs.Link { from: from, to: to, cost: cost })
+			push(good, graphs.Link { from: from, to: to, cost: abs(cost) })
+			if from!=to { push(pipe, graphs.Pipe { from: from, to: to, capacity: long(q[3]), cost: cost }) }
+		}
+		if let p = graphs.bfs(g, s) { print("bfs "+longs(p.distance)+" / "+way(p, s, t)) }
+		print("dfs "+some(graphs.dfs(g, s)))
+		print("top "+some(graphs.topological(g)))
+		if let p = graphs.dijkstra(e, s) { print("dij "+longs(p.distance)+" / "+way(p, s, t)) }
+		if let p = graphs.a_star(e, s, t, v => guess[v]) { print("ast "+longs([p.distance[t]])+" / "+way(p, s, t)) }
+		let from = [graphs.Source { vertex: s, cost: 1, id: 7 }, graphs.Source { vertex: t, cost: 0, id: 9 }, graphs.Source { vertex: n/2, cost: 1, id: 3 }]
+		if let p = graphs.nearest(e, from, most) { print("nea "+longs(p.distance)+" / "+longs(p.id)) }
+		if let p = graphs.bellman_ford(n, links, s) { print("bel "+str(p.negative_cycle)+" "+longs(p.distance)) } else { print("bel none") }
+		if let p = graphs.all_pairs(n, links) { print("all "+str(p.negative_cycle)+" "+longs(p.distance)) } else { print("all none") }
+		print("wea "+some(graphs.weak_components(g)))
+		print("str "+some(graphs.strong_components(g)))
+		if let c = graphs.cuts(n, links) { print("cut "+ints(c.bridges)+" / "+ints(c.vertices)) }
+		if let f = graphs.spanning_forest(n, good) { print("for "+str(f.components)+" "+str(f.cost)+" "+join(map(f.links, x => str(x.from)+","+str(x.to)+","+str(x.cost)), " ")) }
+		print("max "+pipes(graphs.max_flow(n, pipe, s, t)))
+		print("min "+pipes(graphs.min_cost_flow(n, pipe, s, t)))
+		print("lim "+pipes(graphs.flow(n, pipe, s, t, true, min(most, 1000), 100000)))
+	}
+}
