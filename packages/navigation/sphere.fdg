@@ -542,9 +542,7 @@ fn refresh(l: Levels) {
 				cost[c] = min(255, ((sum[c]+open[c]-1)/open[c]*all[c]+open[c]-1)/open[c])
 			}
 		}
-		if !_linked(l._coarse[i].grid, g, up) {
-			if let fresh = navigation.grid(n, 1, cost) { l._coarse[i].grid = fresh }
-		}
+		if !_linked(l._coarse[i].grid, g, up) { _renew(l._coarse[i]) }
 		let over = l._coarse[i].grid
 		var k = 0
 		for j in 0..len(g.links) {
@@ -555,6 +553,11 @@ fn refresh(l: Levels) {
 			k += 1
 		}
 	}
+}
+
+// In a function of its own, so that `refresh` keeps no memory when the grid stays.
+fn _renew(s: Sphere) {
+	if let g = navigation.grid(cells(s), 1, copy(s.grid.cost)) { s.grid = g }
 }
 
 // Whether the links of a coarse grid are the first ones that the fine grid needs. If not, the fine grid is another one.
