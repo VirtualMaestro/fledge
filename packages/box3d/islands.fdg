@@ -251,13 +251,10 @@ fn split_island(world: types.World, base_id: int) {
 	// world->islands and invalidate the baseIsland pointer.
 	let base_body_count = len(base_island.bodies)
 	let base_body_ids = base_island.bodies
-	let base_body_capacity = len(base_island.bodies)
 	let base_contact_count = len(base_island.contacts)
 	let base_contacts = base_island.contacts
-	let base_contact_capacity = len(base_island.contacts)
 	let base_joint_count = len(base_island.joints)
 	let base_joints = base_island.joints
-	let base_joint_capacity = len(base_island.joints)
 	// No lock is needed because I ensure the allocator is not used while this task is active.
 	// Allocate contactCounts and jointCounts before ranks so ranks can be freed first (LIFO arena).
 	let parents: [int] = array(base_body_count, 0)

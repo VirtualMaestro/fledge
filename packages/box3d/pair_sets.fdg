@@ -71,7 +71,6 @@ fn add_key_have_capacity(set: types.HashSet, key: u64, hash_: int) {
 }
 
 fn grow_table(set: types.HashSet) {
-	let old_count = set.count
 	let old_capacity = set.capacity
 	let old_items = set.items
 	set.count = 0
@@ -168,4 +167,12 @@ fn count_set_bits(bit_set: types.BitSet) -> int {
 		pop_count += maths.pop_count64(bit_set.bits[i])
 	}
 	return pop_count
+}
+
+test "pairs" {
+	let s = create_set(16)
+	for i in 0..100 { assert !add_key(s, shape_pair_key(i, i+1, 0)) }
+	assert add_key(s, shape_pair_key(6, 5, 0))&&s.count==100
+	for i in 0..50 { assert remove_key(s, shape_pair_key(i, i+1, 0)) }
+	assert !contains_key(s, shape_pair_key(5, 6, 0))&&contains_key(s, shape_pair_key(70, 71, 0))&&s.count==50
 }

@@ -45,7 +45,7 @@ fn collide_triangle_and_sphere(manifold: types.LocalManifold, capacity: int, tri
 	let distance_ = sqrt(squared_distance)
 	// Normal points from triangle to sphere
 	var normal = vec3(0.0, 0.0, 0.0)
-	if distance_*distance_>1000.0*1.17549435E-38 {
+	if distance_*distance_>1000.0*1.1754944e-38 {
 		normal = 1.0/distance_*(center-closest.point)
 	} else {
 		normal = maths.unit(cross(v2-v1, v3-v1))

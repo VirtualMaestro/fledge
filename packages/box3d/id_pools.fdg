@@ -35,3 +35,10 @@ fn free_id(pool: types.IdPool, id: int) {
 
 fn validate_free_id(pool: types.IdPool, id: int) {
 }
+
+test "ids are used again" {
+	let p = create_id_pool()
+	assert alloc_id(p)==0&&alloc_id(p)==1&&alloc_id(p)==2
+	free_id(p, 1)
+	assert get_id_count(p)==2&&alloc_id(p)==1&&get_id_capacity(p)==3
+}

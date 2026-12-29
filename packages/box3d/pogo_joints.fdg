@@ -286,6 +286,6 @@ fn draw_pogo_joint(draw: types.DebugDraw, world: types.World, base: types.JointS
 	draw.draw_point_fcn(p_a, 6.0, color)
 	draw.draw_segment_fcn(p_a, p_a+0.5*scale*base.pogo_joint.normal, types.COLOR_ORANGE)
 	if draw.draw_joint_extras {
-		draw.draw_string_fcn(p_b, "length = {names.short(f64(length_), 3)}, rest = {names.short(f64(base.pogo_joint.rest_length), 3)}, f = {names.short(f64(force), 1)}, v = {names.short(f64(base.pogo_joint.velocity), 3)}", color)
+		draw.draw_string_fcn(p_b, $"length = {names.short(f64(length_), 3)}, rest = {names.short(f64(base.pogo_joint.rest_length), 3)}, f = {names.short(f64(force), 1)}, v = {names.short(f64(base.pogo_joint.velocity), 3)}", color)
 	}
 }

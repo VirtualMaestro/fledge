@@ -78,7 +78,6 @@ fn create_height_field(data: types.HeightFieldDef) -> types.HeightFieldData {
 	let row_count = data.count_z
 	let height_count = column_count*row_count
 	let cell_count = (column_count-1)*(row_count-1)
-	let triangle_count = 2*cell_count
 	let hf = new_height_field(column_count, row_count)
 	hf.scale = data.scale
 	hf.clockwise = data.clockwise_winding
@@ -133,8 +132,6 @@ fn create_height_field(data: types.HeightFieldDef) -> types.HeightFieldData {
 			var flags2 = 0
 			var plane1 = types.new_plane()
 			var plane2 = types.new_plane()
-			var center1 = vec3(0.0, 0.0, 0.0)
-			var center2 = vec3(0.0, 0.0, 0.0)
 			let index11 = row*column_count+column
 			let index12 = index11+1
 			let index21 = (row+1)*column_count+column
@@ -154,14 +151,12 @@ fn create_height_field(data: types.HeightFieldDef) -> types.HeightFieldData {
 				vs0[1] = scale*vec3(x1, height21, z2)
 				vs0[2] = scale*vec3(x2, height12, z1)
 				plane1 = maths.make_plane_from_points(vs0[0], vs0[1], vs0[2])
-				center1 = 1.0/3.0*(vs0[0]+vs0[1]+vs0[2])
 				// triangle 1 : 22, 12, 21
 				let vs1: [vec3] = array(3, vec3(0.0, 0.0, 0.0))
 				vs1[0] = scale*vec3(x2, height22, z2)
 				vs1[1] = scale*vec3(x2, height12, z1)
 				vs1[2] = scale*vec3(x1, height21, z2)
 				plane2 = maths.make_plane_from_points(vs1[0], vs1[1], vs1[2])
-				center2 = 1.0/3.0*(vs1[0]+vs1[1]+vs1[2])
 				let separation = maths.plane_separation(plane1, vs1[0])
 				let cos_angle = dot(plane1.normal, plane2.normal)
 				if separation>0.0||cos_angle>cos5_deg {
@@ -392,7 +387,6 @@ fn get_height_field_triangle(height_field: types.HeightFieldData, triangle_index
 	let index12 = index11+1
 	let index21 = (row+1)*column_count+column
 	let index22 = index21+1
-	let cell_index = row*(column_count-1)+column
 	let corners: [vec3] = array(4, vec3(0.0, 0.0, 0.0))
 	get_height_field_cell_corners(height_field, row, column, corners)
 	if triangle_index&1==0 {
@@ -629,7 +623,6 @@ fn shape_cast_height_field(height_field: types.HeightFieldData, input: types.Sha
 	let grid_fraction_offset = input.max_fraction*min_fraction[0]
 	let row_count = height_field.row_count
 	let column_count = height_field.column_count
-	let cell_count = (height_field.row_count-1)*(height_field.column_count-1)
 	let pair_input = types.new_shape_cast_pair_input()
 	types.set_shape_proxy(pair_input.proxy_b, input.proxy)
 	pair_input.transform = maths.TRANSFORM_IDENTITY

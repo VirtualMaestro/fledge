@@ -21,7 +21,7 @@ fn compute_capsule_mass(shape: types.Capsule, density: f32) -> types.MassData {
 	inertia.cz.z += steiner
 	// Align capsule axis with chosen up-axis
 	var rotation = maths.MAT3_IDENTITY
-	if cylinder_height*cylinder_height>1000.0*1.17549435E-38 {
+	if cylinder_height*cylinder_height>1000.0*1.1754944e-38 {
 		let direction = maths.unit(c2-c1)
 		let q = maths.compute_quat_between_unit_vectors(maths.VEC3_AXIS_Y, direction)
 		rotation = maths.make_matrix_from_quat(q)

@@ -664,7 +664,7 @@ fn shape_distance(input: types.DistanceInput, cache: types.SimplexCache, simplex
 			_ => {
 			}
 		}
-		if maths.length_squared(search_direction)<1000.0*1.17549435E-38 {
+		if maths.length_squared(search_direction)<1000.0*1.1754944e-38 {
 			// The origin is probably contained by a line segment or triangle.
 			// Thus the shapes are overlapped.
 			let local_point_a: [vec3] = [vec3(0.0, 0.0, 0.0)]
@@ -801,18 +801,6 @@ fn shape_cast(input: types.ShapeCastPairInput) -> types.CastOutput {
 			} else {
 				// Logging for bad input data
 				if distance_output.distance>0.0&&!maths.is_normalized(distance_output.normal) {
-					for i in 0..input.proxy_a.count {
-						let p = input.proxy_a.points[i]
-					}
-					for i in 0..input.proxy_b.count {
-						let p = input.proxy_b.points[i]
-					}
-					if true {
-						let xf = input.transform
-					}
-					if true {
-						let t = input.translation_b
-					}
 					// Numerical problem. Likely extreme input.
 					return output
 				}

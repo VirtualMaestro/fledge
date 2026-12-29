@@ -142,7 +142,7 @@ fn collide_spheres(manifold: types.LocalManifold, capacity: int, sphere_a: types
 	}
 	var normal = vec3(0.0, 1.0, 0.0)
 	let distance_ = sqrt(distance_sq)
-	if distance_*distance_>1000.0*1.17549435E-38 {
+	if distance_*distance_>1000.0*1.1754944e-38 {
 		normal = 1.0/distance_*offset
 	}
 	// Contact at the midpoint
@@ -176,7 +176,7 @@ fn collide_capsule_and_sphere(manifold: types.LocalManifold, capacity: int, caps
 	}
 	var normal = vec3(0.0, 1.0, 0.0)
 	let distance_ = sqrt(distance_sq)
-	if distance_*distance_>1000.0*1.17549435E-38 {
+	if distance_*distance_>1000.0*1.1754944e-38 {
 		normal = 1.0/distance_*offset
 	}
 	// Contact at the midpoint

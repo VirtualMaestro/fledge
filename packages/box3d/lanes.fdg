@@ -214,12 +214,12 @@ fn atan2_w4(y: simd.f32x4, x: simd.f32x4) -> simd.f32x4 {
 	let s = a*a
 	let c = s*a
 	let q = s*s
-	var r = simd.f32x4_splat(0.18681418)+simd.f32x4_splat(0.024840285)*q
-	let t = simd.f32x4_splat(-0.094097948)*q-simd.f32x4_splat(0.33213072)
+	var r = simd.f32x4_splat(0.18681417)+simd.f32x4_splat(0.024840284)*q
+	let t = simd.f32x4_splat(-0.094097948)*q-simd.f32x4_splat(0.33213073)
 	r = t+r*s
 	r = a+r*c
-	r = blend_w4(r, simd.f32x4_splat(1.57079637)-r, greater_than_w4(ay, ax))
-	r = blend_w4(r, simd.f32x4_splat(3.14159274)-r, less_than_w4(x, zero))
+	r = blend_w4(r, simd.f32x4_splat(1.5707964)-r, greater_than_w4(ay, ax))
+	r = blend_w4(r, simd.f32x4_splat(3.1415927)-r, less_than_w4(x, zero))
 	r = blend_w4(r, -r, less_than_w4(y, zero))
 	return blend_w4(r, zero, equals_w4(ax+ay, zero))
 }

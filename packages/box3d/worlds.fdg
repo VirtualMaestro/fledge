@@ -770,7 +770,7 @@ fn world_draw(world: types.World, draw: types.DebugDraw, mask_bits: u64) {
 									draw.draw_segment_fcn(p1, p2, impulse_color)
 									draw.draw_string_fcn(p1, "  "+names.short(f64(force), 1), types.COLOR_WHITE)
 								} else if draw.draw_contact_features {
-									draw.draw_string_fcn(p, "   "+str(points[point_index].feature_id), types.COLOR_WHITE)
+									draw.draw_string_fcn(p, "   "+names.hex(points[point_index].feature_id), types.COLOR_WHITE)
 								}
 								if draw.draw_graph_colors {
 									// graph color
@@ -838,7 +838,6 @@ fn world_draw(world: types.World, draw: types.DebugDraw, mask_bits: u64) {
 			word = word&word-1
 		}
 	}
-	let length_units = f32(1.0)
 	let offset = vec3(0.002, 0.002, 0.002)
 	for i in 0..world.worker_count {
 		let point_count = world.task_contexts[i].point_count
@@ -847,7 +846,7 @@ fn world_draw(world: types.World, draw: types.DebugDraw, mask_bits: u64) {
 			let p = points[j].p
 			draw.draw_point_fcn(p, 5.0, points[j].color)
 			let ps = p+offset
-			draw.draw_string_fcn(ps, "   {points[j].label}, {names.short(f64(points[j].value_), 2)}", points[j].color)
+			draw.draw_string_fcn(ps, $"   {points[j].label}, {names.short(f64(points[j].value_), 2)}", points[j].color)
 		}
 		let line_count = world.task_contexts[i].line_count
 		let lines = world.task_contexts[i].lines

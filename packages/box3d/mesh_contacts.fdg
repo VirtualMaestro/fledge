@@ -130,7 +130,7 @@ fn cull_points(points: [types.Point2D], count_: int, sweep: bool) -> int {
 	var best_index2 = types.NULL_INDEX
 	if sweep {
 		// Arbitrary search direction.
-		let axis = vec2(0.92106099, 0.38941834)
+		let axis = vec2(0.921061, 0.38941833)
 		var start_index = 0
 		var start_score = maths.dot2(axis, points[0].p)
 		var start_separation = points[0].separation

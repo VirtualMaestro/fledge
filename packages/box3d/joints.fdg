@@ -6,6 +6,7 @@ use id_pools
 use islands
 use maths
 use motor_joints
+use names
 use mover_joints
 use pairs
 use parallel_joints
@@ -45,7 +46,7 @@ fn solve_point_constraint(m_a: f32, m_b: f32, i_a: types.Matrix3, i_b: types.Mat
 	let cxz = kxy*kyz-kyy*kxz
 	let cyz = kxy*kxz-kxx*kyz
 	let det = kxx*cxx+kxy*cxy+kxz*cxz
-	if abs(det)>1000.0*1.17549435E-38 {
+	if abs(det)>1000.0*1.1754944e-38 {
 		let inv_det: f32 = 1.0/det
 		let b = vec3(f32(inv_det*(cxx*rhs.x+cxy*rhs.y+cxz*rhs.z)), f32(inv_det*(cxy*rhs.x+cyy*rhs.y+cyz*rhs.z)), f32(inv_det*(cxz*rhs.x+cyz*rhs.y+czz*rhs.z)))
 		return b
@@ -1297,6 +1298,6 @@ fn draw_joint(draw: types.DebugDraw, world: types.World, joint: types.Joint) {
 		let torque = get_joint_constraint_torque(world, joint)
 		let p = maths.lerp_position(p_a, p_b, 0.5)
 		draw.draw_segment_fcn(p, p+draw.force_scale*force, types.COLOR_AZURE)
-		draw.draw_string_fcn(p, "f = {length(force)}, t = {length(torque)}", types.COLOR_AZURE)
+		draw.draw_string_fcn(p, $"f = {names.general(f64(length(force)))}, t = {names.general(f64(length(torque)))}", types.COLOR_AZURE)
 	}
 }

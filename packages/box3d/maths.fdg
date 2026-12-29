@@ -210,16 +210,16 @@ fn atan2(y: f32, x: f32) -> f32 {
 	let s = a*a
 	let c = s*a
 	let q = s*s
-	var r: f32 = 0.024840285*q+0.18681418
-	let t: f32 = -0.094097948*q-0.33213072
+	var r: f32 = 0.024840284*q+0.18681417
+	let t: f32 = -0.094097948*q-0.33213073
 	r = r*s+t
 	r = r*c+a
 	// Map to full circle
 	if ay>ax {
-		r = 1.57079637-r
+		r = 1.5707964-r
 	}
 	if x<0.0 {
-		r = 3.14159274-r
+		r = 3.1415927-r
 	}
 	if y<0.0 {
 		r = -r
@@ -259,7 +259,7 @@ fn distance_squared(a: vec3, b: vec3) -> f32 {
 /// Normalize a vector. Returns a zero vector if the input vector is very small.
 fn unit(a: vec3) -> vec3 {
 	let length_squared = a.x*a.x+a.y*a.y+a.z*a.z
-	if length_squared>1000.0*1.17549435E-38 {
+	if length_squared>1000.0*1.1754944e-38 {
 		let s: f32 = 1.0/sqrt(length_squared)
 		let u = vec3(s*a.x, s*a.y, s*a.z)
 		return u
@@ -271,7 +271,7 @@ fn unit(a: vec3) -> vec3 {
 /// if the input is very small.
 fn get_length_and_normalize(length_: [f32], a: vec3) -> vec3 {
 	let length_squared = a.x*a.x+a.y*a.y+a.z*a.z
-	if length_squared>1000.0*1.17549435E-38 {
+	if length_squared>1000.0*1.1754944e-38 {
 		length_[0] = sqrt(length_squared)
 		let s: f32 = 1.0/length_[0]
 		let u = vec3(s*a.x, s*a.y, s*a.z)
@@ -414,7 +414,7 @@ fn negate_quat(q: types.Quat) -> types.Quat {
 /// Normalize a quaternion.
 fn normalize_quat(q: types.Quat) -> types.Quat {
 	let length_sq = dot_quat(q, q)
-	if length_sq>1000.0*1.17549435E-38 {
+	if length_sq>1000.0*1.1754944e-38 {
 		let s: f32 = 1.0/sqrt(length_sq)
 		let qn = types.Quat { v: vec3(s*q.v.x, s*q.v.y, s*q.v.z), s: s*q.s }
 		return qn
@@ -642,7 +642,7 @@ fn transpose(m: types.Matrix3) -> types.Matrix3 {
 /// General matrix inverse.
 fn invert_matrix(m: types.Matrix3) -> types.Matrix3 {
 	let det = det(m)
-	if abs(det)>1000.0*1.17549435E-38 {
+	if abs(det)>1000.0*1.1754944e-38 {
 		let inv_det: f32 = 1.0/det
 		var out = types.new_matrix3()
 		out.cx = inv_det*cross(m.cy, m.cz)
@@ -657,7 +657,7 @@ fn invert_matrix(m: types.Matrix3) -> types.Matrix3 {
 /// @return inv(m) * a
 fn solve3(m: types.Matrix3, a: vec3) -> vec3 {
 	let det = det(m)
-	if abs(det)>1000.0*1.17549435E-38 {
+	if abs(det)>1000.0*1.1754944e-38 {
 		let inv_det: f32 = 1.0/det
 		var s = types.new_matrix3()
 		s.cx = cross(m.cy, m.cz)
@@ -672,7 +672,7 @@ fn solve3(m: types.Matrix3, a: vec3) -> vec3 {
 /// Invert a matrix.
 fn invert_t(m: types.Matrix3) -> types.Matrix3 {
 	let det = det(m)
-	if abs(det)>1000.0*1.17549435E-38 {
+	if abs(det)>1000.0*1.1754944e-38 {
 		let inv_det: f32 = 1.0/det
 		var out = types.new_matrix3()
 		out.cx = inv_det*cross(m.cy, m.cz)
@@ -905,7 +905,7 @@ fn arbitrary_perp(v: vec3) -> vec3 {
 
 fn quat_from_exponential_map(v: vec3) -> types.Quat {
 	// Exponential map (Grassia)
-	let threshold: f32 = 0.018581361
+	let threshold: f32 = 0.01858136
 	let angle = length(v)
 	if angle<threshold {
 		// Taylor expansion
@@ -1001,7 +1001,7 @@ fn det2(m: types.Matrix2) -> f32 {
 
 fn invert2(m: types.Matrix2) -> types.Matrix2 {
 	let det = det2(m)
-	if abs(det)>1000.0*1.17549435E-38 {
+	if abs(det)>1000.0*1.1754944e-38 {
 		let inv_det: f32 = 1.0/det
 		return types.Matrix2 { cx: vec2(inv_det*m.cy.y, -inv_det*m.cx.y), cy: vec2(-inv_det*m.cy.x, inv_det*m.cx.x) }
 	}
@@ -1011,7 +1011,7 @@ fn invert2(m: types.Matrix2) -> types.Matrix2 {
 // Assumes positive semi-definite
 fn solve2(m: types.Matrix2, b: vec2) -> vec2 {
 	let det = det2(m)
-	if det>1000.0*1.17549435E-38 {
+	if det>1000.0*1.1754944e-38 {
 		let inv_det: f32 = 1.0/det
 		return vec2(inv_det*m.cy.y*b.x-inv_det*m.cy.x*b.y, -inv_det*m.cx.y*b.x+inv_det*m.cx.x*b.y)
 	}
@@ -1307,7 +1307,7 @@ fn line_distance(p1: vec3, d1: vec3, p2: vec3, d2: vec3) -> types.SegmentDistanc
 	let b1 = -dot(d1, w)
 	let b2 = -dot(d2, w)
 	let det = a11*a22-a12*a21
-	if det*det<1000.0*1.17549435E-38 {
+	if det*det<1000.0*1.1754944e-38 {
 		// Lines are parallel - project p2 onto line L1: x1 = p1 + s1 * d1
 		let s1 = dot(p2-p1, d1)/dot(d1, d1)
 		let s2: f32 = 0.0
@@ -1365,7 +1365,7 @@ fn segment_distance(p1: vec3, q1: vec3, p2: vec3, q2: vec3) -> types.SegmentDist
 	}
 	// Non-degenerate case
 	let denom = a*e-b*b
-	var s1: f32 = denom>1000.0*1.17549435E-38 ? clamp_float((b*f-c*e)/denom, 0.0, 1.0) : 0.0
+	var s1: f32 = denom>1000.0*1.1754944e-38 ? clamp_float((b*f-c*e)/denom, 0.0, 1.0) : 0.0
 	var s2 = (b*s1+f)/e
 	// Clamp lambda2 and recompute lambda1 if necessary
 	if s2<0.0 {
@@ -1498,4 +1498,12 @@ fn steiner(mass: f32, origin: vec3) -> types.Matrix3 {
 fn is_valid_ray(input: types.RayCastInput) -> bool {
 	let is_valid = is_valid_vec3(input.origin)&&is_valid_vec3(input.translation)&&is_valid_float(input.max_fraction)&&0.0<=input.max_fraction&&input.max_fraction<types.HUGE
 	return is_valid
+}
+
+test "turning" {
+	let q = make_quat_from_axis_angle(vec3(0.0, 0.0, 1.0), 0.5*types.PI)
+	let v = rotate_vector(q, vec3(1.0, 0.0, 0.0))
+	assert abs(v.x)<0.0001&&abs(v.y-1.0)<0.0001&&v.z==0.0
+	assert length(unit(vec3(0.0, 0.0, 0.0)))==0.0
+	assert abs(length(unit(vec3(3.0, 4.0, 12.0)))-1.0)<0.0001
 }

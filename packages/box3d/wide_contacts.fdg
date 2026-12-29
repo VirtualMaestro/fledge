@@ -145,7 +145,7 @@ fn invert_sym_w(m: types.SymMatrix3W4) -> types.SymMatrix3W4 {
 	let cyz = m.cxy*m.cxz-m.cxx*m.cyz
 	let czz = m.cxx*m.cyy-m.cxy*m.cxy
 	let det = m.cxx*cxx+(m.cxy*cxy+m.cxz*cxz)
-	let valid = lanes.greater_than_w4(lanes.abs_w4(det), simd.f32x4_splat(1000.0*1.17549435E-38))
+	let valid = lanes.greater_than_w4(lanes.abs_w4(det), simd.f32x4_splat(1000.0*1.1754944e-38))
 	let inv_det = lanes.blend_w4(simd.f32x4_splat(0.0), simd.f32x4_splat(1.0)/det, valid)
 	return types.SymMatrix3W4 { cxx: inv_det*cxx, cxy: inv_det*cxy, cxz: inv_det*cxz, cyy: inv_det*cyy, cyz: inv_det*cyz, czz: inv_det*czz }
 }
@@ -159,7 +159,7 @@ fn perp_w(a: types.Vec3W4) -> types.Vec3W4 {
 	p.y = lanes.blend_w4(a.z, -a.x, mask)
 	p.z = lanes.blend_w4(-a.y, zero, mask)
 	let length_squared = lanes.dot_w4(p, p)
-	let valid = lanes.greater_than_w4(length_squared, simd.f32x4_splat(1000.0*1.17549435E-38))
+	let valid = lanes.greater_than_w4(length_squared, simd.f32x4_splat(1000.0*1.1754944e-38))
 	let s = lanes.blend_w4(zero, simd.f32x4_splat(1.0)/lanes.sqrt_w4(length_squared), valid)
 	return lanes.mul_svw4(s, p)
 }
@@ -177,7 +177,7 @@ fn prepare_constraint_w(c: types.ContactConstraintW4, contacts_: [types.Contact]
 	let two_w = simd.f32x4_splat(2.0)
 	let inv_tau = simd.f32x4_splat(1.0/types.SPECULATIVE_DISTANCE)
 	let min_friction_weight = simd.f32x4_splat(types.MIN_FRICTION_WEIGHT)
-	let min_det = simd.f32x4_splat(1000.0*1.17549435E-38)
+	let min_det = simd.f32x4_splat(1000.0*1.1754944e-38)
 	let contact_lanes: [types.Contact] = map(range(0, 4), _i => ZERO_CONTACT)
 	let sim_lanes_a: [types.BodySim] = map(range(0, 4), _i => ZERO_BODY_SIM)
 	let sim_lanes_b: [types.BodySim] = map(range(0, 4), _i => ZERO_BODY_SIM)
@@ -723,7 +723,6 @@ fn store_impulses_w(constraints: [types.ContactConstraintW4], block: types.Solve
 	let neg_hit_threshold = -world.hit_event_threshold
 	for i in block.start_index..block.start_index+block.count {
 		let c = constraints[i]
-		let manifold_count = c.manifold_count
 		let manifolds_ = c.manifolds
 		for lane in 0..4 {
 			let contact = c.contacts[lane]

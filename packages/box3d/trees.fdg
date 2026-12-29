@@ -1200,7 +1200,6 @@ fn dynamic_tree_rebuild(tree: types.DynamicTree, full_build: bool) -> int {
 		tree.swap_nodes = array(tree.node_capacity, types.new_tree_node())
 	}
 	if proxy_count>tree.rebuild_capacity {
-		let old_capacity = tree.rebuild_capacity
 		let new_capacity = proxy_count+proxy_count/2
 		tree.leaf_indices = array(new_capacity, 0)
 		tree.leaf_nodes = array(new_capacity, types.new_tree_node())

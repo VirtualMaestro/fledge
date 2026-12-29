@@ -303,7 +303,7 @@ fn prepare_wheel_joint(base: types.JointSim, context: types.StepContext) {
 	base.inv_ia = body_sim_a.inv_inertia_world
 	base.inv_ib = body_sim_b.inv_inertia_world
 	let inv_inertia_sum = maths.add_mm(base.inv_ia, base.inv_ib)
-	base.fixed_rotation = maths.det(inv_inertia_sum)<1000.0*1.17549435E-38
+	base.fixed_rotation = maths.det(inv_inertia_sum)<1000.0*1.1754944e-38
 	base.wheel_joint.index_a = body_a.set_index==types.AWAKE_SET ? local_index_a : types.NULL_INDEX
 	base.wheel_joint.index_b = body_b.set_index==types.AWAKE_SET ? local_index_b : types.NULL_INDEX
 	// Compute joint anchor frames with world space rotation, relative to center of mass

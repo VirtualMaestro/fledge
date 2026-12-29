@@ -61,3 +61,15 @@ fn in_place_union(set_a: types.BitSet, set_b: types.BitSet) {
 		set_a.bits[i] |= set_b.bits[i]
 	}
 }
+
+test "bits" {
+	let a = create_bit_set(100)
+	set_bit_count_and_clear(a, 100)
+	set_bit(a, 0)
+	set_bit(a, 63)
+	set_bit(a, 99)
+	clear_bit(a, 0)
+	assert !get_bit(a, 0)&&get_bit(a, 63)&&get_bit(a, 99)&&!get_bit(a, 64)
+	set_bit_grow(a, 500)
+	assert get_bit(a, 500)
+}

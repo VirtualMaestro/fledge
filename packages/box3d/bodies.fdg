@@ -333,7 +333,7 @@ fn destroy_body(world: types.World, body_id: types.BodyId) {
 	}
 	// Remove body state from awake set
 	if body.set_index==types.AWAKE_SET {
-		let result = maths.remove_swap(set.body_states, body.local_index)
+		maths.remove_swap(set.body_states, body.local_index)
 	} else if set.set_index>=types.FIRST_SLEEPING_SET&&len(set.body_sims)==0 {
 		// Remove solver set if it's now an orphan.
 		solver_sets.destroy_solver_set(world, set.set_index)
