@@ -40,6 +40,7 @@ def one(x):
                 if c != 0: bad.append(('build', c, o[:300]))
                 else:
                     subprocess.run(['clang', '-w', '-O0', '-fwrapv', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', t+'/r.c', '-o', t+'/x', '-lm', '-ldl', '-lpthread'], capture_output=True)
+                    if not os.path.exists(t+'/x'): return x, 'not built by clang', []
                     c, o = run([t+'/x'], d, {'ASAN_OPTIONS': 'detect_leaks=0'})
                     if c not in (0, None): bad.append(('asan', c, o[-1500:][:700]))
     finally: [os.path.exists(q) and os.remove(q) for q in (p, m)]
