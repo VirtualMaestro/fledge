@@ -33,7 +33,7 @@ fn main() {
 		for f in fs.files(at)? { push(paths, f.path) }
 		print(join(paths, ",")==join(fs.walk(at)?, ","))
 	} else if what=="is" {
-		print($"{fs.is_link(at)} {fs.is_dir(at)}")
+		print($"{fs.is_link(at)} {fs.is_dir(at)} {fs.real(at)?==fs.real(args()[2])?}")
 	} else if what=="rename" {
 		if let _ = fs.rename(at, args()[2]) { print("renamed") } else e { print("refused") }
 	} else if what=="copy" {
@@ -52,6 +52,7 @@ fn main() {
 END
 rename() { out=$("$fledge" run "$d/t.fdg" rename "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 copy() { out=$("$fledge" run "$d/t.fdg" copy "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
+is() { out=$("$fledge" run "$d/t.fdg" is "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 run() { out=$("$fledge" run "$d/t.fdg" "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 # a link of kind $1 at $3 to the folder $2; kind file: to the file $2
 link() {
@@ -101,8 +102,8 @@ for k in $kinds; do
         fail "cannot make a link"; continue
     fi
     link $k "$dir/top/link" "$dir/top/second" # a link to a link
-    run is "$d/top/link" "true true" "$k is_link"; run is "$d/top/second/" "true true" "$k is_link of a link to a link"
-    run is "$d/top/link/sub" "false true" "$k is_link behind a link"
+    is "$d/top/link" "$d/keep" "true true true" "$k is_link"; is "$d/top/second/" "$d/keep" "true true true" "$k is_link of a link to a link"
+    is "$d/top/link/sub" "$d/keep/sub" "false true true" "$k is_link behind a link"
     run walk "$d/top" "3
 true
 true" "$k walk"

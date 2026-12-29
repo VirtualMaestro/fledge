@@ -1003,6 +1003,60 @@ int32_t fdg_fs_rename(const char *from, const char *to) {
     }
     return rename(from, to) ? (int32_t)fs_fail() : 0;
 }
+// A second name for the file from; to must be free.
+int32_t fdg_fs_link(const char *from, const char *to) {
+    tn_cap_path(from, 3); // who may write to the new name may write to the file
+    tn_cap_path(to, 3);
+#ifdef _WIN32
+    wchar_t *f = tn_wide(from), *t = f ? tn_wide(to) : 0;
+    int r = t ? fs_win(CreateHardLinkW(t, f, 0)) : -1, e = errno;
+    free(f); free(t); errno = e;
+#elif defined(__wasi__)
+    int r = link(from, to);
+#else
+    int r = linkat(AT_FDCWD, from, AT_FDCWD, to, AT_SYMLINK_FOLLOW); // of a link the file that it leads to, everywhere
+#endif
+    return r ? (int32_t)fs_fail() : 0;
+}
+
+// The whole path of what is at path, without links, `.` and `..`, in fdg_fs_text().
+int32_t fdg_fs_real(const char *path) {
+    tn_cap_path(path, 0);
+    fs_len = 0;
+#ifdef _WIN32
+    HANDLE h = fs_handle(path);
+    if (h == INVALID_HANDLE_VALUE) { fs_win(0); return (int32_t)fs_fail(); }
+    DWORD most = 32768;
+    wchar_t *w = malloc(most * sizeof *w);
+    char *all = malloc(3 * most + 1);
+    int bad = !w || !all ? ENOMEM : 0;
+    if (!bad) {
+        DWORD n = GetFinalPathNameByHandleW(h, w, most, 0);
+        if (fs_win(n && n < most) || fs_win(WideCharToMultiByte(CP_UTF8, 0, w, -1, all, 3 * most + 1, 0, 0) > 0)) bad = errno;
+    }
+    CloseHandle(h);
+    if (!bad) {
+        char *p = all;
+        if (!strncmp(p, "\\\\?\\UNC\\", 8)) { p += 6; *p = '\\'; } // \\?\UNC\server\share is \\server\share
+        else if (!strncmp(p, "\\\\?\\", 4)) p += 4;
+        for (char *q = p; *q; q++) if (*q == '\\') *q = '/';
+        if (fs_add(p, strlen(p))) bad = ENOMEM;
+    }
+    free(w); free(all); errno = bad;
+    return bad ? (int32_t)fs_fail() : 0;
+#elif defined(__wasi__)
+    errno = ENOTSUP;
+    return (int32_t)fs_fail();
+#else
+    char *p = realpath(path, 0);
+    if (!p) return (int32_t)fs_fail();
+    int bad = fs_add(p, strlen(p));
+    free(p);
+    if (bad) { errno = ENOMEM; return (int32_t)fs_fail(); }
+    return 0;
+#endif
+}
+
 // Whether the folder from is to, or a folder above it; to need not be there yet.
 int32_t fdg_fs_inside(const char *from, const char *to) {
     tn_cap_path(from, 0);

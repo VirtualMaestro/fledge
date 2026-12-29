@@ -159,6 +159,24 @@ test "lines of a file one by one" {
 	}
 }
 
+test "names" {
+	let d = fs.real(fs.temp_dir()?)?
+	let f = fs.join(d, "a b é.txt")
+	fs.write(f, "one")?
+	fs.make_dir(fs.join(d, "in"))?
+	assert fs.real(fs.join(d, "in/../a b é.txt"))?==f
+	assert fs.real(fs.join(d, "in/."))?==fs.join(d, "in")
+	let g = fs.join(d, "in/second")
+	fs.link(f, g)?
+	fs.append(g, " two")?
+	assert read_file(f)=="one two"&&!fs.is_link(g)
+	fs.write(fs.join(d, "other"), "other")?
+	if let _ = fs.link(fs.join(d, "other"), g) { assert false } else e { assert starts_with(e, "fs: cannot link ") }
+	assert read_file(g)=="one two"
+	if let _ = fs.real(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot resolve ") }
+	fs.remove(d)?
+}
+
 test "on the disk" {
 	let d = fs.temp_dir()?
 	let f = fs.join(d, "a.txt")
