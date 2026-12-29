@@ -117,6 +117,7 @@ ROUND = {
     "fs.copy": 'fs.write("a", "b")?\n\t\tfs.copy("a", "c")?', "fs.read": 'fs.write("a", "b")?\n\t\tfs.read("a", 0, 1)?', "fs.rename": 'fs.write("a", "b")?\n\t\tfs.rename("a", "c")?',
     "fs.real": 'fs.write("a", "b")?\n\t\tlet z = fs.real("a")?', "fs.link": 'fs.write("a", "b")?\n\t\tfs.link("a", "c")?\n\t\tfs.remove("c")?',
     "fs.free_space": 'let z = fs.free_space(".")?', "fs.sync": 'fs.write("a", "b")?\n\t\tfs.sync("a")?',
+    "fs.lock": 'fs.unlock(fs.lock("a.lock")?)', "fs.unlock": 'let l = fs.lock("a.lock")?\n\t\tfs.unlock(l)\n\t\tfs.unlock(l)',
     "fs.files": 'for f in fs.files(".")? { }', "fs.files_next": 'let w = fs.files(".")?\n\t\tlet f = fs.files_next(w)\n\t\tfs.files_stop(w)',
     "fs.files_err": 'let w = fs.files(".")?\n\t\tlet m = fs.files_err(w)\n\t\tfs.files_stop(w)', "fs.files_stop": 'let w = fs.files(".")?\n\t\tfs.files_stop(w)',
     "fs.files_ended": 'let w = fs.files(".")?\n\t\tfs.files_ended(w)?\n\t\tfs.files_stop(w)',
