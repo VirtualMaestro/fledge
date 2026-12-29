@@ -173,8 +173,9 @@ physics_memory_free(m);                    // f and all that it holds are gone
 - After `memory_free` the function value must not be called. A debug library finds that (FDG1031), as long as it still
   has the block among its last 64.
 
-Without the loop of one round, an operation that also stores something keeps all that it made. Data that one store replaces with
-another (`s.rows = []`) stays until the memory goes: empty the array instead (`pop`), or write over its items.
+Without the loop of one round, an operation that also stores something keeps all that it made. An array, map or struct that a
+store replaces stays until the memory goes: free it with `delete s.rows` before `s.rows = []` (`fledge spec delete`), or write
+over its items. A text cannot be deleted; one that changes often is better kept as a `[u8]`.
 
 ## Debug libraries
 
