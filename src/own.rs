@@ -12,6 +12,7 @@ use crate::ast::*;
 use crate::names::Quickly;
 use crate::fast::{match_of, Ids, blocks, chain, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 /// Expose a leading text update to the usual loop analysis. The helper
 /// selects one reference from a local collection and updates its field.
@@ -2987,6 +2988,8 @@ pub fn relied_on(p: &Prog, facts: &Facts, g: usize) -> (Vec<String>, bool) {
     items.dedup();
     (items, gives_new(p, facts.values(), g, 0))
 }
+/// The answers of `gives_new` so far, by function and depth: one that calls itself in many places is looked into once.
+pub type Known = Arc<Mutex<HashMap<(usize, usize), bool>>>;
 /// Does every `return` of function `g` give a value that this call made, with no part that something else has?
 fn gives_new(p: &Prog, values: &Vals, g: usize, depth: usize) -> bool {
     fn all<'a>(b: &'a [Stmt], out: &mut Vec<&'a Expr>) {
@@ -2997,10 +3000,15 @@ fn gives_new(p: &Prog, values: &Vals, g: usize, depth: usize) -> bool {
             blocks(s).into_iter().for_each(|b| all(b, out));
         }
     }
+    if let Some(x) = values.4.lock().unwrap().get(&(g, depth)) {
+        return *x;
+    }
     let f = &p.funcs[g];
     let mut returns = vec![];
     all(&f.body, &mut returns);
-    f.ext.is_none() && !returns.is_empty() && returns.iter().all(|e| parts_new(p, values, f, e, depth))
+    let x = f.ext.is_none() && !returns.is_empty() && returns.iter().all(|e| parts_new(p, values, f, e, depth));
+    values.4.lock().unwrap().insert((g, depth), x);
+    x
 }
 
 /// Does storing `e` store the value of variable `v` in one place, and is v named in it otherwise only to read a number,
