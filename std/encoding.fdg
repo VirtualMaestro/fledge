@@ -56,6 +56,12 @@ fn get_be(buf: [u8], at: int, size: int) -> u64 {
 	let end = buf[at+size-1]
 	return core.bget(buf, long(at), size, 1)
 }
+// The bytes of a str as a buffer, in one step.
+fn bytes(data: str) -> [u8] {
+	let out: [u8] = array(len(data), 0)
+	core.copy(out, data, len(data))
+	return out
+}
 // The float of bits from f64_bits or f32_bits.
 fn f64_from_bits(b: u64) -> f64 {
 	return core.f64_from(b)

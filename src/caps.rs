@@ -100,7 +100,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         crypto_secretbox_xchacha20poly1305_easy crypto_secretbox_xchacha20poly1305_open_easy", 0),
     ("csv", "file", READ),
     ("csv", "oserror row field where system close none is_null", 0),
-    ("encoding", "base64 hex from_base64 from_hex bad put cget is_utf8 f32_bits f64_bits f32_from \
+    ("encoding", "base64 copy hex from_base64 from_hex bad put cget is_utf8 f32_bits f64_bits f32_from \
         f64_from bget", 0),
     ("fs", "list files stat kind is_link link_at lines", READ),
     ("fs", "mkdir unlink rmdir remove_tree rename write temp", WRITE),
