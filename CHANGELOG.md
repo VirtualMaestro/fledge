@@ -262,6 +262,8 @@ Measurements are in README.md and bench/*/README.md.
   cannot lose the rename.
 - Exported structs with mutable fields and nested values now use the natural C alignment. A pair of
   f32 coordinates followed by an int takes 12 bytes. Generated headers check alignment and field offsets.
+- Structs and value structs in a map that went through a `mutex`, a channel, `spawn` or a function value were not copied: when the
+  thread that made them had ended, the map had garbage.
 - A `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
 - `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built
