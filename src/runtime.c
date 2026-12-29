@@ -94,6 +94,80 @@ static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return 
 #define setjmp _setjmp
 #define longjmp _longjmp
 #endif
+#if defined(__linux__) && defined(__x86_64__) && defined(__LP64__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define TN_LIBC_JMP 1 // they follow the jumps of the C library
+#endif
+#endif
+#ifndef TN_LIBC_JMP
+// setjmp of our own: each call of an exported function has one (tn_lib_enter), and in a small one that of the C library
+// was most of the time: it hides the pointers and asks for the signal mask. The mask needs no care here: the handlers
+// are set with SA_NODEFER, so nothing is blocked in them.
+#ifdef __clang__
+#define TN_JMP_FN static __attribute__((naked, noinline, unused))
+#else
+#define TN_JMP_FN static __attribute__((naked, noinline, noipa, unused))
+#endif
+TN_JMP_FN __attribute__((returns_twice)) int tn_setjmp(jmp_buf b) {
+    __asm__("xorl %eax, %eax\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xc8\n\t" // rdsspq %rax; does nothing for a thread without a shadow stack
+            "movq %rax, (%rdi)\n\t"
+            "movq %rbx, 8(%rdi)\n\t"
+            "movq %rbp, 16(%rdi)\n\t"
+            "movq %r12, 24(%rdi)\n\t"
+            "movq %r13, 32(%rdi)\n\t"
+            "movq %r14, 40(%rdi)\n\t"
+            "movq %r15, 48(%rdi)\n\t"
+            "movq (%rsp), %rdx\n\t"
+            "leaq 8(%rsp), %rcx\n\t" // rsp after the return
+            "movq %rcx, 56(%rdi)\n\t"
+            "movq %rdx, 64(%rdi)\n\t"
+            "xorl %eax, %eax\n\t"
+            "ret");
+}
+TN_JMP_FN __attribute__((noreturn)) void tn_longjmp(jmp_buf b, int v) {
+    __asm__("movl %esi, %eax\n\t"
+            "movq (%rdi), %r8\n\t"
+            "testq %r8, %r8\n\t"
+            "jz 2f\n\t"
+            "xorl %edx, %edx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xca\n\t" // rdsspq %rdx
+            "testq %rdx, %rdx\n\t"
+            "jz 2f\n\t"
+            "addq $8, %r8\n\t" // and the return address of tn_setjmp
+            "subq %rdx, %r8\n\t"
+            "jbe 2f\n\t"
+            "shrq $3, %r8\n"
+            "1:\n\t"
+            "movl $255, %edx\n\t" // incsspq takes at most 255 entries
+            "cmpq %rdx, %r8\n\t"
+            "cmovbq %r8, %rdx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0xae, 0xea\n\t" // incsspq %rdx
+            "subq %rdx, %r8\n\t"
+            "jnz 1b\n"
+            "2:\n\t"
+            "movq 8(%rdi), %rbx\n\t"
+            "movq 16(%rdi), %rbp\n\t"
+            "movq 24(%rdi), %r12\n\t"
+            "movq 32(%rdi), %r13\n\t"
+            "movq 40(%rdi), %r14\n\t"
+            "movq 48(%rdi), %r15\n\t"
+            "movq 64(%rdi), %rdx\n\t"
+            "movq 56(%rdi), %rsp\n\t"
+            "jmpq *%rdx");
+}
+_Static_assert(sizeof(jmp_buf) >= 72, "tn_setjmp writes 72 bytes");
+#undef setjmp
+#undef longjmp
+#undef sigsetjmp
+#undef siglongjmp
+#define setjmp(b) tn_setjmp(b)
+#define longjmp(b, v) tn_longjmp((b), (v))
+#define sigsetjmp(b, mask) tn_setjmp(b)
+#define siglongjmp(b, v) tn_longjmp((b), (v))
+#endif
+#endif
 // x < y of floats, where y or x may be a constant zero. Clang for arm64 makes fminnm and fmaxnm of selects like
 // `x < 0.0 ? x : 0.0` (seen in Apple clang 17 and LLVM 22; not of <= and >=), and those give -0.0 for the x -0.0 where
 // the select gives 0.0. The comparison with the smallest number next to 0 is the same one, and stays a select.
@@ -2580,9 +2654,16 @@ TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) {
 }
 TN_FAR tn_arr *tn_arr_fill_with(int64_t n, const void *x, int64_t size, int64_t line) {
     tn_arr *a = tn_arr_new(n, size, line);
-    if (n) memcpy(a->p, x, (size_t)size);
+    if (n && !*(const char *)x) { // zeros: no copies that read what was just written
+        int64_t z = 1;
+        while (z < size && !((const char *)x)[z]) z++;
+        if (z >= size) { memset(a->p, 0, (size_t)(n * size)); return a; }
+    }
+    // item by item first: a copy of what was just written waits for it
+    int64_t k = 0, end = n * size;
+    for (; k < end && k < 64; k += size) memcpy((char *)a->p + k, x, (size_t)size);
     // copies what is there, up to 4 KB at a time
-    for (int64_t k = size, end = n * size; k < end;) {
+    while (k < end) {
         int64_t m = k < 4096 ? k : 4096 / size * size;
         if (m > end - k) m = end - k;
         memcpy((char *)a->p + k, a->p, (size_t)m); k += m;
@@ -2598,6 +2679,13 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
         a->len = a->cap = (int32_t)n;
         a->p = n ? a + 1 : 0;
         for (int64_t i = 0; i < n; i++) memcpy((char *)a->p + i * 8, x, 8);
+        return a;
+    }
+    if (size == 4 && (uint64_t)n <= TN_SMALL / 4) {
+        tn_arr *a = tn_alloc((int64_t)sizeof(tn_arr) + n * 4);
+        a->len = a->cap = (int32_t)n;
+        a->p = n ? a + 1 : 0;
+        for (int64_t i = 0; i < n; i++) memcpy((char *)a->p + i * 4, x, 4);
         return a;
     }
     uint64_t b[2] = { 0, 0 };
@@ -9212,6 +9300,7 @@ typedef struct {
     void *sides;
     tn_cstr_slot *outer_slots;
     unsigned outer_next;
+    char *mark; // of a call whose result is a number: its memory goes when it returns, see tn_lib_enter_num
 } tn_lib_frame;
 TN_VAR int tn_lib_state;                // 0 not ready, 1 getting ready, 2 ready
 TN_TLS(int, tn_lib_ready, )       // this thread has made a call
@@ -9232,11 +9321,20 @@ TN_VAR const char *tn_lib_prefix;      // of the functions of the library, as "g
 typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; struct tn_dels *dels; } tn_lib_arena;
 TN_TLS(tn_lib_arena, tn_lib_other, ) // the arena of the call before
 #define tn_lib_other TN_TL(tn_lib_other)
+// One value at a time: two in one register would be read before the store of the newer one is done, which waits.
+#define TN_LIB_SWAP(T, x, y) do { __typeof__(T) a_ = (x); __typeof__(T) b_ = (y); __asm__("" : "+r"(a_), "+r"(b_)); (x) = b_; (y) = a_; } while (0)
 static void tn_lib_swap(void) {
-    tn_lib_arena a = tn_lib_other;
-    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by, tn_loans, tn_ar.dels };
-    tn_cur = a.cur; tn_end = a.end; tn_now_chunk = a.chunk; tn_bigs = a.bigs; tn_lib_base = a.base;
-    tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans; tn_ar.dels = a.dels;
+    TN_LIB_SWAP(char *, tn_cur, tn_lib_other.cur);
+    TN_LIB_SWAP(char *, tn_end, tn_lib_other.end);
+    TN_LIB_SWAP(tn_chunk *, tn_now_chunk, tn_lib_other.chunk);
+    TN_LIB_SWAP(char *, tn_lib_base, tn_lib_other.base);
+    if (tn_bigs || tn_lib_other.bigs) TN_LIB_SWAP(tn_bigrec *, tn_bigs, tn_lib_other.bigs);
+    if (tn_loans || tn_lib_other.loans) TN_LIB_SWAP(struct tn_lent *, tn_loans, tn_lib_other.loans);
+    if (tn_ar.dels || tn_lib_other.dels) TN_LIB_SWAP(struct tn_dels *, tn_ar.dels, tn_lib_other.dels);
+    if (tn_lib_check) {
+        TN_LIB_SWAP(uint64_t, tn_lib_by_gen, tn_lib_other.gen);
+        TN_LIB_SWAP(const char *, tn_lib_by, tn_lib_other.by);
+    }
 }
 #ifdef TN_ASAN
 // for tn_old_check: is x in an arena of this thread that is set aside, or in one of a callback (those are never freed)?
@@ -9406,8 +9504,7 @@ TN_TLS(int, tn_lib_gmine, )
 #define tn_lib_gmine TN_TL(tn_lib_gmine)
 #define TN_LIB_LOOP "{\"code\":\"FDG1020\",\"message\":\"deadlock: the initial value of a global of the library calls the library again\"}"
 static void tn_lib_gset(void *x) { (void)x; tn_lib_globals(); }
-TN void tn_lib_globals_ready(void) {
-    if (!tn_lib_globals || __atomic_load_n(&tn_lib_gstate, __ATOMIC_ACQUIRE) == 2) return;
+TN_FAR void tn_lib_globals_set(void) {
     if (tn_lib_gmine) { memcpy(tn_err, TN_LIB_LOOP, sizeof TN_LIB_LOOP); tn_raise(); }
     for (;;) {
         int z = 0;
@@ -9433,50 +9530,86 @@ TN void tn_lib_globals_ready(void) {
     }
     __atomic_store_n(&tn_lib_gstate, 2, __ATOMIC_RELEASE);
 }
+TN_INLINE void tn_lib_globals_ready(void) {
+    if (__builtin_expect(tn_lib_globals && __atomic_load_n(&tn_lib_gstate, __ATOMIC_ACQUIRE) != 2, 0)) tn_lib_globals_set();
+}
 // A call from the host, or (top = 0) of a function value that C got: that one frees nothing, as the function value
 // itself is memory of an earlier call.
-TN void tn_lib_enter(tn_lib_frame *f, int top) {
+TN_COLD TN_FAR void tn_lib_first(void) {
+    tn_lib_init();
+    tn_lib_ready = 1;
+    __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST); // a host thread can always go on, see tn_awake
+    if (tn_lib_check && tn_now_chunk) tn_cur = tn_end; // calls of a debug library start in chunks of their own
+    tn_lib_base = tn_mark();
+}
+TN_FAR void tn_lib_turn(void) {
+    tn_lib_swap();
+    if (tn_lib_check) {
+        tn_lib_retire();
+        tn_lib_by = tn_lib_fn;
+        tn_lib_by_gen = ++tn_lib_gen;
+    } else {
+        // an arena without a chunk gets one that stays: else the first memory of every call took it from the spare
+        // ones, and the next call gave it back
+        if (__builtin_expect(!tn_now_chunk, 0)) { tn_alloc(8); tn_lib_base = tn_mark(); }
+        tn_release(tn_lib_base);
+    }
+    tn_del_close(-1);
+}
+// Inline, as small functions are called often: the arenas turn only after a call that left something in its own.
+TN_INLINE void tn_lib_enter(tn_lib_frame *f, int top) {
     // A function value can grow a captured map or array in another arena.
     // Use the same owner tracking as for callbacks from C (tn_outside).
-    if (!top) __atomic_store_n(&tn_cb_ran, 1, __ATOMIC_RELAXED);
-    if (!tn_lib_ready) {
-        tn_lib_init();
-        tn_lib_ready = 1;
-        __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST); // a host thread can always go on, see tn_awake
-        if (tn_lib_check && tn_now_chunk) tn_cur = tn_end; // calls of a debug library start in chunks of their own
-        tn_lib_base = tn_mark();
-    }
+    if (!top && !__atomic_load_n(&tn_cb_ran, __ATOMIC_RELAXED)) __atomic_store_n(&tn_cb_ran, 1, __ATOMIC_RELAXED);
+    if (__builtin_expect(!tn_lib_ready, 0)) tn_lib_first();
     // a thread of Fledge (a task, a worker of `parallel`, a module's) that reaches here through C holds live data
-    if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part) {
-        tn_lib_swap();
-        if (tn_lib_check) {
-            tn_lib_retire();
-            tn_lib_by = tn_lib_fn;
-            tn_lib_by_gen = ++tn_lib_gen;
-        } else tn_release(tn_lib_base);
-        tn_del_close(-1);
-    }
-    tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
+    if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part && (tn_cur != tn_lib_base || !tn_now_chunk || tn_ar.dels || tn_lib_check)) tn_lib_turn();
+    f->mark = 0;
+    tn_lib_status = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth; f->sides = tn_sides_now();
-    if (tn_lib_depth) {
+    if (f->depth) {
         f->outer_slots = tn_cstr_nested;
         f->outer_next = tn_cstr_next;
         tn_cstr_nested = 0;
         tn_cstr_next = 0;
     }
-    tn_lib_depth++;
+    tn_lib_depth = f->depth + 1;
     tn_guard = &f->j;
 }
-TN void tn_lib_leave(tn_lib_frame *f) {
-    if (f->depth) {
-        if (tn_cstr_nested) {
-            tn_cstr_clear(tn_cstr_nested);
-            free(tn_cstr_nested);
-        }
-        tn_cstr_nested = f->outer_slots;
-        tn_cstr_next = f->outer_next;
+TN_FAR void tn_lib_nested(tn_lib_frame *f) {
+    if (tn_cstr_nested) {
+        tn_cstr_clear(tn_cstr_nested);
+        free(tn_cstr_nested);
     }
+    tn_cstr_nested = f->outer_slots;
+    tn_cstr_next = f->outer_next;
+}
+TN_INLINE void tn_lib_leave(tn_lib_frame *f) {
+    if (f->depth) tn_lib_nested(f);
     tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign;
+}
+// A call from the host that gives a number, a bool or nothing: no one can hold its memory after it. So it works above
+// the result of the call before, in the same arena, and gives its memory back when it returns; the arenas do not take
+// turns, and what earlier calls gave stays valid. All that is rare goes to tn_lib_enter. A task that is left running can
+// read the memory of the call that started it: then nothing is given back here, and the next calls take turns again.
+static inline int tn_lib_tasks(void) { return __atomic_load_n(&tn_tasks, __ATOMIC_RELAXED) != 0; }
+TN_INLINE void tn_lib_enter_num(tn_lib_frame *f) {
+    if (TN_LIKELY(tn_lib_ready && !tn_lib_check && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part && tn_now_chunk && !tn_ar.dels && !tn_lib_tasks())) {
+        f->mark = tn_mark();
+        tn_lib_status = 0;
+        f->before = 0; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = 0; f->sides = tn_sides_now();
+        tn_lib_depth = 1;
+        tn_guard = &f->j;
+    } else tn_lib_enter(f, 1);
+}
+TN_INLINE void tn_lib_leave_num(tn_lib_frame *f) {
+    if (TN_LIKELY(f->mark != 0)) {
+        if (!__builtin_expect(tn_lib_tasks(), 0)) {
+            if (__builtin_expect(tn_ar.dels != 0, 0)) tn_del_close(-1);
+            if (tn_cur != f->mark) tn_release(f->mark);
+        }
+        tn_guard = 0; tn_lib_depth = 0; tn_lib_nforeign = f->nforeign;
+    } else tn_lib_leave(f);
 }
 // after a runtime error, which jumped to f->j
 TN void tn_lib_failed(tn_lib_frame *f) {
@@ -9484,6 +9617,7 @@ TN void tn_lib_failed(tn_lib_frame *f) {
     tn_sides_back(f->sides);
     tn_unlock_to(f->held);
     snprintf(tn_lib_msg, sizeof tn_lib_msg, "%s", tn_err);
+    if (f->mark && !tn_lib_tasks()) { tn_del_close(-1); tn_release(f->mark); }
     tn_lib_status = 101;
     void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
     if (h) h(tn_lib_handler_ctx, tn_lib_msg);
@@ -9497,7 +9631,7 @@ TN void tn_lib_fail(const char *s, int64_t n, int32_t code) {
     tn_lib_status = 1; tn_lib_code = code;
 }
 // after the Fledge function returned: calls of exported functions from inside it do not count
-TN void tn_lib_ok(void) { tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0; }
+TN_INLINE void tn_lib_ok(void) { tn_lib_status = 0; }
 TN const char *tn_lib_error(void) { return tn_lib_status ? tn_lib_msg : 0; }
 TN int32_t tn_lib_error_code(void) { return tn_lib_status == 1 ? tn_lib_code : -1; }
 TN void tn_lib_on_error(void (*h)(void *, const char *), void *ctx) {
@@ -9540,7 +9674,7 @@ TN const char *tn_lib_cstr(tn_str *s) {
 }
 // An array whose items are C memory: changes go there; a push copies the items first (tn_grow). Items of `size`
 // bytes; past 64 such arrays in the open calls of this thread they are copied at once.
-TN tn_arr *tn_lib_view(void *p, int64_t len, int64_t size) {
+TN_FAR tn_arr *tn_lib_view_slow(void *p, int64_t len, int64_t size) {
     if (len < 0 || len > INT32_MAX) tn_panic(5, 0, len, 0);
     if (len && (!p || tn_lib_nforeign >= 64)) {
         tn_arr *a = tn_arr_new(len, size, 0);
@@ -9552,6 +9686,37 @@ TN tn_arr *tn_lib_view(void *p, int64_t len, int64_t size) {
     a->p = len ? p : 0;
     if (len) tn_lib_foreign[tn_lib_nforeign++] = p;
     return a;
+}
+// Inline: a small function with several arrays spends most of its call here.
+// For a call with n arrays of the host: whether their headers and their notes surely fit, so that
+// tn_lib_view_in need not ask each time. Nothing else may take memory between the two.
+#define TN_HEADER ((int64_t)(sizeof(tn_arr) + 7) & ~(int64_t)7)
+TN_INLINE int tn_lib_room(int64_t n) { return tn_lib_nforeign + n <= 64 && n * TN_HEADER <= tn_end - tn_cur; }
+TN_INLINE tn_arr *tn_lib_view_in(int *room, void *p, int64_t len, int64_t size) {
+    if (TN_LIKELY(*room && (uint64_t)len <= INT32_MAX && (p || !len))) {
+        tn_arr *a = (tn_arr *)tn_cur;
+        tn_cur += TN_HEADER;
+        TN_UNPOISON(a, TN_HEADER);
+        a->len = a->cap = (int32_t)len;
+        if (len) tn_lib_foreign[tn_lib_nforeign++] = p; else p = 0;
+        a->p = p;
+        return a;
+    }
+    *room = 0; // the slow way may take more memory than a header
+    return tn_lib_view_slow(p, len, size);
+}
+TN_INLINE tn_arr *tn_lib_view(void *p, int64_t len, int64_t size) {
+    int64_t n = (int64_t)(sizeof(tn_arr) + 7) & ~(int64_t)7;
+    if (TN_LIKELY(p && len > 0 && len <= INT32_MAX && tn_lib_nforeign < 64 && n <= tn_end - tn_cur)) {
+        tn_arr *a = (tn_arr *)tn_cur;
+        tn_cur += n;
+        TN_UNPOISON(a, n);
+        a->len = a->cap = (int32_t)len;
+        a->p = p;
+        tn_lib_foreign[tn_lib_nforeign++] = p;
+        return a;
+    }
+    return tn_lib_view_slow(p, len, size);
 }
 static int tn_lib_is_foreign(const void *p) {
     for (int i = 0; i < tn_lib_nforeign; i++) if (tn_lib_foreign[i] == p) return 1;
