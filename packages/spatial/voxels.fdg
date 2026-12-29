@@ -1,6 +1,5 @@
 // A tree of voxels in a cube of 2^levels cells a side: only the parts with something in them take room, and a ray crosses
 // what is empty in large steps. `use spatial/voxels`. The arrays of the tree are what a shader needs to read it.
-use math
 
 const MOST_LEVELS = 10
 const FAR = 3.4e38

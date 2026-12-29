@@ -92,7 +92,7 @@ const _NEAR: long = 1099511627776
 
 // The same in long numbers, which hold it for boxes not farther away than _NEAR. `q` is already times part+rest.
 fn _meets_near(b: _Both, q: spatial.Box, part, rest: long) -> bool {
-	return unchecked(b.from.low.x*rest+b.to.low.x*part<=q.high.x&&b.from.high.x*rest+b.to.high.x*part>=q.low.x&&b.from.low.y*rest+b.to.low.y*part<=q.high.y&&b.from.high.y*rest+b.to.high.y*part>=q.low.y&&b.from.low.z*rest+b.to.low.z*part<=q.high.z&&b.from.high.z*rest+b.to.high.z*part>=q.low.z)
+	return b.from.low.x*rest+b.to.low.x*part<=q.high.x&&b.from.high.x*rest+b.to.high.x*part>=q.low.x&&b.from.low.y*rest+b.to.low.y*part<=q.high.y&&b.from.high.y*rest+b.to.high.y*part>=q.low.y&&b.from.low.z*rest+b.to.low.z*part<=q.high.z&&b.from.high.z*rest+b.to.high.z*part>=q.low.z
 }
 
 // The moments from a/b to c/d; b and d are above 0.

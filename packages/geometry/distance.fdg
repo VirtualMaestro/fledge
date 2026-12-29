@@ -519,7 +519,7 @@ test "a box, a cavity and what is not closed" {
 		} else { assert false }
 		assert grid(s, Grid { x: 0.0, y: 0.0, z: 0.0, step: 1.0, nx: 2, ny: 2, nz: 2, near: 0.0, most: 3 })==none
 	} else { assert false }
-	for i in 0..3 { let gone = pop(corners) }
+	for i in 0..3 { pop(corners) }
 	if let s = surface(points, corners) { assert _surrounded(s, 0.4, 0.1, 0.2)==none } else { assert false }
 	assert surface(points, [0, 1, 99])==none&&surface(points, [])==none&&surface([math.INF, 0.0, 0.0], [0, 0, 0])==none
 }

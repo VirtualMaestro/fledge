@@ -3381,7 +3381,8 @@ impl<'a> C<'a> {
             "any" => Some(format!("__builtin_reduce_or(TN_BYTES({n}, v0) != 0) != 0")),
             "all" => Some(format!("__builtin_reduce_and(TN_BYTES({n}, v0) != 0) != 0")),
             "select" if func.nparams == 3 && self.lanes(self.p.value(&func.ret_ty)?).is_some() => {
-                Some(format!("__builtin_convertvector(TN_BYTES({n}, v0) != 0, __typeof__(v1 == v2)) ? v1 : v2"))
+                // widened before the comparison: that of bytes gives `char`, which has no sign on arm64 Linux, and `?` reads the sign
+                Some(format!("(__builtin_convertvector(TN_BYTES({n}, v0), __typeof__(v1 == v2)) != 0) ? v1 : v2"))
             }
             _ => None,
         }
