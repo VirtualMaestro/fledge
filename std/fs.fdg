@@ -164,6 +164,28 @@ fn is_dir(path: str) -> bool {
 	return core.kind(path)==2
 }
 
+// Whether the last part of path is itself a link (on Windows also a junction); exists, is_dir and info tell what it leads to.
+fn is_link(path: str) -> bool {
+	return core.is_link(path)>0
+}
+
+// How many bytes this program can still write to the disk with this file or folder.
+fn free_space(path: str) -> long! {
+	let n = core.space(path)
+	if n<0 {
+		fail(core.why("read the free space of", path))
+	}
+	return n
+}
+
+// Waits until what was written to a file is on the disk, so that it is still there after a power cut. For a file that
+// is new or renamed do the same with its folder.
+fn sync(path: str) -> ! {
+	if core.sync(path)!=0 {
+		fail(core.why("sync", path))
+	}
+}
+
 // Makes a folder and those above it; one that is there already is fine.
 fn make_dir(path: str) -> ! {
 	if core.mkdir(path)!=0 {

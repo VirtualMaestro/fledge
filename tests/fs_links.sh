@@ -32,6 +32,8 @@ fn main() {
 		var paths: [str] = []
 		for f in fs.files(at)? { push(paths, f.path) }
 		print(join(paths, ",")==join(fs.walk(at)?, ","))
+	} else if what=="is" {
+		print($"{fs.is_link(at)} {fs.is_dir(at)}")
 	} else if what=="rename" {
 		if let _ = fs.rename(at, args()[2]) { print("renamed") } else e { print("refused") }
 	} else if what=="copy" {
@@ -99,6 +101,8 @@ for k in $kinds; do
         fail "cannot make a link"; continue
     fi
     link $k "$dir/top/link" "$dir/top/second" # a link to a link
+    run is "$d/top/link" "true true" "$k is_link"; run is "$d/top/second/" "true true" "$k is_link of a link to a link"
+    run is "$d/top/link/sub" "false true" "$k is_link behind a link"
     run walk "$d/top" "3
 true
 true" "$k walk"
