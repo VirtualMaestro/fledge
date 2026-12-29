@@ -1,0 +1,37 @@
+use maths
+use types
+
+fn get_id_count(pool: types.IdPool) -> int {
+	return pool.next_index-len(pool.free_array)
+}
+
+fn get_id_capacity(pool: types.IdPool) -> int {
+	return pool.next_index
+}
+
+fn create_id_pool() -> types.IdPool {
+	return types.new_id_pool()
+}
+
+fn alloc_id(pool: types.IdPool) -> int {
+	let count_ = len(pool.free_array)
+	if count_>0 {
+		return pop(pool.free_array)
+	}
+	let id = pool.next_index
+	pool.next_index += 1
+	return id
+}
+
+fn free_id(pool: types.IdPool, id: int) {
+	// todo does not work with assertion above
+	// should probably be `id == pool->nextIndex - 1`
+	if id==pool.next_index {
+		pool.next_index -= 1
+		return
+	}
+	push(pool.free_array, id)
+}
+
+fn validate_free_id(pool: types.IdPool, id: int) {
+}
