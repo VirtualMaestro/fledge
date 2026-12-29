@@ -5,7 +5,7 @@ use crate::derive::{self, Kind, Need};
 use crate::diag::{Diag, Span};
 use crate::modules::{parallel_with, Files};
 use crate::names::{links, Names, Variants};
-use crate::shader::{G, S};
+use crate::shader::{lower::Found, G, S};
 use crate::wrap::Modes;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -49,7 +49,7 @@ pub struct Checker<'a> {
     /// where names are used, if somebody asks: place, then file and name of the function, type or constant
     pub used: Option<Vec<(Span, usize, String)>>,
     /// expressions whose type src/shader/lower.rs did not know, and those of them that are vectors, matrices or numbers
-    asked: &'a HashSet<(usize, usize)>,
+    found: &'a Found,
     seen: Vec<(Span, G)>,
     pub errs: Vec<Diag>,
     /// variables of a T? or T! that an error already showed used as a T, in this function: later uses add nothing
@@ -500,7 +500,7 @@ fn breaks(b: &[Stmt]) -> bool {
 const MIN_PARALLEL: usize = 300;
 
 /// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
-pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>, asked: &HashSet<(usize, usize)>) -> (Vec<Diag>, Vec<Need>, Vec<(Span, G)>) {
+pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>, found: &Found) -> (Vec<Diag>, Vec<Need>, Vec<(Span, G)>) {
     for f in &mut p.funcs {
         if let Some(x) = &mut f.ext {
             let module = files.all.get(files.at(f.sp.s)).is_some_and(|m| m.std);
@@ -518,7 +518,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         at: 0,
         homes: (p.structs.iter().map(|s| files.at(s.sp.s)).collect(), p.enums.iter().map(|e| files.at(e.sp.s)).collect()),
         used: uses.as_ref().map(|_| vec![]),
-        asked,
+        found,
         seen: vec![],
         errs: vec![],
         unwrapped: vec![],
@@ -2969,7 +2969,7 @@ impl<'a> Checker<'a> {
 
     fn expr(&mut self, e: &mut Expr, hint: Option<&Ty>) {
         e.ty = self.infer(e, hint);
-        if !self.asked.is_empty() {
+        if !self.found.asked.is_empty() {
             self.tell(e);
         }
         e.rg = match &e.k {
@@ -2985,11 +2985,20 @@ impl<'a> Checker<'a> {
         let g = match &e.ty {
             Ty::Int => G::V(S::I, 1),
             Ty::F32 => G::V(S::F, 1),
+            Ty::Bool => G::V(S::B, 1),
             Ty::Struct(i) if crate::shader::is_value_name(&self.structs[*i].0) => G::builtin(&self.structs[*i].0).unwrap(),
+            Ty::Struct(i) => match self.found.keys.get(&(self.homes.0[*i], self.structs[*i].0.clone())) {
+                Some(k) => G::St(k.clone()),
+                None => return,
+            },
             _ => return,
         };
+        // made by the lowering, with the place of one of its operands
+        if matches!(&e.k, EK::Call(n, ..) if n.starts_with("shader_")) {
+            return;
+        }
         // not in an instance of a generic function: the same place may have other types in other instances
-        if (self.tenv.is_empty() || !self.tps.is_empty()) && self.asked.contains(&(e.sp.s, e.sp.e)) {
+        if (self.tenv.is_empty() || !self.tps.is_empty()) && self.found.asked.contains(&(e.sp.s, e.sp.e)) {
             self.seen.push((e.sp, g));
         }
     }

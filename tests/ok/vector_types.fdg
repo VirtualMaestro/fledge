@@ -140,6 +140,58 @@ test "module-level variables" {
 	assert (here.yx*2.0).y==2.0
 }
 
+// The same function gives the same whether another one needs the types or not
+fn add(u: u32, o: P?) -> u32 {
+	if let q = o { return u+len(q.tags)*500000000 }
+	return u
+}
+
+struct Cube {
+	size: int
+}
+
+// a member with the name of a built-in type, and a generic function with the name of a built-in function
+interface Source {
+	fn sampler(s: Self) -> int
+}
+
+impl Source for Cube {
+	fn sampler(c: Cube) -> int = c.size
+}
+
+fn doubled[T: Source](x: T) -> int = sampler(x)*2
+
+fn mix[T](a: T, b: T, c: bool) -> T {
+	if c { return a }
+	return b
+}
+
+fn id[T](x: T) -> T = x
+
+let start: vec3 = up
+var moved: vec3 = start
+
+test "names, copies and numbers" {
+	let p = load(true)??P { at: vec3(0.0), m: mat4(1.0), tags: [] }
+	assert add(u32(4000000000), p)==205032704
+	assert doubled(Cube { size: 2 })==4
+	assert mix(1, 2, false)==2
+	moved.x = 7.0
+	assert start.x==0.0
+	let o: P? = p
+	var s = vec3(1.0)
+	if let q = o {
+		s *= q.at.y
+		var w = q.at
+		w.x = 5.0
+		assert q.at.x==1.0
+		let a = id(q.at*2.0)
+		assert (id(a*2.0)*2.0).y==16.0
+		assert mat3(q.at, q.at, q.at)[1].z==3.0
+	}
+	assert s.z==2.0
+}
+
 fn main() {
 	print("ok")
 }

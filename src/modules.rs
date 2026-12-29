@@ -1080,14 +1080,14 @@ impl Files {
     /// The whole program with its errors. `uses`: also list where names are used, as in `Checker::used`.
     ///
     /// src/shader/lower.rs turns `v.p+w`, `m[1].y` and `dot(a, b)` into calls before types are known, and follows only
-    /// the types it needs most. When the checker then has errors, it tells where vectors stand that the lowering did not
-    /// see, and the program is made again with that. A program without errors is made once.
+    /// the types it needs most. The checker tells where vectors stand that the lowering did not see, and the program is
+    /// made again with that. A program with none is made once.
     fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
         let mut found = crate::shader::lower::Found::default();
         let listed = uses.is_some();
         let mut used = vec![];
         let (mut r, mut seen) = self.join_once(listed.then_some(&mut used), &mut found);
-        while r.1.iter().any(|d| matches!(d.code, "FDG0005" | "FDG0006")) && found.add(seen) {
+        while found.add(seen, r.1.iter().any(|d| matches!(d.code, "FDG0005" | "FDG0006"))) {
             used.clear();
             (r, seen) = self.join_once(listed.then_some(&mut used), &mut found);
         }
@@ -1098,7 +1098,7 @@ impl Files {
     }
     #[allow(clippy::type_complexity)]
     fn join_once(&self, uses: Option<&mut Vec<(Span, usize, String)>>, lanes: &mut crate::shader::lower::Found) -> ((Prog, Vec<Diag>, Vec<crate::derive::Need>), Vec<(Span, crate::shader::G)>) {
-        lanes.asked.clear();
+        lanes.start();
         let mut seen = vec![];
         let one = self.all.len() == 1;
         let mut t = std::time::Instant::now();
@@ -1144,7 +1144,7 @@ impl Files {
         }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {
-            let (found, n, s) = crate::check::check(self, &mut prog, uses, &lanes.asked);
+            let (found, n, s) = crate::check::check(self, &mut prog, uses, lanes);
             seen = s;
             phase("check", &mut t);
             needs = n;
