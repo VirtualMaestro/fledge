@@ -5771,6 +5771,11 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
             tn_use(s);
             void *q = tn_map_put_rs(r, k, d[i + 1], s->f > TN_FREES_ON ? s : 0);
             tn_unuse(s);
+            if (d[i + 3]) { // the box of a value struct or a 128-bit number
+                *(void **)q = tn_alloc_in(s, d[i + 3]);
+                memcpy(*(void **)q, (void *)x->val, (size_t)d[i + 3]);
+                continue;
+            }
             *(void **)q = tn_made_v(s, (void *)x->val, d, d[i + 2]);
         }
         return r;
