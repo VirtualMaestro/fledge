@@ -1213,7 +1213,9 @@ int32_t fdg_fs_temp(int32_t folder) {
     // WASI has no mkdtemp: random names until one is free
     char *x = fs_buf + fs_len - 6;
     for (int i = 0;; i++) {
-        snprintf(x, 7, "%06x", (unsigned)(arc4random() & 0xffffff));
+        uint32_t n = 0;
+        getentropy(&n, sizeof n); // Emscripten has no arc4random
+        snprintf(x, 7, "%06x", (unsigned)(n & 0xffffff));
         int r = folder ? mkdir(fs_buf, 0700) : open(fs_buf, O_WRONLY | O_CREAT | O_EXCL, 0600);
         if (r >= 0) {
             if (!folder) close(r);
