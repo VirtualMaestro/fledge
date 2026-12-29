@@ -3821,7 +3821,10 @@ impl<'a> C<'a> {
                 let Ty::Arr(t) = ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[1], &args[1].ty, args[1].rg, t, self.ln(args[1].sp.line)) } else { a[1].clone() };
                 let (amp, one) = if self.p.is_value(t) { ("", "[]") } else { ("&", "") };
-                format!("tn_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {ln})", a[0], self.ty(t), self.size(t))
+                match self.p.deletes_data(ty) {
+                    Some(kind) => format!("tn_del_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {kind}, {ln})", a[0], self.ty(t), self.size(t)),
+                    None => format!("tn_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {ln})", a[0], self.ty(t), self.size(t)),
+                }
             }
             // a bool is 1 or 0
             B::Int | B::Long | B::U64 | B::Float | B::F32 if args[0].ty == Ty::Bool => return format!("(({})({}))", self.ty(ty), a[0]),
@@ -3863,7 +3866,7 @@ impl<'a> C<'a> {
             B::Slice => {
                 let end = a.get(2).map_or("INT64_MAX".into(), |x| format!("(int64_t){x}")); // a[i..]
                 match &args[0].ty {
-                    Ty::Arr(t) => format!("tn_arr_slice({}, {}, {end}, {}, {ln})", a[0], a[1], self.size(t)),
+                    Ty::Arr(t) => format!("tn_arr_slice({}, {}, {end}, {}, {}, {ln})", a[0], a[1], self.size(t), self.p.deletes_data(ty).unwrap_or(-1)),
                     _ => format!("tn_slice({}, {}, {end}, {ln})", a[0], a[1]),
                 }
             }
