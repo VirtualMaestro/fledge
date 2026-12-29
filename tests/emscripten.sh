@@ -1,8 +1,9 @@
 #!/bin/bash
 # `fledge build --target wasm32-emscripten` (spec/interop.md): emcc builds a program with a library that uses
-# JavaScript, node runs it. FLEDGE: the compiler, else target/release/fledge. Without emcc only the files are checked.
+# JavaScript, node runs it. Without emcc only the files are checked.
+# Usage: tests/emscripten.sh [path to fledge]
 here=$(cd "$(dirname "$0")" && pwd)
-fledge=${FLEDGE:-$here/../target/release/fledge}
+fledge=$(realpath "${1:-$here/../target/release/fledge}")
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
