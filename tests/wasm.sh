@@ -18,7 +18,7 @@ node=$(command -v node)
 
 # What wasm32 lacks. A file that the compiler refuses with FDG0017 is fine when the compiler names one of these and the
 # source uses it; any other refusal is a failure. The files left out are listed at the end.
-lacks="audio crypto http image jobs llm mail postgres process sqlite terminal websocket window zip"
+lacks="audio crypto http image jobs llm mail postgres process sqlite terminal vk websocket window zip"
 # what the FDG0017 message in $1 names and the source of $2 uses: the reason to leave the file out, or nothing
 reason() {
 	local src m; src=$(sed 's://.*::' "$2")

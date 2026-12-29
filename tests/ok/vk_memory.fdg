@@ -28,6 +28,10 @@ fn clean() -> bool {
 	return ok
 }
 
-test "zeroed after a reset" { assert clean() }
+test "zeroed after a reset" {
+	assert clean()
+}
 
-fn main() { print(clean()) }
+fn main() {
+	print(clean())
+}
