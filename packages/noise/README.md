@@ -37,4 +37,11 @@ A `Sample` has `value` and `slope`, a `Vec`. `noise.fbm(octaves)` makes the usua
 (`Fbm`, `Turbulence`, `Ridged`, `Billow`). A `Warp` has a `carrier` and a `displacement`, both `Fractal`, and a
 `strength` in Q16 from -8 to 8.
 
+Two more files have noise of floats, for pictures and surfaces rather than for the rules of a world:
+
+| Use | For | Calls |
+|---|---|---|
+| `noise/picture` | f32 textures that repeat | `value`, `fractal`, `cells` (distance to the nearest random point), `chance`, `hash`, `wrap` |
+| `noise/lattice` | f64 noise on a grid without end, with a hash that shaders can repeat | `cell`, `value`, `chance`, `hash`, `seed`, `mix`, `smooth` |
+
 Run `fledge test noise.fdg` to check the package. MIT license.
