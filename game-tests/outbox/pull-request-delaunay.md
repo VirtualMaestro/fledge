@@ -24,6 +24,6 @@ Now the points are added from left to right, so each one is outside of the trian
 
 It is also faster for many points, since not every triangle is looked at for every point. The order of the result is the same as before. Where several answers are right, as in a grid, it may choose another one.
 
-45,000 random cases of all functions are right with the change, about a quarter of them for `delaunay`. The others (`convex_hull`, `triangulate`, `locate`, `segments_meet`, both `simplify`, `clip` and `voronoi`) were right before as well.
+40,000 random cases of all functions are right with the change, about a quarter of them for `delaunay`. The others (`convex_hull`, `triangulate`, `locate`, `segments_meet`, both `simplify`, `clip` and `voronoi`) were right before as well.
 
 Cheers
