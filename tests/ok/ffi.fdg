@@ -72,6 +72,9 @@ test "numbers in C memory" {
 	assert c.f32_at(p, 0)==1.5
 	c.copy_mem(c.offset(p, 16), p, 16)
 	assert c.u64_at(p, 3)==-2
+	c.set_u32_at(p, 7, 4294967295)
+	c.set_f32_at(p, 6, 2.5)
+	assert c.f32_at(p, 6)==2.5&&c.u32_at(p, 7)==4294967295
 	c.free(p)
 }
 
