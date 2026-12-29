@@ -8,6 +8,6 @@ Hi Alex,
 
 The list of programs is split in three now instead of two. The same programs run, and the job takes as long as before.
 
-The other one is the test of the VS Code extension. On Linux it once stopped with "no quick fix": VS Code answered the first request for quick fixes with an empty list. The test waits for formatting on save for the same reason already, and now it asks again for the quick fix too, up to 30 s.
+The other one is the test of the VS Code extension. On Linux it once stopped with "no quick fix", on a branch that does not touch the server. I did not see it again and do not know why the first answer had none. The test waits for formatting on save for the same reason already, so now it asks again for the quick fix too, up to 30 s.
 
 Thanks
