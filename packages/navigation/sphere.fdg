@@ -542,7 +542,9 @@ fn refresh(l: Levels) {
 				cost[c] = min(255, ((sum[c]+open[c]-1)/open[c]*all[c]+open[c]-1)/open[c])
 			}
 		}
-		// links are only ever added, so those of the last call are still right
+		if !_linked(l._coarse[i].grid, g, up) {
+			if let fresh = navigation.grid(n, 1, cost) { l._coarse[i].grid = fresh }
+		}
 		let over = l._coarse[i].grid
 		var k = 0
 		for j in 0..len(g.links) {
@@ -553,6 +555,19 @@ fn refresh(l: Levels) {
 			k += 1
 		}
 	}
+}
+
+// Whether the links of a coarse grid are the first ones that the fine grid needs. If not, the fine grid is another one.
+fn _linked(over, g: navigation.Grid, up: [int]) -> bool {
+	var k = 0
+	for x in g.links {
+		if k==len(over.links) { return true }
+		if up[x.from]==up[x.to] { continue }
+		let y = over.links[k]
+		if y.from!=up[x.from]||y.to!=up[x.to]||y.cost!=x.cost||y.both_ways!=x.both_ways||y.ticks!=x.ticks { return false }
+		k += 1
+	}
+	return k==len(over.links)
 }
 
 // As `path`, but for goals far away it searches first on a coarser sphere and then only near that way, so the result may
@@ -646,6 +661,22 @@ test "long ways" {
 	for c in neighbours(s, b) { s.grid.cost[c] = 0 }
 	refresh(l)
 	assert !(far_path(l, a, b, 1000000)?).reached
+}
+
+test "a planet that gets a new grid" {
+	let s = sphere(40)?
+	let l = levels(s)
+	let a = cell_at(s, flock.vec(0.6, 0.2, 1.0))
+	let b = cell_at(s, flock.vec(0.6, 0.2, -1.0))
+	assert navigation.link(s.grid, navigation.Link { from: b, to: a, cost: 7, both_ways: false, ticks: 1 })!=none
+	refresh(l)
+	s.grid = navigation.grid(cells(s), 1, array(cells(s), 1))?
+	assert navigation.link(s.grid, navigation.Link { from: a, to: b, cost: 5, both_ways: false, ticks: 1 })!=none
+	refresh(l)
+	for i in 0..len(l._coarse) {
+		let links = l._coarse[i].grid.links
+		assert len(links)==1&&links[0].from==l._up[i][a]&&links[0].to==l._up[i][b]&&links[0].cost==5
+	}
 }
 
 test "straight walks far around" {
