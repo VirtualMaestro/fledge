@@ -2097,6 +2097,10 @@ impl E<'_> {
             }
             EK::Call(_, _, args, Callee::Builtin(b)) => {
                 let a: Vec<String> = args.iter().map(|x| item(&self.ex(x), m).to_string()).collect();
+                // the same number; in GLSL and HLSL naga reads it as an int to take its abs
+                if *b == B::Abs && matches!(self.gty(&args[0].ty).kind(), Some(S::U | S::Q)) {
+                    return self.ex(&args[0]);
+                }
                 let f = match (b, m) {
                     (B::Int, true) => "int",
                     (B::Int, false) => "i32",
@@ -2440,7 +2444,14 @@ impl E<'_> {
                     args[0] = format!("f32({})", args[0]);
                 }
                 let j = args.join(", ");
+                let kind = wide.kind();
+                let unsigned = kind == Some(S::U);
                 match (f, m) {
+                    // no u32 is below 0; WGSL has no sign for it
+                    ("abs", _) if unsigned => a[0].clone(),
+                    ("sign", _) if unsigned => format!("min({j}, {}(1))", self.g(&wide)),
+                    // Metal has sign for floats only
+                    ("sign", true) if kind == Some(S::I) => format!("clamp({j}, {0}(-1), {0}(1))", self.g(&wide)),
                     ("inversesqrt", true) => format!("rsqrt({j})"),
                     ("inversesqrt", false) => format!("inverseSqrt({j})"),
                     ("faceforward", false) => format!("faceForward({j})"),
