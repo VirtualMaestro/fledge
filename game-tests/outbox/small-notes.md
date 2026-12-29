@@ -22,3 +22,7 @@ Small things, to be sent together later:
 - Contracts: `set_lo(w.o.r, 54)` does not check the invariant of `w.o` (`set_lo(o.r, 54)` and `w.o.r.lo = 54` do). spec/contracts.md
   names "a complex receiver" as a limit, but a plain chain of fields does not look complex.
 - `fledge fmt` does not indent a clause that is followed by a tab (`ensures<TAB>x>0`), though "tabs are blanks everywhere".
+
+- u32: `u+k` of two u32 variables wraps (as on the GPU), `u+p.n` with a u32 field n gives a long that does not (SPEC.md: reading a
+  u32 field gives a long). A function `fn f(u: u32, p: P) -> u32 { return u+p.n }` can so give 4500000000 on the CPU. Worth a sentence in
+  spec/shaders.md, or a wrap at the return.
