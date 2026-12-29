@@ -69,14 +69,15 @@ enum Event {
 // For debuggers. What does not belong to an event is 0 or the first value.
 value struct Note {
 	event: Event
-	at, of: int
+	at: int
+	of: long
 	facts: u64
 	cost: long
 	status: Status
 	state: State
 }
 
-fn _note(event: Event, at, of: int, facts: u64, cost: long) -> Note {
+fn _note(event: Event, at: int, of: long, facts: u64, cost: long) -> Note {
 	return Note { event: event, at: at, of: of, facts: facts, cost: cost, status: Status.Found, state: State.Success }
 }
 
@@ -184,7 +185,7 @@ struct _Todo {
 struct _Tasks {
 	actions: [Action]
 	methods: [Method]
-	of: {int: [int]} // the methods of a task
+	by_task: [int] // the methods, those of one task side by side
 	chosen: [int]
 	cost: long
 	work: int
@@ -205,13 +206,15 @@ fn split_task_told(facts: u64, task: int, actions: [Action], methods: [Method], 
 
 fn _split_task(facts: u64, task: int, actions: [Action], methods: [Method], work: int, tell: fn(Note)?) -> Plan? {
 	if work<1||work>65536||!_valid(actions)||len(methods)>1024 { return none }
-	let t = _Tasks { actions: actions, methods: methods, of: {}, chosen: [], cost: 0, work: work, tell: tell }
+	let by_task = array(len(methods), 0)
+	var sorted = true
 	for i in 0..len(methods) {
-		let m = methods[i]
-		if m.task<len(actions)||!_possible(m.needs)||len(m.parts)>64 { return none }
-		if !has(t.of, m.task) { t.of[m.task] = [] }
-		push(t.of[m.task], i)
+		by_task[i] = i
+		if i>0&&methods[i].task<methods[i-1].task { sorted = false }
 	}
+	if !sorted { sort_by(by_task, i => methods[i].task) }
+	let t = _Tasks { actions: actions, methods: methods, by_task: by_task, chosen: [], cost: 0, work: work, tell: tell }
+	for m in methods { if m.task<len(actions)||!_possible(m.needs)||len(m.parts)>64 { return none } }
 	if !_known(t, task)||any(methods, m => any(m.parts, p => !_known(t, p))) { return none }
 	let status = _split(t, facts, _Todo { task: task, rest: none, count: 1 }, 0, 0)
 	if status!=Status.Found { return _failed(status) }
@@ -219,7 +222,20 @@ fn _split_task(facts: u64, task: int, actions: [Action], methods: [Method], work
 }
 
 fn _known(t: _Tasks, task: int) -> bool {
-	return task>=0&&(task<len(t.actions)||has(t.of, task))
+	if task<len(t.actions) { return task>=0 }
+	let i = _first(t, task)
+	return i<len(t.methods)&&t.methods[t.by_task[i]].task==task
+}
+
+// Where the methods of a task begin.
+fn _first(t: _Tasks, task: int) -> int {
+	var low = 0
+	var high = len(t.by_task)
+	while low<high {
+		let mid = (low+high)/2
+		if t.methods[t.by_task[mid]].task<task { low = mid+1 } else { high = mid }
+	}
+	return low
 }
 
 fn _say(t: _Tasks, event: Event, at, of: int, facts: u64, cost: long) {
@@ -243,7 +259,9 @@ fn _split(t: _Tasks, facts: u64, todo: _Todo?, cost: long, depth: int) -> Status
 			if status!=Status.Found { pop(t.chosen) }
 			return status
 		}
-		for i in t.of[now.task] {
+		for k in _first(t, now.task)..len(t.by_task) {
+			let i = t.by_task[k]
+			if t.methods[i].task!=now.task { break }
 			if t.work==0 { return Status.OutOfBudget }
 			t.work--
 			let m = t.methods[i]
@@ -293,7 +311,7 @@ enum State {
 
 value struct Step {
 	state: State
-	act: int // what to do now if the state is Running, else -1
+	act: long // what to do now if the state is Running, else -1
 }
 
 fn sequence(children: [int]) -> Node {
@@ -312,58 +330,116 @@ fn act(number: int) -> Node {
 	return Node { kind: Kind.Act, children: [], needs: always(), act: number }
 }
 
+// The same in one piece of memory, for trees that are walked very often and for C, which can give its own memory. Four numbers for each node: the kind
+// in the lowest byte (0 to 3 as in `Kind`) and from bit 32 on where its children begin; how many children and from bit 32 on the
+// act; facts that must be true; those that must be false.
+struct Tree {
+	nodes: [u64]
+	children: [u32]
+}
+
+fn tree(nodes: [Node]) -> Tree {
+	let t = Tree { nodes: array(4*len(nodes), 0), children: [] }
+	for i in 0..len(nodes) {
+		let n = nodes[i]
+		let kind: u64 = n.kind==Kind.Sequence ? 0 : n.kind==Kind.Selector ? 1 : n.kind==Kind.Check ? 2 : 3
+		t.nodes[4*i] = kind|u64(len(t.children))<<32
+		t.nodes[4*i+1] = u64(len(n.children))|u64(max(n.act, 0))<<32
+		t.nodes[4*i+2] = n.needs.yes
+		t.nodes[4*i+3] = n.needs.no
+		for c in n.children { push(t.children, c<0 ? 4294967295 : c) }
+	}
+	return t
+}
+
 // Whether the nodes are one tree from node 0: up to 1024 nodes and 64 levels, each node but the first the child of
 // exactly one other, no empty sequence or selector, no check that never holds, no negative `act`.
 fn is_tree(nodes: [Node]) -> bool {
-	if len(nodes)<1||len(nodes)>1024 { return false }
-	let seen = array(len(nodes), false)
-	return _tree(nodes, seen, 0, 1)&&all(seen, s => s)
+	return all(nodes, n => n.kind!=Kind.Act||n.act>=0)&&is_sound(tree(nodes))
 }
 
-fn _tree(nodes: [Node], seen: [bool], id, depth: int) -> bool {
-	if id<0||id>=len(nodes)||seen[id]||depth>64 { return false }
+fn is_sound(t: Tree) -> bool {
+	let n = len(t.nodes)/4
+	if n<1||n>1024||len(t.nodes)!=4*n||len(t.children)!=n-1 { return false }
+	var wrong = false
+	for c in t.children { if c>=n { wrong = true } }
+	for i in 0..n {
+		let kind = t.nodes[4*i]&255
+		let many = t.nodes[4*i+1]&4294967295
+		if kind>3||(kind<2)!=(many>0)||many>0&&(t.nodes[4*i]>>32)+many>u64(n-1)||kind==2&&t.nodes[4*i+2]&t.nodes[4*i+3]!=0 { wrong = true }
+	}
+	if wrong { return false }
+	return _sound(t, array(n, false), 0, 1)==n
+}
+
+// How many nodes there are from `id` on, or something below 0 if one is there twice or too deep.
+fn _sound(t: Tree, seen: [bool], id, depth: int) -> int {
+	let first = int(t.nodes[4*id]>>32)
+	var sum = 1
 	seen[id] = true
-	let n = nodes[id]
-	if n.kind==Kind.Check { return len(n.children)==0&&_possible(n.needs) }
-	if n.kind==Kind.Act { return len(n.children)==0&&n.act>=0 }
-	return len(n.children)>0&&all(n.children, c => _tree(nodes, seen, c, depth+1))
+	if depth>=64 { return -2048 }
+	for i in first..first+int(t.nodes[4*id+1]&4294967295) {
+		let c = int(t.children[i])
+		if seen[c] { return -2048 }
+		if t.nodes[4*c]&255>1 {
+			seen[c] = true
+			sum++
+		} else {
+			sum += _sound(t, seen, c, depth+1)
+			if sum<0 { return sum }
+		}
+	}
+	return sum
 }
 
 // Goes through the tree from the start, as on every tick. `state` tells how an act stands: Running also if it has not
 // begun. Visits up to `work` nodes. None if the nodes are not a tree.
-fn tick(nodes: [Node], facts: u64, work: int, state: fn(int) -> State) -> Step? {
-	if !is_tree(nodes)||work<0 { return none }
-	return _tick(nodes, 0, facts, [work], state, none)
+fn tick(nodes: [Node], facts: u64, work: int, state: fn(long) -> State) -> Step? {
+	return is_tree(nodes) ? walk(tree(nodes), facts, work, state) : none
 }
 
 // The same, and calls `tell` with all that happens.
-fn tick_told(nodes: [Node], facts: u64, work: int, state: fn(int) -> State, tell: fn(Note)) -> Step? {
-	if !is_tree(nodes)||work<0 { return none }
-	return _tick(nodes, 0, facts, [work], state, tell)
+fn tick_told(nodes: [Node], facts: u64, work: int, state: fn(long) -> State, tell: fn(Note)) -> Step? {
+	return is_tree(nodes) ? walk_told(tree(nodes), facts, work, state, tell) : none
 }
 
-fn _tick(nodes: [Node], id: int, facts: u64, left: [int], state: fn(int) -> State, tell: fn(Note)?) -> Step {
-	if let t = tell {
-		t(_note(Event.Enter, id, 0, facts, 0))
-		let s = _visit(nodes, id, facts, left, state, tell)
-		t(Note { event: Event.Leave, at: id, of: s.act, facts: facts, cost: 0, status: Status.Found, state: s.state })
+fn walk(t: Tree, facts: u64, work: int, state: fn(long) -> State) -> Step? {
+	if !is_sound(t)||work<0 { return none }
+	return _tick(t, 0, facts, [work], state, none)
+}
+
+fn walk_told(t: Tree, facts: u64, work: int, state: fn(long) -> State, tell: fn(Note)) -> Step? {
+	if !is_sound(t)||work<0 { return none }
+	return _tick(t, 0, facts, [work], state, tell)
+}
+
+fn _tick(t: Tree, id: int, facts: u64, left: [int], state: fn(long) -> State, tell: fn(Note)?) -> Step {
+	if let say = tell {
+		say(_note(Event.Enter, id, 0, facts, 0))
+		let s = _visit(t, id, facts, left, state, tell)
+		say(Note { event: Event.Leave, at: id, of: s.act, facts: facts, cost: 0, status: Status.Found, state: s.state })
 		return s
 	}
-	return _visit(nodes, id, facts, left, state, tell)
+	return _visit(t, id, facts, left, state, tell)
 }
 
-fn _visit(nodes: [Node], id: int, facts: u64, left: [int], state: fn(int) -> State, tell: fn(Note)?) -> Step {
+fn _visit(t: Tree, id: int, facts: u64, left: [int], state: fn(long) -> State, tell: fn(Note)?) -> Step {
 	if left[0]==0 { return Step { state: State.OutOfBudget, act: -1 } }
 	left[0]--
-	let n = nodes[id]
-	if n.kind==Kind.Check { return Step { state: holds(n.needs, facts) ? State.Success : State.Failure, act: -1 } }
-	if n.kind==Kind.Act {
-		let s = state(n.act)
-		return Step { state: s, act: s==State.Running ? n.act : -1 }
+	let kind = t.nodes[4*id]&255
+	if kind==2 {
+		let yes = t.nodes[4*id+2]
+		return Step { state: facts&yes==yes&&facts&t.nodes[4*id+3]==0 ? State.Success : State.Failure, act: -1 }
 	}
-	let on = n.kind==Kind.Sequence ? State.Success : State.Failure
-	for c in n.children {
-		let s = _tick(nodes, c, facts, left, state, tell)
+	let act = long(t.nodes[4*id+1]>>32)
+	if kind==3 {
+		let s = state(act)
+		return Step { state: s, act: s==State.Running ? act : -1 }
+	}
+	let on = kind==0 ? State.Success : State.Failure
+	let first = int(t.nodes[4*id]>>32)
+	for i in first..first+int(t.nodes[4*id+1]&4294967295) {
+		let s = _tick(t, int(t.children[i]), facts, left, state, tell)
 		if s.state!=on { return s }
 	}
 	return Step { state: on, act: -1 }
@@ -416,7 +492,7 @@ test "split_task" {
 	assert _text(split_task(0, 9, [], [Method { task: 9, needs: always(), parts: [9] }], 65536))=="out of budget"
 }
 
-fn _step(s: Step?) -> int {
+fn _step(s: Step?) -> long {
 	if let v = s { return v.state==State.Running ? v.act : -1-int(v.state==State.Failure) }
 	return -9
 }
@@ -444,4 +520,19 @@ test "told" {
 	while len(said)>0 { pop(said) }
 	assert _step(tick_told([selector([1, 2]), check(warm), act(7)], 0, 99, a => State.Running, tell))==7
 	assert join(said, " ")=="Enter:0:0:0:0 Enter:1:0:0:0 Leave:1:-1:0:0 Enter:2:0:0:0 Leave:2:7:0:0 Leave:0:7:0:0"
+}
+
+fn _chain(levels: int) -> [Node] {
+	let out: [Node] = []
+	for i in 1..levels { push(out, selector([i])) }
+	push(out, act(1))
+	return out
+}
+
+test "is_tree" {
+	assert is_tree([act(0)])&&!is_tree([act(-1)])&&is_tree(_chain(64))&&!is_tree(_chain(65))
+	assert !is_tree([selector([1, 1]), act(1), act(2)])&&!is_tree([selector([1, 2]), selector([2]), act(2)])&&!is_tree([selector([1]), selector([0])])
+	assert !is_tree([selector([7])])&&!is_tree([selector([-1]), act(1)])
+	let same = Tree { nodes: [1, 1, 0, 0, 1, 1, 0, 0], children: [1] } // both have the same child
+	assert !is_sound(same)
 }
