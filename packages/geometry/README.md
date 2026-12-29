@@ -48,6 +48,14 @@ size; in `space`, the questions with yes or no say `false`.
 `use geometry/fit`: `turned(points)` gives a small turned box around points, never larger than the plain one.
 `use geometry/ball`: the smallest ball around points (`smallest`), a quicker one (`quick`), balls around balls (`both`, `around`).
 
+`use geometry/distance`: how far points are from the surface of a closed mesh, negative inside.
+
+| | Result |
+|---|---|
+| `surface(points, corners)` | the triangles in a tree, for the others |
+| `signed(surface, x, y, z)`, `squared(…, most)`, `inside(…)` | the distance of a point, its square without the side, the side |
+| `grid(surface, Grid { … })` | the distances of all points of a grid, each found with the help of the one beside it |
+
 `use geometry/rooms`: what can be seen through doors and windows, for buildings and caves.
 
 | | Result |
