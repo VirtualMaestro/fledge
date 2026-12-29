@@ -13,6 +13,7 @@ and ASCII; this module works on code points with the tables of Unicode 17.
 | `unicode.scan(s)` | the same one by one, for `for c in unicode.scan(s)`, without the array (spec/streams.md) |
 | `unicode.count(s, f)` | how many code points `f` is true of: `unicode.count(s, unicode.is_letter)` |
 | `unicode.char(code)` | str of one code point: `unicode.char(0x263A) == "☺"` |
+| `unicode.from_utf16(data, big)` | UTF-8 of the bytes of a UTF-16 text; `big`: the high byte comes first |
 | `unicode.upper(s)`, `unicode.lower(s)` | all letters in that case: `unicode.upper("straße") == "STRASSE"` |
 | `unicode.width(s)` | columns in a terminal: 2 for wide CJK and emoji, 0 for combining marks |
 | `unicode.nfc(s)` | the NFC normal form: `"e"` + U+0301 becomes `"é"` |
@@ -20,6 +21,8 @@ and ASCII; this module works on code points with the tables of Unicode 17.
 
 - Bytes that are not valid UTF-8 count as one U+FFFD each; `upper`, `lower` and `nfc` keep them.
   `encoding.is_utf8(s)` checks a text.
+- `from_utf16` gives U+FFFD for half of a surrogate pair and leaves out an odd last byte. It keeps a byte order mark at the start,
+  U+FEFF: look at the first two bytes to find `big`, then `slice` them off.
 - Case changes do not depend on the language (no Turkish dotless i). `lower` turns a final `Σ` into `ς`.
 - Compare text from different sources after `unicode.nfc`: the same letter may come in two forms.
 - A code above 0x10FFFF or between 0xD800 and 0xDFFF in `unicode.char` stops the program (FDG1007).
