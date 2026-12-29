@@ -387,7 +387,8 @@ pub fn hlsl50(wgsl: &str, made: &[Made]) -> Result<String, String> {
 #[cfg(not(no_hlsl))]
 /// FXC joins stores into one buffer that stand next to each other in memory, up to 16 bytes, and then loses some of them
 /// when they do not come in the order of their addresses: of `o[i] = a[i]`, `o[i].b = 4.0` only the first bytes stay. In
-/// that order all is right, when nothing else is written in between: else a load may move over that. So as soon as a store is not surely behind the ones before it, it and each later store (a
+/// that order all is right, when nothing else is written in between: else a load may move over that. The first store into a
+/// buffer can move too, over a load of it, when something else was written after that load. So as soon as a store is not surely behind the ones before it, it and each later store (a
 /// line, or the block with the parts of a struct) is in a loop of one round: FXC joins nothing across that. It also moves a
 /// store that is in both branches of an `if` behind them, over a load of the same place, but not out of such a loop.
 /// `[loop]` and the counter keep FXC from taking the loop away: `while(true) { ..; break; }` is not enough for the branches.
@@ -440,6 +441,7 @@ fn single_stores(hlsl: &str) -> String {
     /// The stores into a buffer before this line
     #[derive(Clone, PartialEq)]
     enum Before {
+        /// maybe loads
         None,
         /// in order: the address without its numbers, and where the last one ends
         Rising(String, u64),
@@ -449,9 +451,11 @@ fn single_stores(hlsl: &str) -> String {
     let entries: std::collections::HashSet<&str> = lines.iter().filter_map(|l| l.strip_prefix("// ")?.split_once(": fxc /T ")?.1.split_once(" /E ")).map(|x| x.1).collect();
     // other memory that a shader writes: images and what a workgroup shares
     let shared: Vec<String> = lines.iter().filter(|l| l.starts_with("RWTexture") || l.starts_with("groupshared ")).filter_map(|l| l.split([':', ';', '[']).next()?.trim().rsplit(' ').next()).flat_map(|n| [format!("{n}["), format!("{n}."), format!("{n} =")]).collect();
-    // the functions that store: HLSL has a function before those that call it
-    let mut storing: Vec<String> = vec![];
-    let (mut name, mut stores, mut first) = ("", false, Before::None);
+    // the buffers that a shader writes, as a load of them is written
+    let written: Vec<(&str, String)> = lines.iter().filter_map(|l| l.strip_prefix("RWByteAddressBuffer ")?.split([' ', ':', ';']).next()).map(|n| (n, format!("{n}.Load"))).collect();
+    // the functions that store, or only load from such a buffer: HLSL has a function before those that call it
+    let mut storing: Vec<(String, bool)> = vec![];
+    let (mut name, mut stores, mut loads, mut first) = ("", false, false, Before::None);
     let mut before: std::collections::HashMap<&str, Before> = Default::default();
     // for each open block whose line decides if or how often it runs: what was before it. None: another block
     let mut open: Vec<Option<_>> = vec![];
@@ -463,7 +467,7 @@ fn single_stores(hlsl: &str) -> String {
         let pad = &l[..l.len() - l.trim_start().len()];
         if pad.is_empty() && !l.starts_with(['}', '{', '/', '[']) && l.contains('(') && !l.ends_with(';') {
             name = l.split('(').next().unwrap_or("").rsplit(' ').next().unwrap_or("");
-            stores = false;
+            (stores, loads) = (false, false);
             before.clear();
             // what the callers of another function stored is not known here
             first = if entries.contains(name) { Before::None } else { Before::Any };
@@ -514,12 +518,23 @@ fn single_stores(hlsl: &str) -> String {
                     before.clear();
                     first = Before::Any;
                 } else {
-                    (before, first) = (b, f);
+                    let inside = std::mem::replace(&mut before, b);
+                    first = f;
+                    inside.into_keys().for_each(|n| _ = before.entry(n).or_insert(first.clone()));
                 }
                 stores |= was;
             }
-            if l == "}" && stores {
-                storing.push(format!("{name}("));
+            if l == "}" && (stores || loads) {
+                storing.push((format!("{name}("), stores));
+            }
+        }
+        let named = |x: &str| t.match_indices(x).any(|(i, _)| !t[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'));
+        let called = storing.iter().filter(|f| named(&f.0)).map(|f| f.1).max();
+        for (n, load) in &written {
+            // from here on it matters what else is written
+            if called.is_some() || named(load) {
+                loads = true;
+                before.entry(n).or_insert(first.clone());
             }
         }
         if t.ends_with('{') {
@@ -532,7 +547,7 @@ fn single_stores(hlsl: &str) -> String {
                 before.clear();
                 first = Before::Any;
             }
-        } else if storing.iter().any(|f| t.match_indices(&f[..]).any(|(i, _)| !t[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'))) {
+        } else if called == Some(true) {
             before.clear();
             first = Before::Any;
             stores = true;
