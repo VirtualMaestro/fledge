@@ -43,7 +43,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_fold", &[I, I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
     ("tn_unique", &[I, I, I], Some(I)), ("tn_index", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
-    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_map_own", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
+    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_map_own", &[I, I], Some(I)), ("tn_map_put_box", &[I, I, I, I, I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
     ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_at", &[I, I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
@@ -3056,30 +3056,13 @@ impl<'a> G<'_, 'a> {
                     let vs = self.vexpr(r);
                     self.undeleted(&a.ty, m, ln);
                     let keep = self.keep.of_store(s);
-                    let b = self.boxed_in(&a.ty, &t, &vs, keep);
-                    let (sk, kb) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv));
-                    let p = match keep {
-                        Some(to) if self.keep.asks_leave(to) && self.keep.of_drop(s).is_some() => {
-                            let sv = self.sv(to);
-                            let d = self.literal(Lit::Shape(shape_lit(self.keep.of_drop(s).unwrap())));
-                            let ksd = self.leave(to);
-                            self.rt("tn_map_put_ks", &[m, kb, sk, sv, ksd, d]).unwrap()
-                        }
-                        Some(to) if self.keep.frees(to) && !self.keep.asks_leave(to) => {
-                            let sv = self.sv(to);
-                            let d = match self.keep.of_drop(s) {
-                                Some(d) => self.literal(Lit::Shape(shape_lit(d))),
-                                None => self.int(0),
-                            };
-                            self.rt("tn_map_put_drop", &[m, kb, sk, sv, d]).unwrap()
-                        }
-                        Some(to) => {
-                            let sv = self.sv(to);
-                            self.rt("tn_map_put_in", &[m, kb, sk, sv]).unwrap()
-                        }
-                        None => self.rt("tn_map_put", &[m, kb, sk]).unwrap(),
-                    };
-                    self.store(Mem::Item, b, p, 0);
+                    // over the value that is there (tn_map_put_box)
+                    let frees = keep.is_some_and(|t| self.keep.frees(t) && !self.keep.asks_leave(t));
+                    let how = frees as i64 + 2 * (self.p.deletes_boxes(&a.ty) != 0) as i64;
+                    let (kb, sk, n) = (self.bits(&k.ty, kv), self.int(key_str(&k.ty)), self.int(crate::own::box_size(self.p, &t)));
+                    let (sv, how) = (self.side(keep), self.int(how));
+                    let b = self.rt("tn_map_put_box", &[m, kb, sk, n, sv, how]).unwrap();
+                    self.vstore(Mem::Item, &t, &vs, b, 0);
                 }
                 EK::Index(a, i) => {
                     // the value first, then the check, as for other items

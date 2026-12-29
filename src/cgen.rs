@@ -1785,20 +1785,19 @@ impl<'a> C<'a> {
     fn map_ty(&self, t: &Ty) -> String {
         if self.boxed(t) { format!("{} *", self.ty(t)) } else { self.ty(t) }
     }
-    /// `boxit` for a value of `map`, whose boxes `delete` gives back
-    fn boxit_in(&mut self, map: &Ty, t: &Ty, v: &str, keep: Option<Target>) -> String {
-        let n = self.p.deletes_boxes(map);
-        if n == 0 {
-            return self.boxit(t, v, keep);
-        }
-        self.n += 1;
-        let (ty, b) = (self.ty(t), format!("t{}", self.n));
-        self.line(format!("{ty} *{b} = tn_del_box({}, {n}); *{b} = {v};", keep.map_or("0".into(), |k| k.to_string())));
-        b
+    /// `m[key] = v` for a value struct: over the one that is there, see tn_map_put_box
+    fn map_put_box(&mut self, map: &Ty, m: &str, key: &str, t: &Ty, v: &str, keep: Option<Target>) {
+        let frees = keep.is_some_and(|t| self.keep.frees(t) && !self.keep.asks_leave(t));
+        let how = frees as i32 + 2 * (self.p.deletes_boxes(map) != 0) as i32;
+        let (ty, n, to) = (self.ty(t), crate::own::box_size(self.p, t), keep.map_or("0".into(), |k| k.to_string()));
+        self.line(format!("*({ty} *)tn_map_put_box({m}, {key}, {n}, {to}, {how}) = {v};"));
     }
     fn map_put(&mut self, map: &Ty, m: &str, key: &str, t: &Ty, v: &str) {
         let ty = self.map_ty(t);
-        let v = if self.boxed(t) { self.boxit_in(map, t, v, None) } else { v.into() };
+        if self.p.is_value(t) {
+            return self.map_put_box(map, m, key, t, v, None);
+        }
+        let v = if self.boxed(t) { self.boxit(t, v, None) } else { v.into() };
         self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {v};"));
     }
     /// A value struct where it is stored, as a C path (`((S_T *)d3)[i].f0`), so that reading a field of it reads
@@ -2240,13 +2239,17 @@ impl<'a> C<'a> {
                                 (Some(m), Some(k)) if r.is_simple() && !pt.small() && !pt.is_128() && (keep.is_none() || scalar(pt)) => self.value_of_get(r, m, k),
                                 _ => self.value(r, pt, keep),
                             };
+                            if self.p.is_value(pt) {
+                                self.found = None;
+                                return self.map_put_box(&a.ty, &m, &key, pt, &rv, keep);
+                            }
                             let drops = keep.filter(|t| self.keep.asks_leave(*t)).zip(self.keep.of_drop(s));
                             if let Some((t, d)) = drops {
                                 let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
                                 // the value it replaces, freed when the caller lets it (`drop_old`): never through `get`'s place
                                 self.found = None;
                                 let ty = self.map_ty(pt);
-                                let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, keep) } else { rv };
+                                let rv = if self.boxed(pt) { self.boxit(pt, &rv, keep) } else { rv };
                                 self.line(format!("{{ static const int32_t D[] = {{ {} }}; *({ty} *)tn_map_put_ks({m}, {key}, {t}, {}, D) = {rv}; }}", d.join(", "), leave(t)));
                                 return;
                             }
@@ -2258,13 +2261,13 @@ impl<'a> C<'a> {
                                 // the arena of the caller frees only when the caller lets it: tn_drop_ks above
                                 Some(t) if self.keep.frees(t) && !self.keep.asks_leave(t) => {
                                     let ty = self.map_ty(pt);
-                                    let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, Some(t)) } else { rv };
+                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
                                     let d = self.drop_shape(s);
                                     self.line(format!("*({ty} *)tn_map_put_drop({m}, {key}, {t}, {d}) = {rv};"));
                                 }
                                 Some(t) => {
                                     let ty = self.map_ty(pt);
-                                    let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, Some(t)) } else { rv };
+                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
                                     self.line(format!("*({ty} *)tn_map_put_in({m}, {key}, {t}) = {rv};"));
                                 }
                                 None => self.map_put(&a.ty, &m, &key, pt, &rv),
@@ -2282,7 +2285,7 @@ impl<'a> C<'a> {
                             // the map may have changed in between
                             self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
                         }
-                        let v = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &v, keep) } else { v };
+                        let v = if self.boxed(pt) { self.boxit(pt, &v, keep) } else { v };
                         self.drop_old(s, keep, &format!("*(void **){p}"));
                         self.line(format!("*{p} = {v};"));
                         return;
