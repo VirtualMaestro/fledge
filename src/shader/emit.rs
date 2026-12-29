@@ -2437,6 +2437,22 @@ impl E<'_> {
         (a, b)
     }
 
+    /// Is `e` a constant vector made of other vectors, `vec4(vec3(1.0, 0.0, 0.0), 0.0)`? naga refuses a product with a
+    /// constant matrix that has such a column; with a swizzle behind it, naga takes the numbers out.
+    fn nested(&self, e: &Expr) -> bool {
+        fn constant(p: &Prog, e: &Expr) -> bool {
+            match &e.k {
+                EK::Int(_) | EK::Float(_) => true,
+                EK::Neg(a) | EK::Widen(a) => constant(p, a),
+                EK::Bin(_, a, b) => constant(p, a) && constant(p, b),
+                EK::Call(_, _, args, Callee::User(j)) => p.funcs[*j].name.starts_with("shader_") && args.iter().all(|x| constant(p, x)),
+                _ => false,
+            }
+        }
+        let EK::Call(_, _, args, Callee::User(j)) = &e.k else { return false };
+        self.p.funcs[*j].name.starts_with("shader_new_") && args.iter().any(|x| self.gty(&x.ty).lanes() > 1) && constant(self.p, e)
+    }
+
     fn helper(&mut self, r: &str, args: &[Expr], ty: &Ty) -> String {
         let m = self.msl();
         let parts: Vec<&str> = r.split('_').collect();
@@ -2470,7 +2486,8 @@ impl E<'_> {
                         let all: Vec<String> = (0..n * n).map(|i| if i % (n + 1) == 0 { s.clone() } else { "0.0".into() }).collect();
                         return format!("{t}({})", all.join(", "));
                     }
-                    return format!("{t}({})", a.iter().map(st).collect::<Vec<_>>().join(", "));
+                    let columns: Vec<String> = a.iter().zip(args).map(|(x, e)| if !m && self.nested(e) { format!("{}.{}", st(x), &"xyzw"[..n as usize]) } else { st(x) }).collect();
+                    return format!("{t}({})", columns.join(", "));
                 }
                 // arguments of another kind are converted first
                 let conv: Vec<String> = a
