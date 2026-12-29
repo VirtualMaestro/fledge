@@ -1162,6 +1162,14 @@ impl<'a> C<'a> {
         // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
         // an operator of simd floats lane by lane: one operation of the vector of clang, or each field of gcc's struct
         o.push_str("#ifdef __clang__\n#define TN_LANEWISE(v, s) (v)\n#else\n#define TN_LANEWISE(v, s) s\n#endif\n");
+        // the lanes of a mask are bytes of 0 or 1 in memory, but numbers as wide as those they came from in the vectors
+        // of clang (see `mask_vector`)
+        o.push_str("#if defined(__clang__) && __clang_major__ >= 15\n#define TN_MASKS 1\n");
+        for n in [2, 4, 8, 16] {
+            let _ = writeln!(o, "typedef unsigned char tn_m{n} __attribute__((ext_vector_type({n})));");
+        }
+        o.push_str("#define TN_MASK(S, n, c) __extension__({ tn_m##n m_ = __builtin_convertvector((c), tn_m##n) & (tn_m##n)1; S r_; __builtin_memcpy(&r_, &m_, n); r_; })\n");
+        o.push_str("#define TN_BYTES(n, m) __extension__({ tn_m##n m_; __builtin_memcpy(&m_, &(m), n); m_; })\n#else\n#define TN_MASKS 0\n#endif\n");
         o.push_str("#ifdef __clang__\n#define TN_UNROLL _Pragma(\"clang loop unroll(full)\")\n#else\n#define TN_UNROLL\n#endif\n");
         o.push_str(runtime);
         // float to int saturates, NaN gives 0; written with selects, which loops can do in vectors (on arm64 the
@@ -1432,6 +1440,7 @@ impl<'a> C<'a> {
             let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ return tn_arr_fill(v0 > 0 ? v0 : 0, &v1, {size}, {ln}); }}");
             return;
         }
+        let mask = self.mask_vector(i);
         let copies = unroll(i, f);
         for k in (0..=copies).rev() {
             // copy k of a recursive function calls copy k + 1, and the last one calls the function itself
@@ -1445,6 +1454,9 @@ impl<'a> C<'a> {
             }
             self.next = (i, if k < copies { next } else { String::new() });
             let _ = writeln!(self.o, "{s} {{");
+            if let Some(v) = &mask {
+                let _ = writeln!(self.o, "#if TN_MASKS\nreturn {v};\n#endif");
+            }
             for (k, t) in f.locals.iter().enumerate().skip(f.nparams) {
                 let t = self.dty(t);
                 let _ = writeln!(self.o, "{t} v{k};");
@@ -3336,6 +3348,42 @@ impl<'a> C<'a> {
         let ls: Vec<String> = (0..n).map(|j| format!("p{k}[{j}]")).collect();
         self.line(format!("{t} *p{k} = ({t} *){items} + i{k};"));
         Some(format!("((S_{name}){{ {} }})", ls.join(", ")))
+    }
+
+    /// A comparison of the simd module, `select` or an operation on masks as one of vectors, for clang: out of a byte for
+    /// each lane it does not always find them again (which of 200000 boxes are in a view: 0.67 against 0.38 ms).
+    fn mask_vector(&self, f: usize) -> Option<String> {
+        let func = &self.p.funcs[f];
+        if self.dbg.is_some() || self.trace || self.p.std_at(func.sp) != Some("simd") || func.nparams == 0 {
+            return None;
+        }
+        // how many lanes a mask has
+        let mask = |t: &Ty| -> Option<usize> {
+            let st = &self.p.structs[self.p.value(t)?];
+            (matches!(st.tys.len(), 2 | 4 | 8 | 16) && st.tys.iter().all(|x| *x == Ty::Bool)).then_some(st.tys.len())
+        };
+        let ret = self.ty(&func.ret_ty);
+        let name = func.name.rsplit('_').next().unwrap_or("");
+        if let Some(n) = mask(&func.ret_ty) {
+            let op = match name { "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", "eq" => "==", "ne" => "!=", x => x };
+            return match op {
+                "&" | "|" if func.nparams == 2 => Some(format!("TN_MASK({ret}, {n}, TN_BYTES({n}, v0) {op} TN_BYTES({n}, v1))")),
+                "~" => Some(format!("TN_MASK({ret}, {n}, ~TN_BYTES({n}, v0))")),
+                "<" | "<=" | ">" | ">=" | "==" | "!=" if func.nparams == 2 && self.lanes(self.p.value(&func.locals[0])?).is_some() => {
+                    Some(format!("TN_MASK({ret}, {n}, v0 {op} v1)"))
+                }
+                _ => None,
+            };
+        }
+        let n = mask(&func.locals[0])?;
+        match name {
+            "any" => Some(format!("__builtin_reduce_or(TN_BYTES({n}, v0) != 0) != 0")),
+            "all" => Some(format!("__builtin_reduce_and(TN_BYTES({n}, v0) != 0) != 0")),
+            "select" if func.nparams == 3 && self.lanes(self.p.value(&func.ret_ty)?).is_some() => {
+                Some(format!("__builtin_convertvector(TN_BYTES({n}, v0) != 0, __typeof__(v1 == v2)) ? v1 : v2"))
+            }
+            _ => None,
+        }
     }
 
     /// An operator of the simd module that does one thing in each lane, `T { a: x.a+y.a, ... }` or with a number in
