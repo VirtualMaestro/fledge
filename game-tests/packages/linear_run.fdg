@@ -1,0 +1,105 @@
+// Answers of packages/linear to the questions of linear_model.py. All numbers are raw Q32.
+use curve
+use fixed
+use linear
+use numeric
+use solve
+
+fn t(v: [fixed.Q32]) -> str = join(map(v, x => str(x.raw)), " ")
+fn tm(m: solve.Matrix) -> str = t(m.cells)
+fn t2(v: linear.Vec2) -> str = t([v.x, v.y])
+fn t3(v: linear.Vec3) -> str = t([v.x, v.y, v.z])
+fn t4(v: linear.Vec4) -> str = t([v.x, v.y, v.z, v.w])
+fn tq(v: linear.Quat) -> str = t([v.x, v.y, v.z, v.w])
+fn all4(m: linear.Mat4) -> str = t4(m.x)+" "+t4(m.y)+" "+t4(m.z)+" "+t4(m.w)
+
+fn o(m: solve.Matrix?) -> str {
+	if let v = m { return tm(v) }
+	return "none"
+}
+
+fn one(m: fixed.Q32?) -> str {
+	if let v = m { return str(v.raw) }
+	return "none"
+}
+
+fn dense(op: str, a, b: solve.Matrix) -> str {
+	if op=="solve" { return o(solve.solve(a, b)) }
+	if op=="least" { return o(solve.least_squares(a, b)) }
+	if op=="multiply" { return o(solve.multiply(a, b)) }
+	if op=="inverse" { return o(solve.inverse(a)) }
+	if op=="determinant" { return one(solve.determinant(a)) }
+	if op=="cholesky" { return o(solve.cholesky(a)) }
+	if op=="lu" {
+		if let f = solve.lu(a) { return tm(f.factors)+" "+join(map(f.order, x => str(x)), " ")+" "+str(int(f.odd)) }
+	}
+	if op=="qr" {
+		if let f = solve.qr(a) { return tm(f.q)+" "+tm(f.r) }
+	}
+	if op=="eigen" {
+		if let e = solve.largest_eigen(a, b.cells, 3000, fixed.raw32(1000)) { return t([e.value, e.residual])+" "+str(int(e.converged))+" "+t(e.vector) }
+	}
+	return "none"
+}
+
+fn small(op: str, x: [fixed.Q32]) -> str {
+	let v = map(range(0, len(x)/3), i => linear.v3(x[3*i], x[3*i+1], x[3*i+2]))
+	if op=="normal2" { return t2(linear.normalize(linear.v2(x[0], x[1]))) }
+	if op=="normal3" { return t3(linear.normalize(v[0])) }
+	if op=="normal4" { return t4(linear.normalize(linear.v4(x[0], x[1], x[2], x[3]))) }
+	if op=="length" { return str(linear.length(linear.v4(x[0], x[1], x[2], x[3])).raw) }
+	if op=="dot" { return str(linear.dot(linear.v4(x[0], x[1], x[2], x[3]), linear.v4(x[4], x[5], x[6], x[7])).raw) }
+	if op=="cross" { return t3(linear.cross(v[0], v[1])) }
+	if op=="toward" { return t3(linear.toward(v[0], v[1], x[6])) }
+	if op=="turn" {
+		if let q = linear.turn(v[0], x[6]) { return tq(q)+" "+t3(q*v[1]) }
+	}
+	if op=="slerp" {
+		if let a = linear.turn(v[0], x[6]) {
+			if let b = linear.turn(v[1], x[7]) { return tq(a)+" "+tq(b)+" "+tq(linear.slerp(a, b, x[8]))+" "+tq(linear.nlerp(a, b, x[8]))+" "+tq(a*b) }
+		}
+	}
+	if op=="look" {
+		if let q = linear.look(v[0], v[1]) { return tq(q) }
+	}
+	if op=="place" {
+		if let q = linear.turn(v[1], x[9]) {
+			let m = linear.place(v[0], q, v[2])
+			var there = "none"
+			if let u = linear.unplace(v[0], q, v[2]) { there = all4(u) }
+			var back = "none"
+			if let u = linear.inverse(m) { back = all4(u) }
+			return tq(q)+" / "+all4(m)+" / "+there+" / "+back+" / "+t3(linear.point(m, v[1]))
+		}
+	}
+	if op=="rotation" {
+		if let q = linear.turn(v[0], x[3]) {
+			if let r = linear.rotation(linear.axes(q)) { return tq(q)+" "+tq(r) }
+		}
+	}
+	if op=="curve" {
+		let a = [curve.hermite(v[0], v[1], v[2], v[3], x[12]), curve.catmull_rom(v[0], v[1], v[2], v[3], x[12]), curve.b_spline(v[0], v[1], v[2], v[3], x[12]), curve.bezier(v[0], v[1], v[2], v[3], x[12]),
+			curve.hermite_speed(v[0], v[1], v[2], v[3], x[12]), curve.catmull_rom_speed(v[0], v[1], v[2], v[3], x[12])]
+		return join(map(a, p => t3(p)), " ")
+	}
+	if op=="ease" { return t(map([curve.Ease.Line, curve.Ease.SlowStart, curve.Ease.SlowEnd, curve.Ease.SlowBoth, curve.Ease.Smooth, curve.Ease.Smoother], w => curve.ease(x[0], w))) }
+	if op=="integrate" { return one(numeric.integrate(y => x[2]*y+x[3], x[0], x[1], int(x[4].raw))) }
+	if op=="root" {
+		if let r = numeric.root(y => x[2]*y+x[3], x[0], x[1], x[4], int(x[5].raw)) { return str(r.at.raw)+" "+str(int(r.converged)) }
+	}
+	return "none"
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let n = map(split(w[1], " "), x => int(x))
+		let x = map(filter(split(w[2], " "), y => y!=""), y => fixed.raw32(long(y)))
+		if len(n)==4 {
+			let k = n[0]*n[1]
+			print(dense(w[0], solve.Matrix { rows: n[0], columns: n[1], cells: x[0..k] }, solve.Matrix { rows: n[2], columns: n[3], cells: x[k..len(x)] }))
+		} else {
+			print(small(w[0], x))
+		}
+	}
+}

@@ -258,3 +258,5 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   that arrives. 281 of 16,000 meshes were wrong (same branch); with it 48,000 are right.
 - `ground_model.py`: `navigation/ground` on slabs and boxes: an updated ground is the same as a new one, floors have support, room
   and distance to walls. 76,000 grounds, no error found.
+- `linear_model.py`: all of `packages/linear` against exact fractions. `solve` and `least_squares` gave wrong answers after a value
+  that had stopped at 2^31, and `normalize` stopped for four parts of -2^-32 (branch `fix-solve-limit`); with it 200,000 are right.
