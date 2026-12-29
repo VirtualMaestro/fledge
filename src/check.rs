@@ -1877,7 +1877,8 @@ impl<'a> Checker<'a> {
     }
 
     fn declare(&mut self, n: &str, sp: Span, ty: Ty, mutable: bool, kw: Option<Span>) -> usize {
-        if self.scopes.last().unwrap().iter().any(|l| l.name == n) {
+        // `_` names what is not needed: `let _ = f()` may stand twice in a block, `_` twice among parameters
+        if n != "_" && self.scopes.last().unwrap().iter().any(|l| l.name == n) {
             self.err("FDG0004", sp, format!("`{n}` is already defined in this block; pick another name"));
         }
         self.no_file_name(n, sp);

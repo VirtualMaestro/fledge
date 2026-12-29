@@ -58,6 +58,7 @@ fn quarter(n: int) -> int! {
 |---|---|
 | `if let x = r { ... } else e { ... }` | x is the value; e is the error (leave out `e` if not needed; a `T?` has none) |
 | `if let _ = save() { ... }` | for a `!` without a value |
+| `let _ = save()` | drops the result and the error; may stand any number of times in a block |
 | `r ?? d` | the value, or `d` when r is none or an error; `d` is computed only then |
 | `r?` | the value, or return the none or error from the function at once |
 | `r == none`, `r != none` | whether a `T?` is none |
