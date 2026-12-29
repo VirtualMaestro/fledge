@@ -196,15 +196,9 @@ fn disk(g: random.Pcg, size: Place, radius, target, attempts, tries: int) -> Dis
 		for t in 0..tries {
 			if found||left==0 { break }
 			left--
-			let dx = _step(g, radius)
-			let dy = _step(g, radius)
-			let dz = size.z==0 ? long(0) : _step(g, radius)
-			let far = dx*dx+dy*dy+dz*dz
-			let x = center.x+dx
-			let y = center.y+dy
-			let z = center.z+dz
-			if far<_square(radius)||far>4*_square(radius)||x<0||y<0||z<0||x>=size.x||y>=size.y||z>=max(size.z, 1) { continue }
-			let p = Place { x: int(x), y: int(y), z: int(z) }
+			let p = Place { x: _beside(g, center.x, radius, size.x), y: _beside(g, center.y, radius, size.y), z: size.z==0 ? 0 : _beside(g, center.z, radius, size.z) }
+			let far = _square(p.x-center.x)+_square(p.y-center.y)+_square(p.z-center.z)
+			if far<_square(radius)||far>4*_square(radius) { continue }
 			if _alone(near, p) {
 				push(active, len(near.places))
 				_put(near, p)
@@ -219,8 +213,11 @@ fn disk(g: random.Pcg, size: Place, radius, target, attempts, tries: int) -> Dis
 	return Disk { places: near.places, full: len(near.places)==target }
 }
 
-fn _step(g: random.Pcg, radius: int) -> long {
-	return random.below(g, long(radius)*4+1)-long(radius)*2
+// Up to two radii from a coordinate and inside of the box: in a box with little height each try would leave it otherwise.
+fn _beside(g: random.Pcg, center, radius, size: int) -> int {
+	let low = max(0, long(center)-long(radius)*2)
+	let high = min(long(size)-1, long(center)+long(radius)*2)
+	return int(low+random.below(g, high-low+1))
 }
 
 test "sequences" {
@@ -277,5 +274,11 @@ test "distance" {
 		if let d = disk(g, size, 9, 1000, 20000, 30) { assert len(d.places)>50&&!d.full&&_spread(d.places, 9) }
 		if let d = disk(g, size, 9, 5, 20000, 30) { assert len(d.places)==5&&d.full }
 		assert darts(g, size, 0, 1, 1)==none&&disk(g, size, 1, 1, 1, 0)==none
+	}
+}
+
+test "a box with little height is filled as a flat one" {
+	for z in [0, 1, 3, 10] {
+		if let d = disk(random.pcg(1, 1), Place { x: 500, y: 500, z: z }, 50, 1000, 100000, 30) { assert len(d.places)>50 } else { assert false }
 	}
 }
