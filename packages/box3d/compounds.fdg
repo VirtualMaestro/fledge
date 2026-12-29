@@ -211,6 +211,7 @@ fn overlap_compound(shape: types.CompoundData, shape_transform: types.Transform,
 	let aabb = shapes.compute_proxy_aabb(context.proxy)
 	// This query must be in the compound frame.
 	let view = get_compound_tree_view(shape)
+	trees.tree_view_query(view, aabb, 18446744073709551615, false, (p, q) => compound_overlap_callback(p, q, context))
 	return context.overlap
 }
 
@@ -258,6 +259,7 @@ fn ray_cast_compound(shape: types.CompoundData, input: types.RayCastInput) -> ty
 	let result: [types.CastOutput] = [types.new_cast_output()]
 	let context = types.CompoundCastContext { compound: shape, output: result, shape_input: types.new_shape_cast_input() }
 	let view = get_compound_tree_view(shape)
+	trees.tree_view_ray_cast(view, input, 18446744073709551615, false, (a, p, q) => compound_ray_cast_callback(a, p, q, context))
 	return result[0]
 }
 
@@ -315,6 +317,7 @@ fn shape_cast_compound(shape: types.CompoundData, input: types.ShapeCastInput) -
 	let box = maths.make_aabb(input.proxy.points, input.proxy.count, input.proxy.radius)
 	let tree_input: [types.BoxCastInput] = [types.BoxCastInput { box, translation: input.translation, max_fraction: input.max_fraction }]
 	let view = get_compound_tree_view(shape)
+	trees.tree_view_box_cast(view, tree_input[0], 18446744073709551615, false, (a, p, q) => compound_shape_cast_callback(a, p, q, context))
 	return result[0]
 }
 
@@ -373,5 +376,6 @@ fn collide_mover_and_compound(planes: [types.PlaneResult], capacity: int, shape:
 	aabb.lower_bound = aabb.lower_bound-r
 	aabb.upper_bound = aabb.upper_bound+r
 	let view = get_compound_tree_view(shape)
+	trees.tree_view_query(view, aabb, 18446744073709551615, false, (p, q) => compound_mover_callback(p, q, context))
 	return context.plane_count
 }

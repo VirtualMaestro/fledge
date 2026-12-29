@@ -248,7 +248,7 @@ fn collide_triangle_and_capsule(manifold: types.LocalManifold, capacity: int, tr
 		return
 	}
 	let distance_input = types.new_distance_input()
-	types.set_shape_proxy(distance_input.proxy_a, types.ShapeProxy { points: [triangle_a[triangle_a_at]], count: 3, radius: 0.0 })
+	types.set_shape_proxy(distance_input.proxy_a, types.ShapeProxy { points: triangle_a[triangle_a_at..triangle_a_at+3], count: 3, radius: 0.0 })
 	types.set_shape_proxy(distance_input.proxy_b, types.ShapeProxy { points: [capsule_b.center1, capsule_b.center2], count: 2, radius: 0.0 })
 	distance_input.transform = maths.TRANSFORM_IDENTITY
 	distance_input.use_radii = false
@@ -411,12 +411,10 @@ fn query_triangle_and_hull_edges(triangle: types.TriangleData, hull: types.HullD
 			let dab = dot(hull_normal2, tri_edge)
 			let bcd = dot(tri_normal, hull_edge)
 			if cab*dab>=0.0||cab*bcd<=0.0 {
-				i += 2
 				continue
 			}
 			// Avoid nearly parallel edges that may lead to invalid separation values at the noise floor.
 			if maths.max_float(cab*cab, dab*dab)<squared_tolerance*maths.length_squared(tri_edge) {
-				i += 2
 				continue
 			}
 			// Similar to hull vs hull (QueryEdgeDirections)

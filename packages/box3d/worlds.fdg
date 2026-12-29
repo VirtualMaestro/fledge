@@ -1582,6 +1582,10 @@ fn explosion_callback(proxy_id: int, user_data: u64, context: types.ExplosionCon
 	if shape.explosion_scale==0.0 {
 		return true
 	}
+	// Meshes, height fields and compounds have no cloud of points to measure from: the original reads a null pointer here
+	if shape.type!=types.SPHERE_SHAPE&&shape.type!=types.CAPSULE_SHAPE&&shape.type!=types.HULL_SHAPE {
+		return true
+	}
 	let body = world.bodies[shape.body_id]
 	let xf = bodies.get_body_transform_quick(world, body)
 	// Re-center the explosion into the shape local frame so distance and direction stay precise

@@ -665,6 +665,10 @@ fn build_face_a_contact(manifold: types.LocalManifold, capacity: int, hull_a: ty
 	let edges_a = hull_a.edges
 	let planes_a = hull_a.planes
 	let points_a = hull_a.points
+	// Positions that are not numbers give no face
+	if query.index_a<0 {
+		return false
+	}
 	// Reference face
 	let ref_face = query.index_a
 	let ref_plane = planes_a[ref_face]

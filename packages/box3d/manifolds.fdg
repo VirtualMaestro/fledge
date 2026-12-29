@@ -31,9 +31,10 @@ fn find_incident_face(hull: types.HullData, ref_normal: vec3, vertex_index: int)
 	let edges = hull.edges
 	let planes = hull.planes
 	let points = hull.points
-	var min_edge_index = -1
 	var min_edge_projection: f32 = 3.4028235e38
 	var edge_index = vertices[vertex_index].edge
+	// The first edge, not -1: a normal that is not a number is smaller than nothing
+	var min_edge_index = edge_index
 	var edge = edge_index
 	let edge_origin = points[edges[edge].origin]
 	while true {

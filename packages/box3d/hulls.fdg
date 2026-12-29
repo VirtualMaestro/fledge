@@ -126,7 +126,7 @@ fn make_transformed_box_hull(hx: f32, hy: f32, hz: f32, transform: types.Transfo
 	}
 	let ax: [vec3] = [maths.VEC3_AXIS_X, maths.VEC3_AXIS_Y, maths.VEC3_AXIS_Z]
 	for i in 0..3 {
-		hull.planes[2*i] = maths.transform_plane(transform, maths.make_plane_from_normal_and_point(vec3(0.0, 0.0, 0.0)-ax[i], lower))
+		hull.planes[2*i] = maths.transform_plane(transform, maths.make_plane_from_normal_and_point(-ax[i], lower))
 		hull.planes[2*i+1] = maths.transform_plane(transform, maths.make_plane_from_normal_and_point(ax[i], h))
 	}
 	for i in 0..8 {

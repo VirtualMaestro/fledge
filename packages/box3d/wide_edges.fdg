@@ -436,16 +436,16 @@ fn compute_separating_axis_w4(hull_a: types.HullData, hull_b: types.HullData, xf
 		let f1 = half_edges_b[twin].face
 		let v0 = half_edges_b[edge].origin
 		let v1 = half_edges_b[twin].origin
-		let c = vec3(f32(b_f_nx[f0]), f32(b_f_ny[f0]), f32(b_f_nz[f0]))
-		let d = vec3(f32(b_f_nx[f1]), f32(b_f_ny[f1]), f32(b_f_nz[f1]))
+		let normal_c = vec3(f32(b_f_nx[f0]), f32(b_f_ny[f0]), f32(b_f_nz[f0]))
+		let normal_d = vec3(f32(b_f_nx[f1]), f32(b_f_ny[f1]), f32(b_f_nz[f1]))
 		let bv0 = vec3(f32(b_wx[v0]), f32(b_wy[v0]), f32(b_wz[v0]))
 		let bv1 = vec3(f32(b_wx[v1]), f32(b_wy[v1]), f32(b_wz[v1]))
 		let dc = bv1-bv0
 		for i in 0..na {
 			let d = vec3(f32(a_dx[i]), f32(a_dy[i]), f32(a_dz[i]))
 			// CBA = C.dir, DBA = D.dir, where dir = B_x_A
-			let cba = dot(c, d)
-			let dba = dot(d, d)
+			let cba = dot(normal_c, d)
+			let dba = dot(normal_d, d)
 			if cba*dba>=eps {
 				continue
 			}
@@ -465,7 +465,7 @@ fn compute_separating_axis_w4(hull_a: types.HullData, hull_b: types.HullData, xf
 			// t = -CBA / (DBA - CBA)
 			let t = -cba/(dba-cba)
 			// normal = lerp(t, C, D) = C + (D-C)*t
-			var n = c+t*(d-c)
+			var n = normal_c+t*(normal_d-normal_c)
 			let len2 = dot(n, n)
 			let inv: f32 = 1.0/sqrt(len2)
 			n = inv*n

@@ -719,7 +719,7 @@ fn test_hull_face_neighbors(shape: types.Shape, triangle_index: int, vertices: [
 fn collide_boundary_edge(manifold: types.LocalManifold, shape_a: types.Shape, triangle_index: int, vertices: [vec3], vertices_at: int, mesh_to_local: types.Matrix3, hull: types.HullData, speculative_distance: f32) {
 	let linear_slop = types.LINEAR_SLOP
 	let input = types.new_distance_input()
-	types.set_shape_proxy(input.proxy_a, types.ShapeProxy { points: [vertices[vertices_at]], count: 3, radius: 0.0 })
+	types.set_shape_proxy(input.proxy_a, types.ShapeProxy { points: vertices[vertices_at..vertices_at+3], count: 3, radius: 0.0 })
 	types.set_shape_proxy(input.proxy_b, types.ShapeProxy { points: hull.points, count: hull.vertex_count, radius: 0.0 })
 	input.transform = maths.TRANSFORM_IDENTITY
 	input.use_radii = false
@@ -1475,7 +1475,9 @@ fn collide_mesh_and_shape(manifolds_: [types.Manifold], capacity: int, mesh: typ
 	if capacity<=0 {
 		return 0
 	}
-	let mesh_shape = types.Shape { id: 0, body_id: 0, prev_shape_id: 0, next_shape_id: 0, sensor_index: 0, proxy_key: 0, type: types.MESH_SHAPE, density: 0.0, explosion_scale: 0.0, aabb_margin: 0.0, aabb: types.new_aabb(), local_centroid: vec3(0.0, 0.0, 0.0), material_count: 0, material: types.new_surface_material(), materials: [], filter: types.new_filter(), user_data: 0, user_shape: 0, name_id: 0, generation: 0, flags: 0, capsule: types.new_capsule(), sphere: types.new_sphere(), hull: types.NO_HULL, mesh: types.new_mesh(), height_field: types.NO_HEIGHT_FIELD, compound: types.NO_COMPOUND }
+	let mesh_shape = types.new_shape()
+	mesh_shape.type = types.MESH_SHAPE
+	types.set_mesh(mesh_shape.mesh, mesh)
 	let margin = types.SPECULATIVE_DISTANCE
 	let extension = vec3(margin, margin, margin)
 	let shape_bounds = maths.aabb_transform(transform_bto_a, local_bounds)
@@ -1514,12 +1516,16 @@ fn collide_mesh_and_shape(manifolds_: [types.Manifold], capacity: int, mesh: typ
 }
 
 fn collide_mesh_and_hull(manifolds_: [types.Manifold], capacity: int, mesh: types.Mesh, hull: types.HullData, transform_bto_a: types.Transform, enable_speculative: bool, handle_ghosts: bool) -> int {
-	let hull_shape = types.Shape { id: 0, body_id: 0, prev_shape_id: 0, next_shape_id: 0, sensor_index: 0, proxy_key: 0, type: types.HULL_SHAPE, density: 0.0, explosion_scale: 0.0, aabb_margin: 0.0, aabb: types.new_aabb(), local_centroid: vec3(0.0, 0.0, 0.0), material_count: 0, material: types.new_surface_material(), materials: [], filter: types.new_filter(), user_data: 0, user_shape: 0, name_id: 0, generation: 0, flags: 0, capsule: types.new_capsule(), sphere: types.new_sphere(), hull: types.NO_HULL, mesh: types.new_mesh(), height_field: types.NO_HEIGHT_FIELD, compound: types.NO_COMPOUND }
+	let hull_shape = types.new_shape()
+	hull_shape.type = types.HULL_SHAPE
+	hull_shape.hull = hull
 	return collide_mesh_and_shape(manifolds_, capacity, mesh, hull_shape, hull.aabb, transform_bto_a, enable_speculative, handle_ghosts)
 }
 
 fn collide_mesh_and_sphere(manifolds_: [types.Manifold], capacity: int, mesh: types.Mesh, sphere: types.Sphere, transform_bto_a: types.Transform, enable_speculative: bool, handle_ghosts: bool) -> int {
-	let sphere_shape = types.Shape { id: 0, body_id: 0, prev_shape_id: 0, next_shape_id: 0, sensor_index: 0, proxy_key: 0, type: types.SPHERE_SHAPE, density: 0.0, explosion_scale: 0.0, aabb_margin: 0.0, aabb: types.new_aabb(), local_centroid: vec3(0.0, 0.0, 0.0), material_count: 0, material: types.new_surface_material(), materials: [], filter: types.new_filter(), user_data: 0, user_shape: 0, name_id: 0, generation: 0, flags: 0, capsule: types.new_capsule(), sphere: types.new_sphere(), hull: types.NO_HULL, mesh: types.new_mesh(), height_field: types.NO_HEIGHT_FIELD, compound: types.NO_COMPOUND }
+	let sphere_shape = types.new_shape()
+	sphere_shape.type = types.SPHERE_SHAPE
+	sphere_shape.sphere = sphere
 	let extent = vec3(sphere.radius, sphere.radius, sphere.radius)
 	let bounds = types.AABB { lower_bound: sphere.center-extent, upper_bound: sphere.center+extent }
 	return collide_mesh_and_shape(manifolds_, capacity, mesh, sphere_shape, bounds, transform_bto_a, enable_speculative, handle_ghosts)
