@@ -1,6 +1,7 @@
 // Algorithms on a rectangular grid. A cell is a row-major index from zero: y*width+x.
 // A mask has one bool per cell. A function gives none for a wrong size, cell or option.
 use collections
+use random
 
 const MAX_SIDE = 4096
 const MAX_CELLS = 262144
@@ -230,35 +231,69 @@ fn signed_squared_distance(width, height: int, mask: [bool]) -> [long]? {
 	return out
 }
 
+const _LEAST = -2147483647-1
+
+// One step for the cells from..to-1 of a row; bits that changed. The values are u32 less 2^31, as ints, which more
+// processors compare many at once. What is taken away is `loss`, and `floor` the smallest value that has so much.
+fn _step(a, b, open: [int], from, to, w, loss, floor: int, corners: bool) -> int {
+	var diff = 0
+	if corners {
+		for i in from..to {
+			let near = max(max(max(a[i-1], a[i+1]), max(a[i-w], a[i+w])), max(max(a[i-w-1], a[i-w+1]), max(a[i+w-1], a[i+w+1])))
+			let x = max(a[i], unchecked(max(near, floor)-loss)&open[i]|_LEAST&~open[i])
+			b[i] = x
+			diff |= x^a[i]
+		}
+	} else {
+		for i in from..to {
+			let near = max(max(a[i-1], a[i+1]), max(a[i-w], a[i+w]))
+			let x = max(a[i], unchecked(max(near, floor)-loss)&open[i]|_LEAST&~open[i])
+			b[i] = x
+			diff |= x^a[i]
+		}
+	}
+	return diff
+}
+
 // Spreads the values of `source` through passable cells and takes `loss` at each step; the largest value wins.
 // It stops after `iterations` steps, at most 256, or when nothing changes. Blocked cells are 0.
 fn propagate(width, height: int, passable: [bool], source: [u32], loss: long, iterations: int, mode: Connectivity) -> [u32]? {
 	if !valid(width, height, len(passable))||len(source)!=len(passable) { return none }
 	if loss<0||iterations<0||iterations>MAX_ITERATIONS { return none }
-	var a = copy(source)
-	for i in 0..len(a) {
-		if !passable[i] { a[i] = 0 }
-	}
-	var b = copy(a)
-	let near = array(8, 0)
-	for pass in 0..iterations {
-		var changed = false
-		for u in 0..len(a) {
-			var best = a[u]
-			if passable[u] {
-				for i in 0..neighbors_into(width, height, u, mode, near) {
-					best = max(best, a[near[i]]-loss)
-				}
+	// a border of blocked cells, so that each cell has all its neighbors
+	let w = width+2
+	let size = w*(height+2)
+	var a = array(size, _LEAST)
+	var b = array(size, _LEAST)
+	let open = array(size, 0)
+	for y in 0..height {
+		let from = y*width
+		let to = (y+1)*w+1
+		for x in 0..width {
+			if passable[from+x] {
+				open[to+x] = -1
+				a[to+x] = int(source[from+x]-2147483648)
 			}
-			if best!=a[u] { changed = true }
-			b[u] = best
 		}
-		if !changed { break }
+	}
+	let most = min(loss, 0xFFFFFFFF)
+	let floor = int(most-2147483648)
+	let less = int(most>=2147483648 ? most-4294967296 : most)
+	let corners = mode==Eight
+	for pass in 0..iterations {
+		var diff = 0
+		for y in 1..height+1 { diff |= _step(a, b, open, y*w+1, y*w+1+width, w, less, floor, corners) }
+		if diff==0 { break }
 		let t = a
 		a = b
 		b = t
 	}
-	return a
+	let out: [u32] = array(len(source), 0)
+	for y in 0..height {
+		let from = (y+1)*w+1
+		for x in 0..width { out[y*width+x] = long(a[from+x])+2147483648 }
+	}
+	return out
 }
 
 // Seeded watershed. Each cell takes the label of the seed with the lowest pass to it, then the fewest steps,
@@ -395,4 +430,35 @@ test "watershed meets at the ridge" {
 	let seeds = [Seed { cell: 0, label: 5 }, Seed { cell: 4, label: 9 }]
 	assert _labels(watershed(5, 1, [0, 1, 8, 2, 0], array(5, true), seeds, Four))=="5 5 5 9 9"
 	assert _labels(watershed(5, 1, [0, 1, 8, 2, -3], _mask(["##.##"]), seeds, Four))=="5 5 0 9 9"
+}
+
+// one cell after the other, as the text above propagate says it
+fn _slowly(width, height: int, open: [bool], source: [u32], loss: long, steps: int, mode: Connectivity) -> [u32] {
+	var a: [u32] = map(range(0, len(open)), i => open[i] ? source[i] : 0)
+	let near = array(8, 0)
+	for k in 0..steps {
+		let b: [u32] = copy(a)
+		for u in 0..len(a) {
+			if !open[u] { continue }
+			for i in 0..neighbors_into(width, height, u, mode, near) { b[u] = max(b[u], a[near[i]]-loss) }
+		}
+		a = b
+	}
+	return a
+}
+
+test "values spread as cell by cell, also large ones" {
+	let r = random.pcg(5, 1)
+	for round in 0..60 {
+		let w = 1+int(random.below(r, 20))
+		let h = 1+int(random.below(r, 9))
+		let open = map(range(0, w*h), i => int(random.below(r, 5))>0)
+		let source: [u32] = map(range(0, w*h), i => int(random.below(r, 4))>0 ? 0 : long(random.below(r, 65536)<<16|random.below(r, 65536)))
+		let loss = [long(0), 1, 700000000, 2147483647, 2147483648, 4294967295, long(1)<<40][round%7]
+		for mode in [Four, Eight] {
+			let fast = propagate(w, h, open, source, loss, round%12, mode)??[]
+			let slow = _slowly(w, h, open, source, loss, round%12, mode)
+			assert len(fast)==w*h&&all(range(0, w*h), i => fast[i]==slow[i])
+		}
+	}
 }
