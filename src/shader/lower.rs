@@ -899,14 +899,15 @@ impl Lower<'_> {
     }
 
     /// Return type of the function `n` seen from the current file, and whether it is C. A function of another
-    /// file (shapes.area) is found by its name if all functions of that name in other files agree.
+    /// file (shapes.area) is that of the module; where the module is not known, all functions of that name in other files must agree.
     fn func_of(&self, n: &str) -> Option<(G, bool)> {
         if let Some(f) = self.funcs.get(&(self.file, n.to_string())) {
             return Some((f.1.clone(), f.2));
         }
         let (m, short) = n.split_once('.')?;
-        if let Some(f) = (self.uses)(self.file, m).and_then(|file| self.funcs.get(&(file, short.to_string()))) {
-            return Some((f.1.clone(), f.2));
+        // a generic function of that file is in no table: another file's function of the same name says nothing about it
+        if let Some(file) = (self.uses)(self.file, m) {
+            return self.funcs.get(&(file, short.to_string())).map(|f| (f.1.clone(), f.2));
         }
         let all: Vec<_> = self.funcs.iter().filter(|((f, x), _)| *f != self.file && x == short).map(|(_, v)| v).collect();
         let first = all.first()?;

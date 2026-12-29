@@ -18,6 +18,10 @@ for mode in "" --release; do
     "$fledge" build $mode main.fdg -o "$dir/shop" > "$dir/log" && "$dir/shop" > "$dir/out" 2>&1
     cmp "$dir/out" want.txt || { fail "build $mode shop"; cat "$dir/log"; }
 done
+# a generic function of a file is not mixed up with a plain one of the same name in another file
+cd "$here/modules/names" || exit 1
+for how in "" --interpret; do "$fledge" run $how main.fdg > "$dir/out" 2>&1; cmp "$dir/out" want.txt || fail "run $how names"; done
+cd "$here/modules/shop" || exit 1
 # tests of all files, with their names; also from another file and from a subfolder
 # (--all: the passing ones too; the main file is not named)
 want='{"ok":true,"passed":3,"failed":0,"tests":[{"name":"constants of other files","ok":true},{"name":"norm","file":"shapes.fdg","ok":true},{"name":"total","file":"data/store.fdg","ok":true}]}'
