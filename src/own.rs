@@ -343,6 +343,8 @@ pub struct Keep {
     pub kdrops: HashSet<String>,
     /// and the types of the structs, arrays and maps that those values are in
     kinto: Vec<Ty>,
+    /// arrays that lie on the stack of the function (`Links::fixed`): the variable of their `let`, the number of items
+    pub stack: HashMap<usize, usize>,
     /// the stores, pushes and calls that the backend asked for (`Keep::check`)
     asked: std::cell::RefCell<HashSet<usize, Quickly>>,
 }
@@ -461,6 +463,8 @@ impl Keep {
     pub fn hot(mut self, hot: bool) -> Keep {
         if hot {
             self.dcalls.clear();
+            // a new version of a function that gets such an array may push into it or keep it
+            self.stack.clear();
         }
         self
     }
@@ -600,7 +604,24 @@ fn could<'a>(facts: &Facts, b: &'a [Stmt], out: &mut Vec<Could<'a>>) {
 }
 
 pub fn plan(p: &Prog, facts: &Facts, f: &Func, me: usize) -> Keep {
-    plan_in(p, facts, f, me, true)
+    let mut k = plan_in(p, facts, f, me, true);
+    k.stack = on_stack(p, facts, f, me);
+    k.stack.retain(|v, _| !k.born.contains(v));
+    k
+}
+/// The arrays of `Links::fixed` that are small enough: 8 KB each, 32 KB in one function. The first ones win.
+fn on_stack(p: &Prog, facts: &Facts, f: &Func, me: usize) -> HashMap<usize, usize> {
+    let mut v: Vec<(usize, usize)> = facts.links.fixed(me).iter().map(|(v, n)| (*v, *n)).collect();
+    v.sort();
+    let mut left = 32 << 10;
+    v.retain(|(v, n)| {
+        let Ty::Arr(t) = &f.locals[*v] else { return false };
+        let size = n * p.item_size(t) as usize;
+        let fits = size <= 8 << 10 && size <= left && p.deletes_data(&f.locals[*v]).is_none();
+        left -= if fits { size } else { 0 };
+        fits
+    });
+    v.into_iter().collect()
 }
 /// `callees`: also ask the functions that loops call which values they free (`Keep::dcalls`); not when the plan is made
 /// for such a question

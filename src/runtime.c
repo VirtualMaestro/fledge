@@ -988,6 +988,10 @@ static int tn_is_overflow(uintptr_t at, uintptr_t sp) {
     if (hi && (!sp || (sp + gap >= lo && sp <= hi))) return at + gap >= lo && at < (hi - lo < gap ? hi : lo + gap);
     return at + gap >= sp && at < sp + gap;
 }
+// The guard below the stack of a thread (std/jobs.c and others have the same): as wide as the gap above, because a function
+// may have arrays there (src/own.rs, `on_stack`), and a C compiler joins the frames of functions that it puts into each
+// other. None may step over it.
+#define TN_GUARD ((size_t)1 << 20)
 static size_t tn_cat(char *o, size_t k, size_t cap, const char *s, char end) {
     while (*s && *s != end && k + 1 < cap) o[k++] = *s++;
     o[k] = 0;
@@ -2695,6 +2699,17 @@ TN_FAR tn_arr *tn_arr_fill_with(int64_t n, const void *x, int64_t size, int64_t 
     }
     return a;
 }
+// The same for an array on the stack of its function (src/links.rs, `fixed`), whose items follow it.
+TN tn_arr *tn_arr_here(tn_arr *a, int64_t n, const void *x, int64_t size) {
+    int64_t k = size, end = n * size;
+    memcpy(a->p, x, (size_t)size);
+    for (; k < end && k < 64; k += size) memcpy((char *)a->p + k, x, (size_t)size);
+    while (k < end) {
+        int64_t m = k < end - k ? k : end - k;
+        memcpy((char *)a->p + k, a->p, (size_t)m); k += m;
+    }
+    return a;
+}
 // array(n, value); x is the address of one item. Inlined, so that clang knows the length and can leave out checks.
 TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t line) {
     // A small array of words fits in one allocation. Copy each item straight
@@ -3735,7 +3750,8 @@ static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode, int64_t wan
         size_t stack = getrlimit(RLIMIT_STACK, &r) == 0 && r.rlim_cur != RLIM_INFINITY && r.rlim_cur > 1 << 20 ? (size_t)r.rlim_cur : (size_t)8 << 20;
         pthread_attr_init(&at);
         pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-        pthread_attr_setstacksize(&at, (stack + 65535) & ~(size_t)65535);
+        pthread_attr_setstacksize(&at, ((stack + 65535) & ~(size_t)65535) + TN_GUARD);
+        pthread_attr_setguardsize(&at, TN_GUARD);
         while (tn_pool.helpers < need) {
             pthread_t t;
             int *alt = malloc(65536);
@@ -7250,7 +7266,8 @@ static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_t t;
     pthread_attr_init(&at);
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    pthread_attr_setstacksize(&at, tn_stack_size());
+    pthread_attr_setstacksize(&at, tn_stack_size() + TN_GUARD);
+    pthread_attr_setguardsize(&at, TN_GUARD);
     tn_mt_now();
     int r = pthread_create(&t, &at, f, arg);
     pthread_attr_destroy(&at);
