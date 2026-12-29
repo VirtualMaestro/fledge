@@ -65,10 +65,11 @@ async function suite() {
   assert.ok(items.items.some((i) => (i.label.label ?? i.label) === "twice"), "completion");
 
   begin("quick fix");
-  // the fix of the error as a quick fix
-  const actions = await ask("vscode.executeCodeActionProvider", doc.uri, errors()[0].range, vscode.CodeActionKind.QuickFix.value);
-  const fix = actions.find((a) => a.edit);
-  assert.ok(fix, "no quick fix");
+  // the fix of the error as a quick fix. In its first seconds VS Code may answer without asking the server, so try again
+  const fix = await until("the quick fix", async () => {
+    const actions = await ask("vscode.executeCodeActionProvider", doc.uri, errors()[0].range, vscode.CodeActionKind.QuickFix.value);
+    return actions.find((a) => a.edit);
+  });
   assert.ok(await vscode.workspace.applyEdit(fix.edit));
   assert.ok(doc.getText().includes("twice(2)"), doc.getText());
   await until("no error after the fix", () => errors().length === 0);
