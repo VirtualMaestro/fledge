@@ -1,0 +1,76 @@
+// Grids of nav_model.py: width height start goal;costs;links;changes;pairs. One line for each function, then "end".
+use navigation
+use regions
+use repair
+
+fn ints(xs: [int]) -> str {
+	return join(map(xs, x => str(x)), " ")
+}
+
+fn way(p: navigation.Path?) -> str {
+	if let w = p { return str(w.cost)+"/"+ints(w.cells)+"/"+ints(w.links) }
+	return "none"
+}
+
+fn number(x: long?) -> str {
+	if let v = x { return str(v) }
+	return "none"
+}
+
+fn lists(s: str) -> [[int]] {
+	return map(filter(split(s, ","), x => x!=""), x => map(split(x, " "), y => int(y)))
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, ";")
+		let o = map(split(w[0], " "), x => int(x))
+		let costs: [u8] = map(split(w[1], " "), x => int(x))
+		if let g = navigation.grid(o[0], o[1], costs) {
+			for l in lists(w[2]) { navigation.link(g, navigation.Link { from: l[0], to: l[1], cost: long(l[2]), both_ways: l[3]==1, ticks: 1 }) }
+			let p = navigation.path(g, o[2], o[3])
+			print("path "+way(p))
+			if let q = p {
+				print("cost "+number(navigation.cost_of(g, q.cells, q.links)))
+				print("pull "+ints(navigation.pull(g, q.cells, 50)))
+			}
+			let d = navigation.distances(g, [o[3], o[2]/2])
+			print("dist "+join(map(d, x => x==navigation.INFINITE ? "i" : str(x)), " "))
+			print("next "+ints(navigation.next(g, d)??[]))
+			print("free "+way(navigation.free_path(g, o[2], o[3])))
+			print("see "+join(map(lists(w[4]), q => navigation.sight(g, q[0], q[1]) ? "1" : "0"), ""))
+			if len(g.links)==0 {
+				print("jump "+way(navigation.jump_path(g, o[2], o[3])))
+			}
+			let r = regions.regions(g)
+			print("areas "+way(regions.path(r, o[2], o[3])))
+			if let s = repair.search(g, o[2], o[3]) {
+				var at = o[2]
+				print("fix "+number(repair.cost(s)))
+				for c in lists(w[3]) {
+					if c[0]==0 {
+						repair.set_cost(s, c[1], c[2])
+						regions.changed(r, c[1])
+					}
+					if c[0]==1&&len(g.links)>0 { repair.set_open(s, c[1]%len(g.links), c[2]>0) }
+					if c[0]==2 {
+						at = c[1]
+						repair.move(s, at)
+					}
+					if c[0]==3 { continue }
+					print("fix "+(c[1]%2==0 ? way(repair.path(s)) : number(repair.cost(s)))+" = "+way(navigation.path(g, at, o[3])))
+				}
+				regions.refresh(r)
+				print("areas2 "+way(regions.path(r, at, o[3]))+" = "+way(regions.path(regions.regions(g), at, o[3]))+" = "+way(navigation.path(g, at, o[3])))
+			}
+			if let s = repair.search_from_start(g, o[2], o[3]) {
+				for c in lists(w[3]) {
+					if c[0]==0 { repair.set_cost(s, c[1], (c[2]*7+3)%5) }
+					if c[0]==1&&len(g.links)>0 { repair.set_open(s, c[1]%len(g.links), c[2]==0) }
+					print("fix "+(c[1]%2==0 ? way(repair.path(s)) : number(repair.cost(s)))+" = "+way(navigation.path(g, o[2], o[3])))
+				}
+			}
+		}
+		print("end")
+	}
+}

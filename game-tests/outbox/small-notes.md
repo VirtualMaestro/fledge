@@ -5,3 +5,6 @@ Small things, to be sent together later:
   seeds at cell 2 (label 1) and 5 (label 2): cell 3 has pass 2 from both and 2 steps from label 2, 3 from label 1, but gets 1. The
   result is the better one, since the parts stay connected; the comment should say that a cell takes the label of a neighbour.
 - `atlas`: with `pow2: 1` and a `least_page` that is no power of two, rectangles get sides such as 30, 60.
+- `navigation/regions`: "a little dearer" holds for grids of one cost (3 to 5 % on average, 14 % at most). With costs from 1 to 9 it was
+  29 % on average and 72 % at most, on patches of two costs 20 % and 62 %: a door is chosen without a look at the costs. One more door at
+  the cheapest place to cross brought the averages down to 18 % and 12 %.

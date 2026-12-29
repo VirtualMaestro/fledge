@@ -246,3 +246,7 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   (needs numpy). No error found.
 - `grid_model.py`, `gametree_model.py`: `packages/grid` done the slow way, and `best_move` against every line of play. No error
   found; only the comment of `watershed` promises more than it does.
+- `nav_model.py`: `path`, `distances`, `next`, `jump_path`, `free_path`, `sight`, `pull`, `regions` and `repair` of `packages/navigation`
+  against Dijkstra and exact lines. `sight` missed free lines, and not the same ones from both ends (branch `fix-grid-sight`).
+- `agents_model.py`: plans of `navigation/agents` against a search over the places of all agents at once. `best` could give a dearer
+  plan than the best one with links of two ticks or more (same branch).
