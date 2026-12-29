@@ -121,7 +121,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Packages of algorithms
 
 Experimental, written in Fledge alone and without capabilities, in packages/ of the repository (not in the index yet):
-grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions and over planets; several agents, crowds and flocks).
+grid, noise, graphs, geometry (also cuts and breaks meshes), spatial, planning, sampling, gametree, linear (vectors, quaternions and matrices of `fixed.Q32`), and navigation (ways on grids, meshes, in three dimensions, between round obstacles and over planets; several agents, crowds and flocks).
 Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of detail of a mesh), unwrap (lays meshes flat for light maps), and atlas (places pictures on the pages of a texture atlas).
 `fledge add https://github.com/chromealex/fledge --path packages/grid` installs one.
 
@@ -234,6 +234,10 @@ Measurements are in README.md and bench/*/README.md.
   file may now give an error instead of a picture, or the reverse. Frames of Motion JPEG without Huffman tables are read
   with the standard tables; before, they came out grey.
 - `audio`: square, saw and triangle tones are made faster, with the same samples.
+- Release builds read a number made of bytes that lie side by side, `u64(b[i])|u64(b[i+1])<<8|...`, with one check and one load,
+  and `simd` loads and stores in a loop read the length and address of the array once.
+- `simd` loads and stores take `int(i)` of a long without a check of its own, and loops that read bytes of a text read its
+  length once.
 - Breaking: `audio.mix` of a stereo sound into a mono one takes the average of left and right; it took the left one only.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 - `regex`: groups by a bounded backtracker, search from an inner literal.

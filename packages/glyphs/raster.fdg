@@ -8,7 +8,7 @@ value struct _Edge {
 	up: bool
 }
 
-struct _Active {
+value struct _Active {
 	x: f32 // where it crosses the top of the row
 	slope, steep: f32 // x per y, y per x
 	way: f32 // 1.0 or -1.0
@@ -22,6 +22,7 @@ fn fill(steps: [outline.Step], scale: f32, left: int, top: int, w: int, h: int) 
 	let active: [_Active] = []
 	var next = 0
 	let line = array(w, f32(0.0)) // what each pixel of the row has inside
+	let ink = array(w, f32(0.0))
 	let rest = array(w+1, f32(0.0)) // what is added from each pixel to the end
 	for row in 0..h {
 		let y = f32(top+row)
@@ -39,14 +40,16 @@ fn fill(steps: [outline.Step], scale: f32, left: int, top: int, w: int, h: int) 
 		}
 		for i in 0..len(active) { _edge(line, rest, active[len(active)-1-i], y) }
 		var sum: f32 = 0.0
+		let at = row*w
 		for x in 0..w {
 			sum += rest[x]
-			out[row*w+x] = min(int(f32(f64(abs(line[x]+sum))*255.0+0.5)), 255)
+			ink[x] = abs(line[x]+sum)
 			line[x] = 0.0
 			rest[x] = 0.0
 		}
+		for x in 0..w { out[at+x] = max(min(int(ink[x]*255.0+0.5), 255), 0) }
 		rest[w] = 0.0
-		for a in active { a.x += a.slope }
+		for i in 0..len(active) { active[i].x += active[i].slope }
 	}
 	return out
 }
@@ -54,18 +57,22 @@ fn fill(steps: [outline.Step], scale: f32, left: int, top: int, w: int, h: int) 
 fn _edges(lines: [[outline.Point]], scale: f32) -> [_Edge] {
 	let edges: [_Edge] = []
 	for l in lines {
+		if len(l)==0 { continue }
+		var a = l[len(l)-1]
 		for k in 0..len(l) {
-			let a = l[k]
-			let b = l[k>0 ? k-1 : len(l)-1]
+			let b = a
+			a = l[k]
 			if a.y==b.y { continue }
 			let up = b.y>a.y
 			let p = up ? b : a
 			let q = up ? a : b
-			push(edges, _Edge { x0: p.x*scale, y0: p.y*-scale, x1: q.x*scale, y1: q.y*-scale, up: up })
+			let y0: f32 = p.y*-scale
+			let y1: f32 = q.y*-scale
+			if y0!=y1 { push(edges, _Edge { x0: p.x*scale, y0: y0, x1: q.x*scale, y1: y1, up: up }) }
 		}
 	}
 	sort_by(edges, e => e.y0)
-	return filter(edges, e => e.y0!=e.y1)
+	return edges
 }
 
 fn _start(e: _Edge, left: int, y: f32, first: bool) -> _Active {
