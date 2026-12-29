@@ -48,6 +48,14 @@ size; in `space`, the questions with yes or no say `false`.
 `use geometry/fit`: `turned(points)` gives a small turned box around points, never larger than the plain one.
 `use geometry/ball`: the smallest ball around points (`smallest`), a quicker one (`quick`), balls around balls (`both`, `around`).
 
+`use geometry/rooms`: what can be seen through doors and windows, for buildings and caves.
+
+| | Result |
+|---|---|
+| `rooms(count, gates)` | rooms and the polygons between them, for the others |
+| `seen(rooms, room, eye, view, most)` | the rooms that an eye sees |
+| `sets(rooms, settings())` | for each room those that can be seen from any place in it: `sees`, `seen_from`, `pack`, `unpack` |
+
 `use geometry/exact`: the sign of `turn(a, b, c)`, `side(a, b, c, d)` and `sphere(a, b, c, d, e)` without any error, for `Spot { x, y, z }` with f64.
 
 `use geometry/delaunay`: triangulations with exact decisions, for many points.
