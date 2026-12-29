@@ -1801,8 +1801,19 @@ impl Lower<'_> {
                 self.fun_value = G::Other;
             }
             ts.push(self.ex(a));
-            if each && fun && ts.len() == 2 && name == "map" && self.fun_value.is_value() {
-                made = Some(G::Buf(Box::new(std::mem::replace(&mut self.fun_value, G::Other))));
+            if name == "map" && ts.len() == 2 {
+                let t = match &a.k {
+                    EK::Fun(..) => std::mem::replace(&mut self.fun_value, G::Other),
+                    EK::Var(f, _) if !self.scopes.iter().any(|s| s.contains_key(f)) => self.func_of(f).map_or(G::Other, |f| f.0),
+                    _ => G::Other,
+                };
+                let mut item = &t;
+                while let G::Buf(x) = item {
+                    item = x;
+                }
+                if item.is_value() || matches!(item, G::St(_)) {
+                    made = Some(G::Buf(Box::new(t)));
+                }
             }
             if ts.len() == 1 {
                 at = std::mem::replace(&mut self.index_ty, G::Other);
@@ -2296,7 +2307,8 @@ impl Lower<'_> {
         match name.as_str() {
             "int" | "len" => I1,
             // on the CPU too, array(4, 3) without a written type has int items
-            "array" if ts.len() == 2 && ts[1] == I1 => G::Buf(Box::new(I1)),
+            "array" if ts.len() == 2 && (ts[1] == I1 || matches!(ts[1], G::St(_))) => G::Buf(Box::new(ts[1].clone())),
+            "filter" | "slice" | "copy" | "unique" if matches!(ts.first(), Some(G::Buf(_))) => ts[0].clone(),
             "float" | "f32" | "sqrt" | "floor" => F1,
             "abs" | "min" | "max" => ts.first().cloned().unwrap_or(G::Other),
             _ => G::Other,
