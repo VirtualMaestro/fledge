@@ -65,6 +65,8 @@ Memory is given back by regions, never one value at a time:
   or C code. Its result is then new data, like what such a function gives: `all.cur = f(i)` with
   `f = i => [i, i*2]` frees the array it replaced, also in a function that the loop calls. One function of the type
   that gives back what it got or captured (`a => a`) makes the whole type unknown. See tests/memory/fn_value.fdg.
+  A type that the program calls but never makes a value of keeps nothing either: `tell: fn(Note)?` of a library function
+  that nobody gives a function. What a `test` does counts only in `fledge test`. See tests/memory/no_callback.fdg.
 - **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
   one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
   read into pages of their own, which go back to the system when they are freed. `split` gives them back while it
