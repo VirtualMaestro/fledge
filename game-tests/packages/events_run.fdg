@@ -1,0 +1,92 @@
+// The questions of events_model.py, each a line; answers of spatial/contacts, changes and neighbors, grid/nearest and
+// navigation/circles.
+use changes
+use circles
+use contacts
+use crowd
+use nearest
+use neighbors
+use spatial
+use volume
+
+fn need[T](x: T?) -> T {
+	assert x!=none
+	while true {
+		if let v = x { return v }
+	}
+}
+
+fn point(n: [long], at: int) -> spatial.Point = spatial.Point { x: n[at], y: n[at+1], z: n[at+2] }
+
+fn box(n: [long], at: int) -> spatial.Box = spatial.box(n[at], n[at+1], n[at+2], n[at+3], n[at+4], n[at+5])
+
+fn main() {
+	var movers: [contacts.Mover] = []
+	var still: [spatial.Item] = []
+	var watchers: [changes.Watcher] = []
+	var heard: [spatial.Pair] = []
+	var near = need(neighbors.neighbors(1, 1))
+	var r = circles.rounds([], 0.0, [])
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, " ")
+		let k = w[0]
+		if k=="rounds"||k=="way" {
+			let f = map(w[1..], x => f64(x))
+			if k=="rounds" {
+				let list: [circles.Round] = []
+				let links: [circles.Link] = []
+				let count = int(f[1])
+				for i in 0..count { push(list, circles.Round { centre: crowd.vec(f[2+i*3], f[3+i*3]), radius: f[4+i*3] }) }
+				var at = 2+count*3
+				while at<len(f) {
+					push(links, circles.Link { a: crowd.vec(f[at], f[at+1]), b: crowd.vec(f[at+2], f[at+3]), cost: f[at+4], both: f[at+5]>0.0, open: f[at+6]>0.0 })
+					at += 7
+				}
+				r = circles.rounds(list, f[0], links)
+			} else {
+				let from = crowd.vec(f[0], f[1])
+				if let p = circles.path(r, from, crowd.vec(f[2], f[3])) {
+					print($"way {p.length} "+join(map(p.steps, s => $"{s.to.x},{s.to.y},{s.circle},{s.link},{int(s.left)},{s.length}"), " ")+" | "+join(map(circles.corners(r, p, from, 0.05), c => $"{c.x},{c.y}"), " "))
+				} else { print("way none") }
+			}
+			continue
+		}
+		let n = map(w[1..], x => long(x))
+		if k=="new" {
+			movers = []
+			still = []
+			watchers = []
+			heard = []
+		} else if k=="mover" {
+			push(movers, contacts.Mover { id: n[0], box: box(n, 1), by: point(n, 7) })
+		} else if k=="still" {
+			push(still, spatial.Item { id: n[0], box: box(n, 1) })
+		} else if k=="contacts" {
+			if let c = contacts.contacts(movers, still) {
+				print("contacts "+join(map(c, x => $"{x.a},{x.b},{int(x.still)},{int(x.time.negative)},{x.time.above},{x.time.below}"), " "))
+			} else { print("contacts none") }
+		} else if k=="watcher" {
+			push(watchers, changes.Watcher { id: n[0], at: point(n, 1), enter: n[4], leave: n[5] })
+		} else if k=="heard" {
+			if let now = changes.heard(watchers, still, heard) {
+				let c = changes.changes(heard, now)
+				print("heard "+join(map(now, p => $"{p.a},{p.b}"), " ")+" + "+join(map(c.began, p => $"{p.a},{p.b}"), " ")+" - "+join(map(c.ended, p => $"{p.a},{p.b}"), " "))
+				heard = now
+			} else { print("heard none") }
+			watchers = []
+			still = []
+		} else if k=="crowd" {
+			near = need(neighbors.neighbors(n[0], n[1]))
+		} else if k=="update" {
+			let list: [neighbors.Body] = []
+			for i in 0..len(n)/4 { push(list, neighbors.Body { id: n[i*4], at: point(n, i*4+1) }) }
+			let ok = neighbors.update(near, list)
+			print($"update {ok} "+join(map(near.bodies, b => str(b.id)), " ")+" | "+join(map(range(0, len(near.bodies)), i => join(map(neighbors.of(near, i), x => str(x)), ",")), ";"))
+		} else if k=="nearest" {
+			let b = volume.Box { width: int(n[0]), height: int(n[1]), depth: int(n[2]) }
+			if let a = nearest.nearest(b, map(n[3..], x => int(x))) {
+				print("nearest "+join(map(a.seed, x => str(x)), " ")+" | "+join(map(a.square, x => str(x)), " "))
+			} else { print("nearest none") }
+		}
+	}
+}
