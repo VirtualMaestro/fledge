@@ -1,0 +1,50 @@
+// Lays out the meshes of unwrap_model.py. A line of the file is a case: options;mesh;mesh.. with a mesh "x y z ..|nx ny nz ..|a b c ..".
+use unwrap
+
+fn number(s: str) -> f32 {
+	return f32(f64(s))
+}
+
+fn vecs(s: str) -> [unwrap.Vec] {
+	let out: [unwrap.Vec] = []
+	if s=="" { return out }
+	let w = split(s, " ")
+	for i in 0..len(w)/3 { push(out, unwrap.Vec { x: number(w[i*3]), y: number(w[i*3+1]), z: number(w[i*3+2]) }) }
+	return out
+}
+
+fn mesh(s: str) -> unwrap.Mesh {
+	let p = split(s, "|")
+	let corners: [int] = []
+	if p[2]!="" {
+		for x in split(p[2], " ") { push(corners, int(x)) }
+	}
+	return unwrap.Mesh { points: vecs(p[0]), normals: vecs(p[1]), corners: corners }
+}
+
+fn main() {
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let part = split(line, ";")
+		let w = split(part[0], " ")
+		let o = unwrap.plain()
+		o.scale = number(w[0])
+		o.size = int(w[1])
+		o.max_chart = int(w[2])
+		o.gap = int(w[3])
+		o.bilinear = w[4]=="1"
+		o.blocks = w[5]=="1"
+		o.thorough = w[6]=="1"
+		o.turn_to_axes = w[7]=="1"
+		o.turn = w[8]=="1"
+		o.keep_side = w[9]=="1"
+		o.max_cost = number(w[10])
+		o.rounds = int(w[11])
+		let meshes = map(part[1..len(part)], s => mesh(s))
+		match unwrap.unfold(meshes, o) {
+			err(e) => print("error "+e)
+			ok(r) => {
+				print($"{r.width} {r.height} {f64(r.scale)} {r.charts};"+join(map(r.used, x => str(f64(x))), " ")+";"+join(map(r.parts, p => join(map(p.points, q => $"{q.from} {q.chart} {q.sheet} {f64(q.x)} {f64(q.y)}"), ",")+"|"+join(map(p.corners, c => str(c)), " ")), ";"))
+			}
+		}
+	}
+}

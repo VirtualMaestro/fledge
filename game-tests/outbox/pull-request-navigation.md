@@ -24,13 +24,15 @@ After it 42,000 new meshes, with an agent walking on each and pushed about on so
 | program | main | here |
 |---|---|---|
 | `mesh.refresh`, one tile of 12 by 12 changes, 10,000 times | 430 MB | 26 MB |
-| `sphere.refresh`, frequency 16, one cost changes, 2,000 times | 45 MB | 24 MB |
+| `sphere.refresh`, frequency 16, one cost changes, 2,000 times | 45 MB | 25 MB |
 | `volume_regions.path`, empty space of 64³, 3,000 searches | 391 MB | 25 MB |
 | `volume_regions.path`, 32³, one cell changes before each of 1,000 searches | 87 MB | 31 MB |
 
 In `mesh` a helper filled a list it was given and now returns one. `sphere.refresh` keeps its grids and only adds new links, and makes them anew when the planet got another grid. `volume_regions` made every empty brick anew for each search. It keeps up to 4096 of them now and forgets only those next to a change. The rest of the last row is the known limit of 1.0 about a map in a field.
 
 **One comment** in `ground`: the area -1 of a triangle says "nobody walks there". But a step of -1 that is not over `climb` on a floor is walked on, so a thin lava plane just over the floor is open. That is the rule for curbs and looks intended, so I only changed the comment. A box closes such a place.
+
+`tests/rounds/refresh.fdg` guards the memory: 16 MB after 2,000 and after 8,000 rounds with `--release`, on main 717 MB and 2,987 MB. For that `rounds.sh` can put the files of a package beside a program.
 
 There are new tests for each of the errors. They fail on main and pass in `run`, `--interpret` and `--release`.
 
