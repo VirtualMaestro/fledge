@@ -1,6 +1,6 @@
 # kept.sh FLEDGE FILE ARGS: memory of the main arena that stays after each function, by caller
-S=/tmp/claude-0/s/906597951745/scratchpad; F=$1; P=$2; shift 2
-$F build --release --emit-c kp.c $P -o kp0 >/dev/null; cat kp.c $S/at/keep/hook.c > kq.c
+S=$(cd "$(dirname "$0")" && pwd); F=$1; P=$2; shift 2
+$F build --release --emit-c kp.c $P -o kp0 >/dev/null; cat kp.c $S/hook.c > kq.c
 clang -O1 -no-pie -w -finstrument-functions kq.c -o kq -lm -lpthread -ldl || exit 1
 ./kq "$@" >/dev/null; python3 - <<'P'
 import subprocess,bisect,collections
