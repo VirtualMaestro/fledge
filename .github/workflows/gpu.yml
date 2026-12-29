@@ -4,7 +4,8 @@ on:
     branches: [claude/gracious-rubin-d6elbg]
 jobs:
   metal:
-    runs-on: macos-latest
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-latest] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -12,7 +13,7 @@ jobs:
           tar xJf trial/pack.tar.xz
           clang -fobjc-arc -O2 tests/shaders/host/metalrun.m -framework Metal -framework Foundation -o metalrun
           ./metalrun --device
-          for p in old new rnd; do python3 trial/gpu_pack.py metal ./metalrun pack/$p; done
+          for p in oldsign new rnd oldlay lay wide; do python3 trial/gpu_pack.py metal ./metalrun pack/$p; done
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -25,7 +26,7 @@ jobs:
           printf '@call "%s\\VC\\Auxiliary\\Build\\vcvarsall.bat" x64 >nul\r\n@cl /nologo /std:c++17 /EHsc /O2 tests\\shaders\\host\\d3d12run.cpp d3d12.lib dxgi.lib\r\n@cl /nologo /std:c++17 /EHsc /O2 tests\\shaders\\host\\d3dold.cpp d3d11.lib d3d9.lib d3dcompiler.lib user32.lib\r\n' "$vs" >build.bat
           cmd //c build.bat
           dxc=$(ls "/c/Program Files (x86)/Windows Kits/10"/bin/10.*/x64/dxc.exe | sort -V | tail -1)
-          for p in new rnd; do
+          for p in new rnd lay wide oldlay; do
             python trial/gpu_pack.py fxc ./d3dold.exe pack/$p
             python trial/gpu_pack.py dxc ./d3d12run.exe pack/$p "$dxc"
           done

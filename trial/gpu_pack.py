@@ -11,10 +11,29 @@ def sh(*a):
         return p.returncode, p.stdout + p.stderr
     except subprocess.TimeoutExpired:
         return 124, 'timeout'
+def layout(j, b, src, text):
+    inv = j['inv']; data = {k: bytes.fromhex(v) for k, v in j['res'].items()}
+    for k, v in data.items(): open(f'{b}.{k}', 'wb').write(v)
+    if mode == 'metal': c, o = sh(host, src, 'compute', 'go', str(inv), '1', '1', *[f'buf:{b}.{k}' for k in data])
+    else:
+        reg = {m[1]: (m[2], m[3]) for m in re.finditer(r'\bgo_(\w+?)_?(?:_block)? *(?:\{[^}]*\} *)?: *register\(([tub])(\d+)', text)}
+        for m in re.finditer(r'^// go: go_(\w+) is ([tub])(\d+)', text, re.M): reg[m[1]] = (m[2], m[3])
+        if set(reg) != set(data): return j['name'], 'REG', str(reg)
+        if mode == 'dxc':
+            c, o = sh(sys.argv[4], '-nologo', '-HV', '2018', '-T', 'cs_6_2' if '64' in text else 'cs_6_0', '-E', 'go', '-Fo', b + '.dxil', src)
+            if c: return j['name'], 'COMPILE', o[:700]
+            c, o = sh(host, 'compute', b + '.dxil', str(inv), '1', '1', *[f'{ {"u": "uav", "t": "srv", "b": "cbv"}[t]}@{i}:{b}.{k}' for k, (t, i) in reg.items()])
+        else: c, o = sh(host, 'compute', src, 'go', str(inv), '1', '1', *[f'{t}{i}={b}.{k}' for k, (t, i) in reg.items()])
+    if c: return j['name'], 'COMPILE' if 'error' in o.lower() else 'RUN', '\n'.join(l for l in o.splitlines() if 'warning' not in l)[:700]
+    got = open(f'{b}.out.out', 'rb').read(); got = struct.unpack(f'{len(j["out"])}i', got[:4*len(j['out'])]); w = open(f'{b}.os.out', 'rb').read()
+    d = [f'read {i}: want {a} got {g}' for i, (a, g) in enumerate(zip(j['out'], got)) if a != g] + [f'write at {o}: want {h} got {w[o:o+len(h)//2].hex()}' for o, h in j['os'] if w[o:o+len(h)//2].hex() != h]
+    return (j['name'], 'DIFF', f'{len(d)}: ' + '; '.join(d[:4])) if d else (j['name'], 'ok', '')
 def one(f):
     j = json.load(open(os.path.join(pack, f))); b = os.path.join(tmp, f[:-5]); src = os.path.join(pack, f[:-5] + '.' + ext)
     if not os.path.exists(src): return j['name'], 'none', ''
-    n, inv = j['n'], j['inv']; text = open(src).read()
+    text = open(src).read()
+    if 'res' in j: return layout(j, b, src, text)
+    n, inv = j['n'], j['inv']
     data = {'xs': struct.pack('16i', *j['xs']), 'fs': struct.pack('16f', *j['fs']), 'iout': bytes(4*n*inv), 'fout': bytes(4*n*inv)}
     for k, v in data.items(): open(f'{b}.{k}', 'wb').write(v)
     if mode == 'metal':
@@ -29,7 +48,7 @@ def one(f):
             c, o = sh(host, 'compute', b + '.dxil', str(inv), '1', '1', *[f'{"uav" if t == "u" else "srv"}@{i}:{b}.{k}' for k, (t, i) in reg.items()])
         else:
             c, o = sh(host, 'compute', src, 'go', str(inv), '1', '1', *[f'{t}{i}={b}.{k}' for k, (t, i) in reg.items()])
-    if c: return j['name'], 'COMPILE' if 'error' in o.lower() else 'RUN', o[:500]
+    if c: return j['name'], 'COMPILE' if 'error' in o.lower() else 'RUN', '\n'.join(l for l in o.splitlines() if 'warning' not in l)[:700]
     got = []
     for k in ('iout', 'fout'):
         d = open(f'{b}.{k}.out', 'rb').read() if k in written else data[k]
