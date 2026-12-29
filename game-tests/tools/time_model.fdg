@@ -1,0 +1,22 @@
+use time
+
+fn main() {
+	for l in split(read_file(args()[0]), "\n") {
+		if l=="" { continue }
+		let p = split(l, "|")
+		if p[0]=="t" {
+			let t = long(p[1])
+			let d = p[2]=="u" ? time.utc(t) : time.local(t)
+			print(d.year, d.month, d.day, d.hour, d.minute, d.second, d.ms, d.weekday, d.yearday, d.offset)
+			let f = "%Y-%m-%d %H:%M:%S.%f %j %a %b %% %z"
+			let s = p[2]=="u" ? time.format(t, f) : time.format_local(t, f)
+			print(s)
+			print(p[2]=="u" ? time.make(d.year, d.month, d.day, d.hour, d.minute, d.second)+d.ms==t : true, time.parse(p[2]=="u" ? time.format(t, "%Y-%m-%dT%H:%M:%S.%f%z") : time.format_local(t, "%Y-%m-%dT%H:%M:%S.%f%z"), "%Y-%m-%dT%H:%M:%S.%f%z")??0==t)
+		} else {
+			match time.parse(p[1], p[2]) {
+				ok(t) => print("ok", t)
+				err(e) => print("err", e)
+			}
+		}
+	}
+}

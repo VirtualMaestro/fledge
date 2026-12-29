@@ -1,0 +1,30 @@
+use unicode
+use url
+use encoding
+
+fn show(x: str!) -> str = match x {
+	ok(s) => "ok "+s
+	err(_) => "err"
+}
+
+fn main() {
+	for l in split(read_file(args()[0]), "\n") {
+		if l=="" { continue }
+		let p = split(l, " ")
+		let s = encoding.from_hex(slice(p[1], 1, len(p[1])))??""
+		if p[0]=="c" {
+			let c = unicode.codes(s)[0]
+			print(encoding.hex(unicode.upper(s)), encoding.hex(unicode.lower(s)), encoding.hex(unicode.nfc(s)), unicode.is_letter(c), unicode.is_digit(c), unicode.is_space(c))
+		} else if p[0]=="s" {
+			print(encoding.hex(unicode.upper(s)), encoding.hex(unicode.lower(s)), encoding.hex(unicode.nfc(s)), unicode.len(s), join(map(unicode.codes(s), x => str(x)), ","))
+		} else {
+			let t = encoding.from_hex(slice(p[2], 1, len(p[2])))??""
+			print(show(url.resolve(s, t)))
+			match url.parse(t) {
+				ok(u) => print("ok", url.build(u)==t, u.scheme+"|"+u.host+"|"+str(u.port)+"|"+u.path+"|"+u.query+"|"+u.fragment)
+				err(_) => print("err")
+			}
+			print(encoding.hex(url.encode(t)), url.decode(url.encode(t))??"-"==t, encoding.hex(url.decode_loose(t)))
+		}
+	}
+}
