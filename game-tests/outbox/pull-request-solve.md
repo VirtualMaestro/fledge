@@ -16,7 +16,7 @@ Two more functions gave a value that had stopped at the end of the range: `resid
 
 `linear.normalize` stopped with a division by zero for a `Vec4` whose four parts are all -2^-32, the smallest negative number. It shifted them so far that the sum of the squares wrapped to 0.
 
-I checked the whole package with 200,000 questions against exact fractions: `solve`, `inverse`, `determinant`, `lu`, `qr`, `cholesky`, vectors, rotations, `place`, curves, `integrate` and `root`. Nothing else was wrong. On main about 1 % of the calls of `solve` with values of very different sizes were.
+I checked the whole package with 200,000 questions: `solve`, `inverse`, `determinant`, `lu`, `qr`, `cholesky` and vectors against exact fractions, rotations, `place`, curves, `integrate` and `root` against doubles. Nothing else was wrong. On main about 1 % of the calls of `solve` with values of very different sizes were.
 
 The new tests fail on main.
 
