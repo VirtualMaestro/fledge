@@ -1,5 +1,5 @@
 """unwrap_model.py FLEDGE PACKAGES FIRST COUNT: packages/unwrap on random meshes: every triangle has its place, none lies on another, charts keep
-their distance and stay on the sheet, no triangle is turned over, flat charts keep their lengths. Needs numpy. MODE=--interpret for that mode."""
+their distance and stay on the sheet, no triangle is turned over, flat charts keep their lengths. Needs numpy. MODE=--interpret for that mode, FANS=1 for flat fans."""
 import sys,os,random,subprocess,tempfile,shutil,math
 import numpy as np
 def ball(r,n):
@@ -20,7 +20,16 @@ def comb(r,n): # flat, with teeth
         k=len(P); h=r.uniform(1,9); P+=[(2*i,1,0),(2*i+1,1,0),(2*i+1,1+h,0),(2*i,1+h,0),(2*i+2,1,0),(2*i,0,0),(2*i+2,0,0)]; T+=[(k,k+1,k+2),(k,k+2,k+3),(k+5,k+6,k+1),(k+5,k+1,k),(k+6,k+4,k+1)]
     return P,T
 def soup(r,n): return [tuple(r.uniform(-3,3) for _ in range(3)) for _ in range(max(4,n))],[tuple(r.sample(range(max(4,n)),3)) for _ in range(n)]
+def fan(r): # in one plane, turned in space, around its point up to twice; now and then with a second one at its edge
+    e=[r.gauss(0,1) for _ in range(6)]; l=math.sqrt(sum(x*x for x in e[:3])); u=[x/l for x in e[:3]]; d=sum(a*b for a,b in zip(u,e[3:])); v=[b-d*a for a,b in zip(u,e[3:])]; l=math.sqrt(sum(x*x for x in v)); v=[x/l for x in v]
+    n=r.randrange(3,12); all_=r.choice((2,4)) *math.pi if r.random()<.7 else r.uniform(1,12); a=0; at=[]
+    w=[r.uniform(.2,1) for _ in range(n)]; k=all_/sum(w)
+    for x in w: at.append(a); a+=min(x*k,3)
+    P=[(0,0,0)]+[tuple(q*(math.cos(t)*u[i]+math.sin(t)*v[i]) for i in range(3)) for t in at for q in[r.uniform(1,20)]]; T=[(0,i,i%n+1) for i in range(1,n+1)]
+    return P,T[:-1] if r.random()<.3 else T
 def shape(r):
+    if os.environ.get('FANS'):
+        P,T=fan(r); s=r.choice((1,1,.05,30)); P=[tuple(float(np.float32(c*s)) for c in p) for p in P]; r.shuffle(T); return P,[],T
     k=r.randrange(8)
     P,T=(ball(r,r.randrange(3,9)),hills(r,r.randrange(1,12),r.randrange(1,12),r.choice((0,.1,.5,2))),tube(r,r.randrange(3,14),r.randrange(3,8),3,r.choice((.5,1,2.5))),box(r,*(r.choice((.2,1,1,3,10)) for _ in range(3))),comb(r,r.randrange(1,9)),soup(r,r.randrange(1,14)),ball(r,4),hills(r,3,3,1))[k]
     if r.random()<.25: P=[tuple(c+r.gauss(0,.15) for c in p) for p in P] # rough
@@ -93,4 +102,4 @@ def main():
         check(o,M,l,T)
     for k,v in sorted(bad.items()): print(k,len(v),v[:8])
     print(len(O),'cases,',errs,'refused'); shutil.rmtree(d)
-main()
+if __name__=="__main__": main()
