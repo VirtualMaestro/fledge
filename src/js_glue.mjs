@@ -26,8 +26,22 @@
 	const X = () => inst.exports;
 	const VIEW = { i32: Int32Array, u32: Uint32Array, i64: BigInt64Array, u64: BigUint64Array, f64: Float64Array, f32: Float32Array, bool: Uint8Array, i8: Int8Array, u8: Uint8Array, i16: Int16Array, u16: Uint16Array, ptr: Uint32Array };
 	const u32 = p => new Uint32Array(memory.buffer, p, 1)[0];
+	let all = new Uint8Array(0);
 	const F = {
-		text: (p, n) => dec.decode(new Uint8Array(memory.buffer, p, n)),
+		// all of wasm memory; its buffer is another one after it grew
+		bytes: () => all.buffer === memory.buffer ? all : (all = new Uint8Array(memory.buffer)),
+		text(p, n) {
+			const b = F.bytes();
+			p >>>= 0;
+			if (n > 24) return dec.decode(b.subarray(p, p + n));
+			// names of settings and fields: a decoder takes longer to start than this
+			let s = "";
+			for (let i = p; i < p + n; i++) {
+				if (b[i] > 127) return dec.decode(b.subarray(p, p + n));
+				s += String.fromCharCode(b[i]);
+			}
+			return s;
+		},
 		// the items of a Fledge array as a typed array over wasm memory, valid until the call returns
 		view(t, p, n) {
 			const V = VIEW[t];

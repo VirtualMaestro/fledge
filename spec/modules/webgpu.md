@@ -16,7 +16,7 @@ WebGPU for programs built with `fledge build --target wasm32-browser`, and for l
 - Promises (`gpu_request_adapter`, `adapter_request_device`, `buffer_map_async`) are `ptr`s: `js.then(p, ok, err)`.
 - Optional arguments: the first function leaves them out, the others are named by them
   (`render_pass_encoder_draw`; `render_pass_encoder_draw_all` takes them all).
-- Data: `queue_write_buffer(q, buf, offset, [u8])` and `_f32`, `_u16`, `_i32` variants read Fledge arrays in place.
+- Data: `queue_write_buffer(q, buf, offset, [u8])` and `_f32`, `_u16`, `_i32` variants read Fledge arrays in place; `_object` takes a handle of an ArrayBuffer or typed array, such as `js.memory`.
 
 ```
 use js
