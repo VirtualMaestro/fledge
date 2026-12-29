@@ -2347,12 +2347,10 @@ impl<'a> Walk<'a> {
                 }
                 let mut at = self.sites.iter().filter(|s| stores(s.value, *v));
                 let Some(site) = at.next() else { return false };
-                let mut n = HashMap::new();
-                count(site.value, &mut n);
                 let Some(body) = loops.iter().find(|l| Some(&l.0) == around.last()).and_then(|l| block_of(l.2, *s)) else { return false };
                 let place = |x: &Stmt| body.iter().position(|y| std::ptr::eq(x, y));
                 let order = place(s).zip(body.iter().position(|y| std::ptr::eq(site.stmt, y)));
-                if at.next().is_some() || n.get(v) != Some(&1) || !only_used(&f.body, *v, &[site.stmt], self.facts.values()) {
+                if at.next().is_some() || !stores_once(site.value, *v, self.facts.values()) || !only_used(&f.body, *v, &[site.stmt], self.facts.values()) {
                     return false;
                 }
                 if order.is_some_and(|(a, b)| a < b) { return true; }
@@ -2362,7 +2360,7 @@ impl<'a> Walk<'a> {
                 let Some(next) = place(s).and_then(|i| body.get(i + 1)) else { return false };
                 let SK::If(_, yes, no) = &next.k else { return false };
                 if !no.is_empty() || yes.len() != 1 || !std::ptr::eq(site.stmt, &yes[0]) { return false; }
-                n.clear();
+                let mut n = HashMap::new();
                 reads(body, &mut n);
                 if n.get(v) != Some(&1) { return false; }
                 branch = Some(next as *const Stmt);
@@ -2782,10 +2780,8 @@ fn born_let<'a>(p: &Prog, values: &Vals, f: &Func, s: &Stmt, rest: &'a [Stmt]) -
         SK::Expr(e) => pushed(e)?,
         _ => return None,
     };
-    let mut n = HashMap::new();
-    count(value, &mut n);
     let keyed = matches!(&place.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
-    (n.get(v) == Some(&1) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &[at], values)).then_some((*v, at))
+    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &[at], values)).then_some((*v, at))
 }
 /// How often each variable is named in an expression, also in the blocks in it: `map` or `count` of a stream is a match
 /// with a loop.
@@ -2858,7 +2854,7 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
                 EK::Call(_, _, a, Callee::Builtin(B::Insert)) => none(&a[0], v) && none(&a[1], v),
                 _ => false,
             },
-            SK::Return(Some(_)) if here(s) => true, // it holds v once (`alone`)
+            SK::Return(Some(_)) if here(s) => true, // it stores v once (`stores_once`)
             _ if here(s) => false,
             // plain items and texts are read out of the data
             SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) && inside(a, v, at, values),
@@ -2954,7 +2950,7 @@ fn gives_new(p: &Prog, values: &Vals, g: usize, depth: usize) -> bool {
                     let mut n = HashMap::new();
                     count(e, &mut n);
                     if n.contains_key(v) { at.push(*s); }
-                    n.get(v).is_none_or(|n| *n == 1 && stores(e, *v))
+                    !n.contains_key(v) || stores_once(e, *v, values)
                 }) && alone(p, values, f, *v, &at, depth)
             }
             _ => new_value(p, values, e, depth + 1),
@@ -2966,6 +2962,63 @@ fn gives_new(p: &Prog, values: &Vals, g: usize, depth: usize) -> bool {
     f.ext.is_none() && !returns.is_empty() && returns.iter().all(|(_, e)| new(p, values, f, e, &returns, depth))
 }
 
+/// Does storing `e` store the value of variable `v` in one place, and is v named in it otherwise only to read a number,
+/// text or other plain value out of its data (`Room { size: len(tiles), tiles: tiles }`)?
+fn stores_once(e: &Expr, v: usize, values: &Vals) -> bool {
+    fn root(e: &Expr) -> Option<usize> {
+        match &e.k {
+            EK::Var(_, x) => Some(*x),
+            EK::Field(x, ..) | EK::Index(x, _) => root(x),
+            _ => None,
+        }
+    }
+    /// the indices of a place
+    fn inside(e: &Expr, v: usize, values: &Vals) -> bool {
+        match &e.k {
+            EK::Field(x, ..) => inside(x, v, values),
+            EK::Index(x, i) => inside(x, v, values) && only_read(i, v, values),
+            _ => true,
+        }
+    }
+    fn only_read(e: &Expr, v: usize, values: &Vals) -> bool {
+        let mut n = HashMap::new();
+        count(e, &mut n);
+        if !n.contains_key(&v) {
+            return true;
+        }
+        match &e.k {
+            EK::Var(..) | EK::Fun(..) | EK::Closure(..) | EK::Match(_) => false,
+            EK::Field(..) | EK::Index(..) if root(e) == Some(v) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, values),
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Join | B::Contains | B::Has | B::Sum)) if root(&a[0]) == Some(v) => {
+                inside(&a[0], v, values) && a[1..].iter().all(|x| only_read(x, v, values))
+            }
+            _ => {
+                let mut ok = true;
+                parts(e, &mut |x| ok &= only_read(x, v, values));
+                ok
+            }
+        }
+    }
+    fn go(e: &Expr, v: usize, values: &Vals, n: &mut usize) -> bool {
+        match &e.k {
+            EK::Var(_, x) => {
+                *n += usize::from(*x == v);
+                true
+            }
+            EK::Struct(_, a) => a.iter().all(|i| go(&i.val, v, values, n)),
+            EK::Array(a) | EK::Variant(_, _, a) => a.iter().all(|x| go(x, v, values, n)),
+            EK::Map(a) => a.iter().all(|(x, y)| go(x, v, values, n) && go(y, v, values, n)),
+            EK::Match(m) => {
+                let mut bodies = HashMap::new();
+                m.arms.iter().for_each(|a| reads(&a.body, &mut bodies));
+                !bodies.contains_key(&v) && go(&m.on, v, values, n) && m.arms.iter().all(|a| a.value.as_ref().is_none_or(|x| go(x, v, values, n)))
+            }
+            _ => only_read(e, v, values),
+        }
+    }
+    let mut n = 0;
+    go(e, v, values, &mut n) && n == 1
+}
 /// Does storing `e` store the value of variable `v`?
 fn stores(e: &Expr, v: usize) -> bool {
     match &e.k {
