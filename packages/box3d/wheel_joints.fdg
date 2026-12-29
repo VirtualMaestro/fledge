@@ -1,10 +1,12 @@
 use bodies
 use joints
 use maths
+use recordings
 use solver
 use types
 
 fn wheel_joint_enable_suspension(world: types.World, joint_id: types.JointId, enable_spring: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointEnableSuspension(joint_id, enable_spring)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	if enable_spring!=joint.wheel_joint.enable_suspension_spring {
 		joint.wheel_joint.enable_suspension_spring = enable_spring
@@ -18,6 +20,7 @@ fn wheel_joint_is_suspension_enabled(world: types.World, joint_id: types.JointId
 }
 
 fn wheel_joint_set_suspension_hertz(world: types.World, joint_id: types.JointId, hertz: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetSuspensionHertz(joint_id, hertz)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	joint.wheel_joint.suspension_hertz = hertz
 }
@@ -28,6 +31,7 @@ fn wheel_joint_get_suspension_hertz(world: types.World, joint_id: types.JointId)
 }
 
 fn wheel_joint_set_suspension_damping_ratio(world: types.World, joint_id: types.JointId, damping_ratio: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetSuspensionDampingRatio(joint_id, damping_ratio)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	joint.wheel_joint.suspension_damping_ratio = damping_ratio
 }
@@ -38,6 +42,7 @@ fn wheel_joint_get_suspension_damping_ratio(world: types.World, joint_id: types.
 }
 
 fn wheel_joint_enable_suspension_limit(world: types.World, joint_id: types.JointId, enable_limit: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointEnableSuspensionLimit(joint_id, enable_limit)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	if joint.wheel_joint.enable_suspension_limit!=enable_limit {
 		joint.wheel_joint.lower_suspension_impulse = 0.0
@@ -62,6 +67,7 @@ fn wheel_joint_get_upper_suspension_limit(world: types.World, joint_id: types.Jo
 }
 
 fn wheel_joint_set_suspension_limits(world: types.World, joint_id: types.JointId, lower_: f32, upper_: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetSuspensionLimits(joint_id, lower_, upper_)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	if lower_!=joint.wheel_joint.lower_suspension_limit||upper_!=joint.wheel_joint.upper_suspension_limit {
 		joint.wheel_joint.lower_suspension_limit = lower_
@@ -72,6 +78,7 @@ fn wheel_joint_set_suspension_limits(world: types.World, joint_id: types.JointId
 }
 
 fn wheel_joint_enable_spin_motor(world: types.World, joint_id: types.JointId, enable_motor: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointEnableSpinMotor(joint_id, enable_motor)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	if joint.wheel_joint.enable_spin_motor!=enable_motor {
 		joint.wheel_joint.spin_impulse = 0.0
@@ -85,6 +92,7 @@ fn wheel_joint_is_spin_motor_enabled(world: types.World, joint_id: types.JointId
 }
 
 fn wheel_joint_set_spin_motor_speed(world: types.World, joint_id: types.JointId, motor_speed: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetSpinMotorSpeed(joint_id, motor_speed)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	joint.wheel_joint.spin_speed = motor_speed
 }
@@ -95,6 +103,7 @@ fn wheel_joint_get_spin_motor_speed(world: types.World, joint_id: types.JointId)
 }
 
 fn wheel_joint_set_max_spin_torque(world: types.World, joint_id: types.JointId, torque: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetMaxSpinTorque(joint_id, torque)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	joint.wheel_joint.max_spin_torque = torque
 }
@@ -105,6 +114,7 @@ fn wheel_joint_get_max_spin_torque(world: types.World, joint_id: types.JointId) 
 }
 
 fn wheel_joint_enable_steering(world: types.World, joint_id: types.JointId, flag: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointEnableSteering(joint_id, flag)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	if joint.wheel_joint.enable_steering!=flag {
 		joint.wheel_joint.angular_impulse = vec2(0.0, 0.0)
@@ -118,6 +128,7 @@ fn wheel_joint_is_steering_enabled(world: types.World, joint_id: types.JointId) 
 }
 
 fn wheel_joint_set_steering_hertz(world: types.World, joint_id: types.JointId, hertz: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetSteeringHertz(joint_id, hertz)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	joint.wheel_joint.steering_hertz = hertz
 }
@@ -128,6 +139,7 @@ fn wheel_joint_get_steering_hertz(world: types.World, joint_id: types.JointId) -
 }
 
 fn wheel_joint_set_steering_damping_ratio(world: types.World, joint_id: types.JointId, damping_ratio: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetSteeringDampingRatio(joint_id, damping_ratio)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	joint.wheel_joint.steering_damping_ratio = damping_ratio
 }
@@ -138,6 +150,7 @@ fn wheel_joint_get_steering_damping_ratio(world: types.World, joint_id: types.Jo
 }
 
 fn wheel_joint_set_max_steering_torque(world: types.World, joint_id: types.JointId, max_torque: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetMaxSteeringTorque(joint_id, max_torque)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	joint.wheel_joint.max_steering_torque = max_torque
 }
@@ -148,6 +161,7 @@ fn wheel_joint_get_max_steering_torque(world: types.World, joint_id: types.Joint
 }
 
 fn wheel_joint_enable_steering_limit(world: types.World, joint_id: types.JointId, flag: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointEnableSteeringLimit(joint_id, flag)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	if joint.wheel_joint.enable_steering_limit!=flag {
 		joint.wheel_joint.lower_steering_impulse = 0.0
@@ -172,12 +186,14 @@ fn wheel_joint_get_upper_steering_limit(world: types.World, joint_id: types.Join
 }
 
 fn wheel_joint_set_steering_limits(world: types.World, joint_id: types.JointId, lower_radians: f32, upper_radians: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetSteeringLimits(joint_id, lower_radians, upper_radians)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	joint.wheel_joint.lower_steering_limit = lower_radians
 	joint.wheel_joint.upper_steering_limit = upper_radians
 }
 
 fn wheel_joint_set_target_steering_angle(world: types.World, joint_id: types.JointId, radians: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WheelJointSetTargetSteeringAngle(joint_id, radians)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.WHEEL_JOINT)
 	joint.wheel_joint.target_steering_angle = radians
 }

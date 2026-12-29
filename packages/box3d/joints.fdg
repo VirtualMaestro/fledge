@@ -11,6 +11,7 @@ use pairs
 use parallel_joints
 use pogo_joints
 use prismatic_joints
+use recordings
 use revolute_joints
 use solver
 use solver_sets
@@ -318,6 +319,7 @@ fn create_joint(world: types.World, def: types.JointDef, type_: int) -> types.Jo
 }
 
 fn joint_set_constraint_tuning(world: types.World, joint_id: types.JointId, hertz: f32, damping_ratio: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.JointSetConstraintTuning(joint_id, hertz, damping_ratio)) }
 	let joint = get_joint_full_id(world, joint_id)
 	let base = get_joint_sim(world, joint)
 	base.constraint_hertz = hertz
@@ -332,6 +334,7 @@ fn joint_get_constraint_tuning(world: types.World, joint_id: types.JointId, hert
 }
 
 fn joint_set_force_threshold(world: types.World, joint_id: types.JointId, threshold: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.JointSetForceThreshold(joint_id, threshold)) }
 	let joint = get_joint_full_id(world, joint_id)
 	let base = get_joint_sim(world, joint)
 	base.force_threshold = threshold
@@ -344,6 +347,7 @@ fn joint_get_force_threshold(world: types.World, joint_id: types.JointId) -> f32
 }
 
 fn joint_set_torque_threshold(world: types.World, joint_id: types.JointId, threshold: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.JointSetTorqueThreshold(joint_id, threshold)) }
 	let joint = get_joint_full_id(world, joint_id)
 	let base = get_joint_sim(world, joint)
 	base.torque_threshold = threshold
@@ -378,6 +382,7 @@ fn create_distance_joint(world: types.World, def: types.DistanceJointDef) -> typ
 	joint.distance_joint.upper_impulse = 0.0
 	joint.distance_joint.motor_impulse = 0.0
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreateDistanceJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -398,6 +403,7 @@ fn create_motor_joint(world: types.World, def: types.MotorJointDef) -> types.Joi
 	joint.motor_joint.angular_damping_ratio = def.angular_damping_ratio
 	joint.motor_joint.max_spring_torque = def.max_spring_torque
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreateMotorJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -410,6 +416,7 @@ fn create_mover_joint(world: types.World, def: types.MoverJointDef) -> types.Joi
 	joint.mover_joint.linear_velocity = def.linear_velocity
 	joint.mover_joint.max_force = def.max_force
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreateMoverJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -428,6 +435,7 @@ fn create_pogo_joint(world: types.World, def: types.PogoJointDef) -> types.Joint
 	joint.pogo_joint.impulse = def.impulse
 	joint.pogo_joint.velocity = def.velocity
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreatePogoJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -437,6 +445,7 @@ fn create_filter_joint(world: types.World, def: types.FilterJointDef) -> types.J
 	}
 	let joint = create_joint(world, def.base, types.FILTER_JOINT)
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreateFilterJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -450,6 +459,7 @@ fn create_parallel_joint(world: types.World, def: types.ParallelJointDef) -> typ
 	joint.parallel_joint.damping_ratio = def.damping_ratio
 	joint.parallel_joint.max_torque = def.max_torque
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreateParallelJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -470,6 +480,7 @@ fn create_prismatic_joint(world: types.World, def: types.PrismaticJointDef) -> t
 	joint.prismatic_joint.enable_limit = def.enable_limit
 	joint.prismatic_joint.enable_motor = def.enable_motor
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreatePrismaticJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -492,6 +503,7 @@ fn create_revolute_joint(world: types.World, def: types.RevoluteJointDef) -> typ
 	joint.revolute_joint.enable_limit = def.enable_limit
 	joint.revolute_joint.enable_motor = def.enable_motor
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreateRevoluteJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -516,6 +528,7 @@ fn create_spherical_joint(world: types.World, def: types.SphericalJointDef) -> t
 	joint.spherical_joint.enable_twist_limit = def.enable_twist_limit
 	joint.spherical_joint.enable_motor = def.enable_motor
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreateSphericalJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -530,6 +543,7 @@ fn create_weld_joint(world: types.World, def: types.WeldJointDef) -> types.Joint
 	joint.weld_joint.angular_hertz = def.angular_hertz
 	joint.weld_joint.angular_damping_ratio = def.angular_damping_ratio
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreateWeldJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -557,6 +571,7 @@ fn create_wheel_joint(world: types.World, def: types.WheelJointDef) -> types.Joi
 	joint.wheel_joint.lower_steering_limit = def.lower_steering_limit
 	joint.wheel_joint.upper_steering_limit = def.upper_steering_limit
 	let joint_id = types.JointId { index1: joint.joint_id+1, world0: world.world_id, generation: world.joints[joint.joint_id].generation }
+	if world.recording.on { recordings.write(world.recording, recordings.CreateWheelJoint(def, joint_id)) }
 	return joint_id
 }
 
@@ -631,6 +646,7 @@ fn destroy_joint_internal(world: types.World, joint: types.Joint, wake_bodies: b
 }
 
 fn destroy_joint(world: types.World, joint_id: types.JointId, wake_attached: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.DestroyJoint(joint_id, wake_attached)) }
 	let joint = get_joint_full_id(world, joint_id)
 	destroy_joint_internal(world, joint, wake_attached)
 }
@@ -655,6 +671,7 @@ fn joint_get_world(world: types.World, joint_id: types.JointId) -> types.WorldId
 }
 
 fn joint_set_local_frame_a(world: types.World, joint_id: types.JointId, local_frame: types.Transform) {
+	if world.recording.on { recordings.write(world.recording, recordings.JointSetLocalFrameA(joint_id, local_frame)) }
 	let joint = get_joint_full_id(world, joint_id)
 	let joint_sim = get_joint_sim(world, joint)
 	joint_sim.local_frame_a = local_frame
@@ -667,6 +684,7 @@ fn joint_get_local_frame_a(world: types.World, joint_id: types.JointId) -> types
 }
 
 fn joint_set_local_frame_b(world: types.World, joint_id: types.JointId, local_frame: types.Transform) {
+	if world.recording.on { recordings.write(world.recording, recordings.JointSetLocalFrameB(joint_id, local_frame)) }
 	let joint = get_joint_full_id(world, joint_id)
 	let joint_sim = get_joint_sim(world, joint)
 	joint_sim.local_frame_b = local_frame
@@ -682,6 +700,7 @@ fn joint_set_collide_connected(world: types.World, joint_id: types.JointId, shou
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.JointSetCollideConnected(joint_id, should_collide)) }
 	let joint = get_joint_full_id(world, joint_id)
 	if joint.collide_connected==should_collide {
 		return
@@ -726,6 +745,7 @@ fn joint_wake_bodies(world: types.World, joint_id: types.JointId) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.JointWakeBodies(joint_id)) }
 	world.locked = true
 	let joint = get_joint_full_id(world, joint_id)
 	let body_a = world.bodies[joint.edges[0].body_id]

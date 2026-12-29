@@ -2,6 +2,7 @@ use bodies
 use joints
 use maths
 use names
+use recordings
 use types
 
 fn pogo_joint_set_rest_length(world: types.World, joint_id: types.JointId, length_: f32) {
@@ -9,6 +10,7 @@ fn pogo_joint_set_rest_length(world: types.World, joint_id: types.JointId, lengt
 	if joint.pogo_joint.rest_length==length_ {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.PogoJointSetRestLength(joint_id, length_)) }
 	joint.pogo_joint.rest_length = length_
 }
 
@@ -22,6 +24,7 @@ fn pogo_joint_set_spring_hertz(world: types.World, joint_id: types.JointId, hert
 	if joint.pogo_joint.hertz==hertz {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.PogoJointSetSpringHertz(joint_id, hertz)) }
 	joint.pogo_joint.hertz = hertz
 }
 
@@ -35,6 +38,7 @@ fn pogo_joint_set_spring_damping_ratio(world: types.World, joint_id: types.Joint
 	if joint.pogo_joint.damping_ratio==damping_ratio {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.PogoJointSetSpringDampingRatio(joint_id, damping_ratio)) }
 	joint.pogo_joint.damping_ratio = damping_ratio
 }
 
@@ -48,6 +52,7 @@ fn pogo_joint_set_max_tension_force(world: types.World, joint_id: types.JointId,
 	if joint.pogo_joint.max_tension_force==force {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.PogoJointSetMaxTensionForce(joint_id, force)) }
 	joint.pogo_joint.max_tension_force = force
 }
 
@@ -61,6 +66,7 @@ fn pogo_joint_set_max_compression_force(world: types.World, joint_id: types.Join
 	if joint.pogo_joint.max_compression_force==force {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.PogoJointSetMaxCompressionForce(joint_id, force)) }
 	joint.pogo_joint.max_compression_force = force
 }
 
@@ -75,6 +81,7 @@ fn pogo_joint_set_normal(world: types.World, joint_id: types.JointId, normal: ve
 	if current.x==normal.x&&current.y==normal.y&&current.z==normal.z {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.PogoJointSetNormal(joint_id, normal)) }
 	joint.pogo_joint.normal = normal
 }
 

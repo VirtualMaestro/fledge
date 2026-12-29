@@ -1,10 +1,12 @@
 use bodies
 use joints
 use maths
+use recordings
 use solver
 use types
 
 fn spherical_joint_enable_cone_limit(world: types.World, joint_id: types.JointId, enable_limit: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointEnableConeLimit(joint_id, enable_limit)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	if enable_limit!=base.spherical_joint.enable_cone_limit {
 		base.spherical_joint.swing_impulse = 0.0
@@ -23,6 +25,7 @@ fn spherical_joint_get_cone_limit(world: types.World, joint_id: types.JointId) -
 }
 
 fn spherical_joint_set_cone_limit(world: types.World, joint_id: types.JointId, angle_radians: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointSetConeLimit(joint_id, angle_radians)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	base.spherical_joint.cone_angle = angle_radians
 }
@@ -42,6 +45,7 @@ fn spherical_joint_get_cone_angle(world: types.World, joint_id: types.JointId) -
 }
 
 fn spherical_joint_enable_twist_limit(world: types.World, joint_id: types.JointId, enable_limit: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointEnableTwistLimit(joint_id, enable_limit)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	if enable_limit!=base.spherical_joint.enable_twist_limit {
 		base.spherical_joint.lower_twist_impulse = 0.0
@@ -66,6 +70,7 @@ fn spherical_joint_get_upper_twist_limit(world: types.World, joint_id: types.Joi
 }
 
 fn spherical_joint_set_twist_limits(world: types.World, joint_id: types.JointId, lower_limit_radians: f32, upper_limit_radians: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointSetTwistLimits(joint_id, lower_limit_radians, upper_limit_radians)) }
 	let lower_angle = maths.min_float(lower_limit_radians, upper_limit_radians)
 	let upper_angle = maths.max_float(lower_limit_radians, upper_limit_radians)
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
@@ -88,6 +93,7 @@ fn spherical_joint_get_twist_angle(world: types.World, joint_id: types.JointId) 
 }
 
 fn spherical_joint_enable_spring(world: types.World, joint_id: types.JointId, enable_spring: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointEnableSpring(joint_id, enable_spring)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	if enable_spring!=base.spherical_joint.enable_spring {
 		base.spherical_joint.spring_impulse = vec3(0.0, 0.0, 0.0)
@@ -101,6 +107,7 @@ fn spherical_joint_is_spring_enabled(world: types.World, joint_id: types.JointId
 }
 
 fn spherical_joint_set_target_rotation(world: types.World, joint_id: types.JointId, target_rotation: types.Quat) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointSetTargetRotation(joint_id, target_rotation)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	base.spherical_joint.target_rotation = target_rotation
 }
@@ -111,6 +118,7 @@ fn spherical_joint_get_target_rotation(world: types.World, joint_id: types.Joint
 }
 
 fn spherical_joint_set_spring_hertz(world: types.World, joint_id: types.JointId, hertz: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointSetSpringHertz(joint_id, hertz)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	base.spherical_joint.hertz = hertz
 }
@@ -121,6 +129,7 @@ fn spherical_joint_get_spring_hertz(world: types.World, joint_id: types.JointId)
 }
 
 fn spherical_joint_set_spring_damping_ratio(world: types.World, joint_id: types.JointId, damping_ratio: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointSetSpringDampingRatio(joint_id, damping_ratio)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	base.spherical_joint.damping_ratio = damping_ratio
 }
@@ -131,6 +140,7 @@ fn spherical_joint_get_spring_damping_ratio(world: types.World, joint_id: types.
 }
 
 fn spherical_joint_enable_motor(world: types.World, joint_id: types.JointId, enable_motor: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointEnableMotor(joint_id, enable_motor)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	if enable_motor!=base.spherical_joint.enable_motor {
 		base.spherical_joint.motor_impulse = vec3(0.0, 0.0, 0.0)
@@ -144,6 +154,7 @@ fn spherical_joint_is_motor_enabled(world: types.World, joint_id: types.JointId)
 }
 
 fn spherical_joint_set_motor_velocity(world: types.World, joint_id: types.JointId, motor_velocity: vec3) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointSetMotorVelocity(joint_id, motor_velocity)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	base.spherical_joint.motor_velocity = motor_velocity
 }
@@ -154,6 +165,7 @@ fn spherical_joint_get_motor_velocity(world: types.World, joint_id: types.JointI
 }
 
 fn spherical_joint_set_max_motor_torque(world: types.World, joint_id: types.JointId, max_force: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.SphericalJointSetMaxMotorTorque(joint_id, max_force)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.SPHERICAL_JOINT)
 	base.spherical_joint.max_motor_torque = max_force
 }

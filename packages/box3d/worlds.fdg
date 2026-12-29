@@ -12,6 +12,7 @@ use lanes
 use maths
 use names
 use pairs
+use recordings
 use sensors
 use shapes
 use solver
@@ -444,6 +445,7 @@ fn world_step_with_curve_trace(world: types.World, time_step: f32, sub_step_coun
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.Step(time_step, sub_step_count)) }
 	world.locked = true
 	// Clear debug buffers
 	var i = 0
@@ -519,6 +521,21 @@ fn world_step_with_curve_trace(world: types.World, time_step: f32, sub_step_coun
 	maths.clear(world.sensor_end_events[world.end_event_array_index])
 	maths.clear(world.contact_end_events[world.end_event_array_index])
 	world.locked = false
+	if world.recording.on {
+		// Fold this step's world bounds into the recording so a viewer can frame the whole motion.
+		var world_bounds = types.new_aabb()
+		var have_bounds = false
+		for i in 0..types.BODY_TYPE_COUNT {
+			let tree = world.broad_phase.trees[i]
+			if trees.dynamic_tree_get_proxy_count(tree)==0 {
+				continue
+			}
+			let bounds = trees.dynamic_tree_get_root_bounds(tree)
+			world_bounds = have_bounds ? maths.aabb_union(world_bounds, bounds) : bounds
+			have_bounds = true
+		}
+		recordings.finish_step(world, world_bounds, have_bounds)
+	}
 }
 
 fn draw_query_callback(proxy_id: int, user_data: u64, context: types.DrawContext) -> bool {
@@ -989,6 +1006,7 @@ fn world_enable_sleeping(world: types.World, flag: bool) {
 	if flag==world.enable_sleep {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldEnableSleeping(flag)) }
 	world.enable_sleep = flag
 	if !flag {
 		let set_count = len(world.solver_sets)
@@ -1009,6 +1027,7 @@ fn world_enable_warm_starting(world: types.World, flag: bool) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldEnableWarmStarting(flag)) }
 	world.enable_warm_starting = flag
 }
 
@@ -1028,6 +1047,7 @@ fn world_enable_continuous(world: types.World, flag: bool) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldEnableContinuous(flag)) }
 	world.enable_continuous = flag
 }
 
@@ -1039,6 +1059,7 @@ fn world_set_restitution_threshold(world: types.World, value_: f32) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldSetRestitutionThreshold(value_)) }
 	world.restitution_threshold = maths.clamp_float(value_, 0.0, 3.4028235e38)
 }
 
@@ -1055,6 +1076,7 @@ fn world_set_restitution_iterations(world: types.World, iterations0: int) {
 	if iterations==world.restitution_iterations {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldSetRestitutionIterations(iterations)) }
 	world.restitution_iterations = iterations
 }
 
@@ -1069,6 +1091,7 @@ fn world_enable_restitution_propagation(world: types.World, flag: bool) {
 	if flag==world.enable_restitution_propagation {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldEnableRestitutionPropagation(flag)) }
 	world.enable_restitution_propagation = flag
 }
 
@@ -1080,6 +1103,7 @@ fn world_set_hit_event_threshold(world: types.World, value_: f32) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldSetHitEventThreshold(value_)) }
 	world.hit_event_threshold = maths.clamp_float(value_, 0.0, 3.4028235e38)
 }
 
@@ -1091,6 +1115,7 @@ fn world_set_contact_tuning(world: types.World, hertz: f32, damping_ratio: f32, 
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldSetContactTuning(hertz, damping_ratio, contact_speed)) }
 	world.contact_hertz = maths.clamp_float(hertz, 0.0, 3.4028235e38)
 	world.contact_damping_ratio = maths.clamp_float(damping_ratio, 0.0, 3.4028235e38)
 	world.contact_speed = maths.clamp_float(contact_speed, 0.0, 3.4028235e38)
@@ -1100,6 +1125,7 @@ fn world_set_contact_recycle_distance(world: types.World, recycle_distance: f32)
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldSetContactRecycleDistance(recycle_distance)) }
 	world.contact_recycle_distance = maths.clamp_float(recycle_distance, 0.0, 3.4028235e38)
 }
 
@@ -1111,6 +1137,7 @@ fn world_set_maximum_linear_speed(world: types.World, maximum_linear_speed: f32)
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldSetMaximumLinearSpeed(maximum_linear_speed)) }
 	world.max_linear_speed = maximum_linear_speed
 }
 
@@ -1122,6 +1149,7 @@ fn world_set_isotropic_inertia_tolerance(world: types.World, tolerance: f32) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldSetIsotropicInertiaTolerance(tolerance)) }
 	world.isotropic_inertia_tolerance = maths.clamp_float(tolerance, 0.0, 1.0)
 }
 
@@ -1178,12 +1206,17 @@ fn world_get_worker_count(world: types.World) -> int {
 
 fn world_start_recording(world: types.World, recording: types.Recording) {
 	// Must be a step boundary, so refuse a locked world
+	if world.locked||world.recording.on||recording.on {
+		return
+	}
+	recordings.start_recording(world, recording)
 }
 
 fn world_stop_recording(world: types.World) {
 	if world.locked {
 		return
 	}
+	recordings.stop_recording(world)
 }
 
 fn world_get_counters(world: types.World) -> types.Counters {
@@ -1245,12 +1278,15 @@ fn world_overlap_aabb(world: types.World, aabb: types.AABB, filter_: types.Query
 	if world.locked {
 		return tree_stats
 	}
+	let hits: [recordings.Hit] = []
+	if world.recording.on { fcn = recordings.note_shapes(fcn0, hits) }
 	let world_context = types.WorldQueryContext { world, fcn, filter: types.copy_query_filter(filter_) }
 	for i in 0..types.BODY_TYPE_COUNT {
 		let tree_result = trees.dynamic_tree_query(world.broad_phase.trees[i], aabb, filter_.mask_bits, false, (p_, q_) => tree_query_callback(p_, q_, world_context))
 		tree_stats.node_visits += tree_result.node_visits
 		tree_stats.leaf_visits += tree_result.leaf_visits
 	}
+	if world.recording.on { recordings.write_query(world.recording, recordings.OverlapBox(aabb), filter_, hits) }
 	return tree_stats
 }
 
@@ -1286,6 +1322,8 @@ fn world_overlap_shape(world: types.World, origin: vec3, proxy: types.ShapeProxy
 	if world.locked {
 		return tree_stats
 	}
+	let hits: [recordings.Hit] = []
+	if world.recording.on { fcn = recordings.note_shapes(fcn0, hits) }
 	// Bound the proxy in origin relative space then lift to a conservative world float box
 	let aabb = maths.offset_aabb(maths.make_aabb(proxy.points, proxy.count, proxy.radius), origin)
 	let world_context = types.WorldOverlapContext { world, fcn, filter: types.copy_query_filter(filter_), proxy: types.copy_shape_proxy(proxy), origin }
@@ -1294,6 +1332,7 @@ fn world_overlap_shape(world: types.World, origin: vec3, proxy: types.ShapeProxy
 		tree_stats.node_visits += tree_result.node_visits
 		tree_stats.leaf_visits += tree_result.leaf_visits
 	}
+	if world.recording.on { recordings.write_query(world.recording, recordings.OverlapShape(origin, proxy), filter_, hits) }
 	return tree_stats
 }
 
@@ -1326,6 +1365,8 @@ fn world_collide_mover(world: types.World, origin: vec3, mover: types.Capsule, f
 	if world.locked {
 		return
 	}
+	let hits: [recordings.Hit] = []
+	if world.recording.on { fcn = recordings.note_planes(fcn0, hits) }
 	let r = vec3(mover.radius, mover.radius, mover.radius)
 	var rel_box = types.new_aabb()
 	rel_box.lower_bound = maths.min3(mover.center1, mover.center2)-r
@@ -1335,6 +1376,7 @@ fn world_collide_mover(world: types.World, origin: vec3, mover: types.Capsule, f
 	for i in 0..types.BODY_TYPE_COUNT {
 		trees.dynamic_tree_query(world.broad_phase.trees[i], aabb, filter_.mask_bits, false, (p_, q_) => tree_collide_callback(p_, q_, world_context))
 	}
+	if world.recording.on { recordings.write_query(world.recording, recordings.CollideMover(origin, mover), filter_, hits) }
 }
 
 fn ray_cast_callback(input: types.RayCastInput, proxy_id: int, user_data: u64, context: types.WorldRayCastContext) -> f32 {
@@ -1375,6 +1417,8 @@ fn world_cast_ray(world: types.World, origin: vec3, translation: vec3, filter_: 
 	if world.locked {
 		return tree_stats
 	}
+	let hits: [recordings.Hit] = []
+	if world.recording.on { fcn = recordings.note_casts(fcn0, hits) }
 	// The tree traverses in float relative to the world origin. Each shape is then re-differenced at
 	// full precision against the origin, so a hit stays accurate far from the origin.
 	let input: [types.RayCastInput] = [types.RayCastInput { origin, translation, max_fraction: 1.0 }]
@@ -1388,6 +1432,7 @@ fn world_cast_ray(world: types.World, origin: vec3, translation: vec3, filter_: 
 		}
 		input[0].max_fraction = world_context.fraction
 	}
+	if world.recording.on { recordings.write_query(world.recording, recordings.CastRay(origin, translation), filter_, hits) }
 	return tree_stats
 }
 
@@ -1428,6 +1473,7 @@ fn world_cast_ray_closest(world: types.World, origin: vec3, translation: vec3, f
 		input[0].max_fraction = world_context.fraction
 	}
 	// Closed query, no user callback: record the inputs and the single result for the replay compare.
+	if world.recording.on { recordings.write_query(world.recording, recordings.CastRayClosest(origin, translation, result[0]), filter_, []) }
 	return result[0]
 }
 
@@ -1470,6 +1516,8 @@ fn world_cast_shape(world: types.World, origin: vec3, proxy: types.ShapeProxy, t
 	if world.locked {
 		return tree_stats
 	}
+	let hits: [recordings.Hit] = []
+	if world.recording.on { fcn = recordings.note_casts(fcn0, hits) }
 	let world_context = types.new_world_shape_cast_context(world, fcn)
 	types.set_query_filter(world_context.filter, filter_)
 	world_context.fraction = 1.0
@@ -1492,6 +1540,7 @@ fn world_cast_shape(world: types.World, origin: vec3, proxy: types.ShapeProxy, t
 		}
 		tree_input[0].max_fraction = world_context.fraction
 	}
+	if world.recording.on { recordings.write_query(world.recording, recordings.CastShape(origin, proxy, translation), filter_, hits) }
 	return tree_stats
 }
 
@@ -1534,6 +1583,8 @@ fn world_cast_mover(world: types.World, origin: vec3, mover: types.Capsule, tran
 	// The mover filter is a per-shape bool(shapeId, ctx) decision, the same shape as an overlap
 	// callback, so the overlap trampoline captures it. Installing it even when the user passed no
 	// filter records an accept-all stream that replays identically.
+	let hits: [recordings.Hit] = []
+	if world.recording.on { fcn = recordings.note_shapes(fcn0, hits) }
 	let world_context = types.WorldMoverCastContext { world, fcn, filter: types.copy_query_filter(filter_), fraction: 1.0, origin, input: types.new_shape_cast_input() }
 	types.set_shape_proxy(world_context.input.proxy, types.ShapeProxy { points: [mover.center1, mover.center2], count: 2, radius: mover.radius })
 	world_context.input.translation = translation
@@ -1549,6 +1600,7 @@ fn world_cast_mover(world: types.World, origin: vec3, mover: types.Capsule, tran
 		}
 		tree_input[0].max_fraction = world_context.fraction
 	}
+	if world.recording.on { recordings.write_query(world.recording, recordings.CastMover(origin, mover, translation, world_context.fraction), filter_, hits) }
 	return world_context.fraction
 }
 
@@ -1567,6 +1619,7 @@ fn world_set_pre_solve_callback(world: types.World, fcn: fn(types.ShapeId, types
 }
 
 fn world_set_gravity(world: types.World, gravity: vec3) {
+	if world.recording.on { recordings.write(world.recording, recordings.WorldSetGravity(gravity)) }
 	world.gravity = gravity
 }
 
@@ -1645,6 +1698,7 @@ fn world_explode(world: types.World, explosion_def: types.ExplosionDef) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldExplode(explosion_def)) }
 	// Locked due to waking
 	world.locked = true
 	let explosion_context = types.ExplosionContext { world, position, radius, falloff, impulse_per_area }
@@ -1660,6 +1714,7 @@ fn world_rebuild_static_tree(world: types.World) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldRebuildStaticTree) }
 	let static_tree = world.broad_phase.trees[types.STATIC_BODY]
 	trees.dynamic_tree_rebuild(static_tree, true)
 }
@@ -1668,6 +1723,7 @@ fn world_enable_speculative(world: types.World, flag: bool) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.WorldEnableSpeculative(flag)) }
 	world.enable_speculative = flag
 }
 

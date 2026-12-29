@@ -553,6 +553,8 @@ fn new_height_field_data() -> HeightFieldData {
 
 struct CompoundData {
 	version: u64
+	// Made when a recording or a snapshot asks for it, 0 before
+	hash: u64
 	bounds: AABB
 	tree_height: int
 	node_count: int
@@ -572,7 +574,7 @@ struct CompoundData {
 }
 
 fn new_compound_data() -> CompoundData {
-	return CompoundData { version: 0, bounds: new_aabb(), tree_height: 0, node_count: 0, nodes: [], materials: [], material_count: 0, capsules: [], capsule_count: 0, hulls: [], hull_count: 0, shared_hull_count: 0, meshes: [], mesh_count: 0, shared_mesh_count: 0, spheres: [], sphere_count: 0 }
+	return CompoundData { version: 0, hash: 0, bounds: new_aabb(), tree_height: 0, node_count: 0, nodes: [], materials: [], material_count: 0, capsules: [], capsule_count: 0, hulls: [], hull_count: 0, shared_hull_count: 0, meshes: [], mesh_count: 0, shared_mesh_count: 0, spheres: [], sphere_count: 0 }
 }
 
 // Stand for "no such geometry"
@@ -998,10 +1000,34 @@ fn new_mesh() -> Mesh { return Mesh { data: NO_MESH, scale: vec3(1.0, 1.0, 1.0) 
 // What a world writes down of all that is done to it. Off unless asked for.
 struct Recording {
 	on: bool
-	buffer: [u8]
+	// The world as it was at the start
+	start: [u8]
+	// One item for each thing done since
+	steps: [[u8]]
+	geometry: GeometryStore
+	// Around all that moved
+	bounds: AABB
+	have_bounds: bool
+	// All of it, made when the recording stops
+	data: [u8]
 }
 
-fn new_recording() -> Recording { return Recording { on: false, buffer: [] } }
+fn new_recording() -> Recording { return Recording { on: false, start: [], steps: [], geometry: new_geometry_store(), bounds: new_aabb(), have_bounds: false, data: [] } }
+
+// A geometry that shapes share
+enum Solid { SolidHull(HullData), SolidMesh(MeshData), SolidField(HeightFieldData), SolidCompound(CompoundData) }
+
+// Every shared geometry once, by number
+struct GeometryStore {
+	solids: [Solid]
+	// The numbers by hash
+	places: {u64: [int]}
+}
+
+fn new_geometry_store() -> GeometryStore {
+	let places: {u64: [int]} = {}
+	return GeometryStore { solids: [], places }
+}
 
 // Stands for "no contact"
 fn no_contact() -> Contact {

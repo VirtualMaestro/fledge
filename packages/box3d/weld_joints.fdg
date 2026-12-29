@@ -1,10 +1,12 @@
 use bodies
 use joints
 use maths
+use recordings
 use solver
 use types
 
 fn weld_joint_set_linear_hertz(world: types.World, joint_id: types.JointId, hertz: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WeldJointSetLinearHertz(joint_id, hertz)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.WELD_JOINT)
 	base.weld_joint.linear_hertz = hertz
 }
@@ -15,6 +17,7 @@ fn weld_joint_get_linear_hertz(world: types.World, joint_id: types.JointId) -> f
 }
 
 fn weld_joint_set_linear_damping_ratio(world: types.World, joint_id: types.JointId, damping_ratio: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WeldJointSetLinearDampingRatio(joint_id, damping_ratio)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.WELD_JOINT)
 	base.weld_joint.linear_damping_ratio = damping_ratio
 }
@@ -25,6 +28,7 @@ fn weld_joint_get_linear_damping_ratio(world: types.World, joint_id: types.Joint
 }
 
 fn weld_joint_set_angular_hertz(world: types.World, joint_id: types.JointId, hertz: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WeldJointSetAngularHertz(joint_id, hertz)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.WELD_JOINT)
 	base.weld_joint.angular_hertz = hertz
 }
@@ -35,6 +39,7 @@ fn weld_joint_get_angular_hertz(world: types.World, joint_id: types.JointId) -> 
 }
 
 fn weld_joint_set_angular_damping_ratio(world: types.World, joint_id: types.JointId, damping_ratio: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.WeldJointSetAngularDampingRatio(joint_id, damping_ratio)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.WELD_JOINT)
 	base.weld_joint.angular_damping_ratio = damping_ratio
 }

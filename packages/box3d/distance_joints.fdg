@@ -1,10 +1,12 @@
 use bodies
 use joints
 use maths
+use recordings
 use solver
 use types
 
 fn distance_joint_set_length(world: types.World, joint_id: types.JointId, length_: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointSetLength(joint_id, length_)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	base.distance_joint.length = maths.clamp_float(length_, types.LINEAR_SLOP, types.HUGE)
 	base.distance_joint.impulse = 0.0
@@ -18,6 +20,7 @@ fn distance_joint_get_length(world: types.World, joint_id: types.JointId) -> f32
 }
 
 fn distance_joint_enable_limit(world: types.World, joint_id: types.JointId, enable_limit: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointEnableLimit(joint_id, enable_limit)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	base.distance_joint.enable_limit = enable_limit
 }
@@ -30,6 +33,7 @@ fn distance_joint_is_limit_enabled(world: types.World, joint_id: types.JointId) 
 fn distance_joint_set_length_range(world: types.World, joint_id: types.JointId, min_length0: f32, max_length0: f32) {
 	var min_length = min_length0
 	var max_length = max_length0
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointSetLengthRange(joint_id, min_length, max_length)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	min_length = maths.clamp_float(min_length, types.LINEAR_SLOP, types.HUGE)
 	max_length = maths.clamp_float(max_length, types.LINEAR_SLOP, types.HUGE)
@@ -65,6 +69,7 @@ fn distance_joint_get_current_length(world: types.World, joint_id: types.JointId
 }
 
 fn distance_joint_enable_spring(world: types.World, joint_id: types.JointId, enable_spring: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointEnableSpring(joint_id, enable_spring)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	base.distance_joint.enable_spring = enable_spring
 }
@@ -75,6 +80,7 @@ fn distance_joint_is_spring_enabled(world: types.World, joint_id: types.JointId)
 }
 
 fn distance_joint_set_spring_force_range(world: types.World, joint_id: types.JointId, lower_force: f32, upper_force: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointSetSpringForceRange(joint_id, lower_force, upper_force)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	base.distance_joint.lower_spring_force = lower_force
 	base.distance_joint.upper_spring_force = upper_force
@@ -87,11 +93,13 @@ fn distance_joint_get_spring_force_range(world: types.World, joint_id: types.Joi
 }
 
 fn distance_joint_set_spring_hertz(world: types.World, joint_id: types.JointId, hertz: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointSetSpringHertz(joint_id, hertz)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	base.distance_joint.hertz = hertz
 }
 
 fn distance_joint_set_spring_damping_ratio(world: types.World, joint_id: types.JointId, damping_ratio: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointSetSpringDampingRatio(joint_id, damping_ratio)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	base.distance_joint.damping_ratio = damping_ratio
 }
@@ -107,6 +115,7 @@ fn distance_joint_get_spring_damping_ratio(world: types.World, joint_id: types.J
 }
 
 fn distance_joint_enable_motor(world: types.World, joint_id: types.JointId, enable_motor: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointEnableMotor(joint_id, enable_motor)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	if enable_motor!=joint.distance_joint.enable_motor {
 		joint.distance_joint.enable_motor = enable_motor
@@ -120,6 +129,7 @@ fn distance_joint_is_motor_enabled(world: types.World, joint_id: types.JointId) 
 }
 
 fn distance_joint_set_motor_speed(world: types.World, joint_id: types.JointId, motor_speed: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointSetMotorSpeed(joint_id, motor_speed)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	joint.distance_joint.motor_speed = motor_speed
 }
@@ -135,6 +145,7 @@ fn distance_joint_get_motor_force(world: types.World, joint_id: types.JointId) -
 }
 
 fn distance_joint_set_max_motor_force(world: types.World, joint_id: types.JointId, force: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.DistanceJointSetMaxMotorForce(joint_id, force)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.DISTANCE_JOINT)
 	joint.distance_joint.max_motor_force = force
 }

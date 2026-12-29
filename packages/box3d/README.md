@@ -3,7 +3,7 @@
 Rigid bodies in 3D in [Fledge](https://github.com/chromealex/fledge): a port of [Box3D](https://github.com/erincatto/box3d) by Erin Catto
 (revision 5d6364d7) with the additions of the Nemi engine. MIT licence of the original, see LICENSE. The package requests no capabilities.
 
-**Not ready.** Recording of worlds and the tests are missing. Everything else gives the same bits as the C library (no FMA) in random scenes.
+**Not ready.** The tests are missing. Everything gives the same bits as the C library (no FMA) in random scenes.
 It runs on one thread and is slower than the C library so far.
 
 A world is an object that you keep, and every function takes it first:

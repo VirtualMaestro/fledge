@@ -3,6 +3,7 @@ use encoding
 use hulls
 use maths
 use meshes
+use reflect
 use shapes
 use spheres
 use trees
@@ -378,4 +379,24 @@ fn collide_mover_and_compound(planes: [types.PlaneResult], capacity: int, shape:
 	let view = get_compound_tree_view(shape)
 	trees.tree_view_query(view, aabb, 18446744073709551615, false, (p, q) => compound_mover_callback(p, q, context))
 	return context.plane_count
+}
+
+fn mix_bytes(h0: u64, bytes: [u8]) -> u64 {
+	var h = meshes.mix(h0, u64(len(bytes)))
+	for b in bytes { h = (h^u64(int(b)))*1099511628211 }
+	return h
+}
+
+// A number of the compound. Never 0. Compounds of the same children have the same one.
+fn hash_of_compound(c: types.CompoundData) -> u64 {
+	var h = mix_bytes(u64(c.node_count), reflect.encode(c.materials))
+	h = mix_bytes(h, reflect.encode(c.capsules))
+	h = mix_bytes(h, reflect.encode(c.spheres))
+	h = mix_bytes(h, reflect.encode(c.nodes))
+	for x in c.hulls { h = mix_bytes(meshes.mix(meshes.mix(h, x.hull.hash), u64(x.material_index)), reflect.encode(x.transform)) }
+	for x in c.meshes {
+		h = mix_bytes(meshes.mix3(meshes.mix(h, x.mesh_data.hash), x.scale), reflect.encode(x.transform))
+		h = mix_bytes(h, reflect.encode(x.material_indices))
+	}
+	return h==0 ? u64(1) : h
 }

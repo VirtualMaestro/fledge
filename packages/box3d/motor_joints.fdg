@@ -1,10 +1,12 @@
 use bodies
 use joints
 use maths
+use recordings
 use solver
 use types
 
 fn motor_joint_set_linear_velocity(world: types.World, joint_id: types.JointId, velocity: vec3) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetLinearVelocity(joint_id, velocity)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.linear_velocity = velocity
 }
@@ -15,6 +17,7 @@ fn motor_joint_get_linear_velocity(world: types.World, joint_id: types.JointId) 
 }
 
 fn motor_joint_set_angular_velocity(world: types.World, joint_id: types.JointId, velocity: vec3) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetAngularVelocity(joint_id, velocity)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.angular_velocity = velocity
 }
@@ -25,6 +28,7 @@ fn motor_joint_get_angular_velocity(world: types.World, joint_id: types.JointId)
 }
 
 fn motor_joint_set_max_velocity_torque(world: types.World, joint_id: types.JointId, max_torque: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetMaxVelocityTorque(joint_id, max_torque)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.max_velocity_torque = max_torque
 }
@@ -35,6 +39,7 @@ fn motor_joint_get_max_velocity_torque(world: types.World, joint_id: types.Joint
 }
 
 fn motor_joint_set_max_velocity_force(world: types.World, joint_id: types.JointId, max_force: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetMaxVelocityForce(joint_id, max_force)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.max_velocity_force = max_force
 }
@@ -45,6 +50,7 @@ fn motor_joint_get_max_velocity_force(world: types.World, joint_id: types.JointI
 }
 
 fn motor_joint_set_linear_hertz(world: types.World, joint_id: types.JointId, hertz: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetLinearHertz(joint_id, hertz)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.linear_hertz = hertz
 }
@@ -55,6 +61,7 @@ fn motor_joint_get_linear_hertz(world: types.World, joint_id: types.JointId) -> 
 }
 
 fn motor_joint_set_linear_damping_ratio(world: types.World, joint_id: types.JointId, damping: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetLinearDampingRatio(joint_id, damping)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.linear_damping_ratio = damping
 }
@@ -65,6 +72,7 @@ fn motor_joint_get_linear_damping_ratio(world: types.World, joint_id: types.Join
 }
 
 fn motor_joint_set_angular_hertz(world: types.World, joint_id: types.JointId, hertz: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetAngularHertz(joint_id, hertz)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.angular_hertz = hertz
 }
@@ -75,6 +83,7 @@ fn motor_joint_get_angular_hertz(world: types.World, joint_id: types.JointId) ->
 }
 
 fn motor_joint_set_angular_damping_ratio(world: types.World, joint_id: types.JointId, damping: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetAngularDampingRatio(joint_id, damping)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.angular_damping_ratio = damping
 }
@@ -85,6 +94,7 @@ fn motor_joint_get_angular_damping_ratio(world: types.World, joint_id: types.Joi
 }
 
 fn motor_joint_set_max_spring_force(world: types.World, joint_id: types.JointId, max_force: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetMaxSpringForce(joint_id, max_force)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.max_spring_force = maths.max_float(0.0, max_force)
 }
@@ -95,6 +105,7 @@ fn motor_joint_get_max_spring_force(world: types.World, joint_id: types.JointId)
 }
 
 fn motor_joint_set_max_spring_torque(world: types.World, joint_id: types.JointId, max_torque: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.MotorJointSetMaxSpringTorque(joint_id, max_torque)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOTOR_JOINT)
 	joint.motor_joint.max_spring_torque = maths.max_float(0.0, max_torque)
 }

@@ -1,10 +1,12 @@
 use bodies
 use joints
 use maths
+use recordings
 use solver
 use types
 
 fn prismatic_joint_enable_limit(world: types.World, joint_id: types.JointId, enable_limit: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.PrismaticJointEnableLimit(joint_id, enable_limit)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.PRISMATIC_JOINT)
 	if enable_limit!=base.prismatic_joint.enable_limit {
 		base.prismatic_joint.lower_impulse = 0.0
@@ -29,6 +31,7 @@ fn prismatic_joint_get_upper_limit(world: types.World, joint_id: types.JointId) 
 }
 
 fn prismatic_joint_set_limits(world: types.World, joint_id: types.JointId, lower_: f32, upper_: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.PrismaticJointSetLimits(joint_id, lower_, upper_)) }
 	let lower_angle = maths.min_float(lower_, upper_)
 	let upper_angle = maths.max_float(lower_, upper_)
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.PRISMATIC_JOINT)
@@ -50,6 +53,7 @@ fn prismatic_joint_get_translation(world: types.World, joint_id: types.JointId) 
 }
 
 fn prismatic_joint_enable_spring(world: types.World, joint_id: types.JointId, enable_spring: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.PrismaticJointEnableSpring(joint_id, enable_spring)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.PRISMATIC_JOINT)
 	if enable_spring!=base.prismatic_joint.enable_spring {
 		base.prismatic_joint.spring_impulse = 0.0
@@ -63,6 +67,7 @@ fn prismatic_joint_is_spring_enabled(world: types.World, joint_id: types.JointId
 }
 
 fn prismatic_joint_set_target_translation(world: types.World, joint_id: types.JointId, target_translation: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.PrismaticJointSetTargetTranslation(joint_id, target_translation)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.PRISMATIC_JOINT)
 	base.prismatic_joint.target_translation = target_translation
 }
@@ -73,6 +78,7 @@ fn prismatic_joint_get_target_translation(world: types.World, joint_id: types.Jo
 }
 
 fn prismatic_joint_set_spring_hertz(world: types.World, joint_id: types.JointId, hertz: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.PrismaticJointSetSpringHertz(joint_id, hertz)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.PRISMATIC_JOINT)
 	base.prismatic_joint.hertz = hertz
 }
@@ -83,6 +89,7 @@ fn prismatic_joint_get_spring_hertz(world: types.World, joint_id: types.JointId)
 }
 
 fn prismatic_joint_set_spring_damping_ratio(world: types.World, joint_id: types.JointId, damping_ratio: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.PrismaticJointSetSpringDampingRatio(joint_id, damping_ratio)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.PRISMATIC_JOINT)
 	base.prismatic_joint.damping_ratio = damping_ratio
 }
@@ -93,6 +100,7 @@ fn prismatic_joint_get_spring_damping_ratio(world: types.World, joint_id: types.
 }
 
 fn prismatic_joint_enable_motor(world: types.World, joint_id: types.JointId, enable_motor: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.PrismaticJointEnableMotor(joint_id, enable_motor)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.PRISMATIC_JOINT)
 	if enable_motor!=base.prismatic_joint.enable_motor {
 		base.prismatic_joint.motor_impulse = 0.0
@@ -106,6 +114,7 @@ fn prismatic_joint_is_motor_enabled(world: types.World, joint_id: types.JointId)
 }
 
 fn prismatic_joint_set_motor_speed(world: types.World, joint_id: types.JointId, motor_speed: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.PrismaticJointSetMotorSpeed(joint_id, motor_speed)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.PRISMATIC_JOINT)
 	base.prismatic_joint.motor_speed = motor_speed
 }
@@ -116,6 +125,7 @@ fn prismatic_joint_get_motor_speed(world: types.World, joint_id: types.JointId) 
 }
 
 fn prismatic_joint_set_max_motor_force(world: types.World, joint_id: types.JointId, max_force: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.PrismaticJointSetMaxMotorForce(joint_id, max_force)) }
 	let base = joints.get_joint_sim_check_type(world, joint_id, types.PRISMATIC_JOINT)
 	base.prismatic_joint.max_motor_force = max_force
 }

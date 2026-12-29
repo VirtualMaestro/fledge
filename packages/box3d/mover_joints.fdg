@@ -1,9 +1,11 @@
 use bodies
 use joints
 use maths
+use recordings
 use types
 
 fn mover_joint_set_linear_velocity(world: types.World, joint_id: types.JointId, velocity: vec3) {
+	if world.recording.on { recordings.write(world.recording, recordings.MoverJointSetLinearVelocity(joint_id, velocity)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOVER_JOINT)
 	joint.mover_joint.linear_velocity = velocity
 }
@@ -14,6 +16,7 @@ fn mover_joint_get_linear_velocity(world: types.World, joint_id: types.JointId) 
 }
 
 fn mover_joint_set_max_velocity_force(world: types.World, joint_id: types.JointId, max_force: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.MoverJointSetMaxVelocityForce(joint_id, max_force)) }
 	let joint = joints.get_joint_sim_check_type(world, joint_id, types.MOVER_JOINT)
 	joint.mover_joint.max_force = max_force
 }

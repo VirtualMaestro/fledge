@@ -6,6 +6,7 @@ use joints
 use maths
 use names
 use pairs
+use recordings
 use sensors
 use shapes
 use solver_sets
@@ -256,6 +257,7 @@ fn create_body(world: types.World, def: types.BodyDef) -> types.BodyId {
 	worlds.validate_solver_sets(world)
 	let id = types.BodyId { index1: body_id+1, world0: world.world_id, generation: body.generation }
 	world.locked = false
+	if world.recording.on { recordings.write(world.recording, recordings.CreateBody(def, id)) }
 	return id
 }
 
@@ -283,6 +285,7 @@ fn destroy_body(world: types.World, body_id: types.BodyId) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.DestroyBody(body_id)) }
 	world.locked = true
 	let body = get_body_full_id(world, body_id)
 	// Wake bodies attached to this body, even if this body is static.
@@ -800,6 +803,7 @@ fn body_get_world_vector(world: types.World, body_id: types.BodyId, local_vector
 }
 
 fn body_set_transform(world: types.World, body_id: types.BodyId, position: vec3, rotation: types.Quat) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetTransform(body_id, position, rotation)) }
 	let body = get_body_full_id(world, body_id)
 	let body_sim = get_body_sim(world, body)
 	body_sim.transform.p = position
@@ -848,6 +852,7 @@ fn body_get_angular_velocity(world: types.World, body_id: types.BodyId) -> vec3 
 }
 
 fn body_set_linear_velocity(world: types.World, body_id: types.BodyId, linear_velocity: vec3) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetLinearVelocity(body_id, linear_velocity)) }
 	let body = get_body_full_id(world, body_id)
 	if body.type==types.STATIC_BODY {
 		return
@@ -863,6 +868,7 @@ fn body_set_linear_velocity(world: types.World, body_id: types.BodyId, linear_ve
 }
 
 fn body_set_angular_velocity(world: types.World, body_id: types.BodyId, angular_velocity: vec3) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetAngularVelocity(body_id, angular_velocity)) }
 	let body = get_body_full_id(world, body_id)
 	if body.type==types.STATIC_BODY {
 		return
@@ -883,6 +889,7 @@ fn body_set_angular_velocity(world: types.World, body_id: types.BodyId, angular_
 }
 
 fn body_set_target_transform(world: types.World, body_id: types.BodyId, target_: types.Transform, time_step: f32, wake: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetTargetTransform(body_id, target_, time_step, wake)) }
 	let body = get_body_full_id(world, body_id)
 	if body.set_index==types.DISABLED_SET {
 		return
@@ -954,6 +961,7 @@ fn body_get_world_point_velocity(world: types.World, body_id: types.BodyId, worl
 }
 
 fn body_apply_force(world: types.World, body_id: types.BodyId, force: vec3, point: vec3, wake: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodyApplyForce(body_id, force, point, wake)) }
 	let body = get_body_full_id(world, body_id)
 	if wake&&body.set_index>=types.FIRST_SLEEPING_SET {
 		wake_body_with_lock(world, body)
@@ -966,6 +974,7 @@ fn body_apply_force(world: types.World, body_id: types.BodyId, force: vec3, poin
 }
 
 fn body_apply_force_to_center(world: types.World, body_id: types.BodyId, force: vec3, wake: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodyApplyForceToCenter(body_id, force, wake)) }
 	let body = get_body_full_id(world, body_id)
 	if wake&&body.set_index>=types.FIRST_SLEEPING_SET {
 		wake_body_with_lock(world, body)
@@ -977,6 +986,7 @@ fn body_apply_force_to_center(world: types.World, body_id: types.BodyId, force: 
 }
 
 fn body_apply_torque(world: types.World, body_id: types.BodyId, torque: vec3, wake: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodyApplyTorque(body_id, torque, wake)) }
 	let body = get_body_full_id(world, body_id)
 	if wake&&body.set_index>=types.FIRST_SLEEPING_SET {
 		wake_body_with_lock(world, body)
@@ -988,6 +998,7 @@ fn body_apply_torque(world: types.World, body_id: types.BodyId, torque: vec3, wa
 }
 
 fn body_apply_linear_impulse(world: types.World, body_id: types.BodyId, impulse: vec3, point: vec3, wake: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodyApplyLinearImpulse(body_id, impulse, point, wake)) }
 	let body = get_body_full_id(world, body_id)
 	if wake&&body.set_index>=types.FIRST_SLEEPING_SET {
 		wake_body_with_lock(world, body)
@@ -1008,6 +1019,7 @@ fn body_apply_linear_impulse(world: types.World, body_id: types.BodyId, impulse:
 }
 
 fn body_apply_linear_impulse_to_center(world: types.World, body_id: types.BodyId, impulse: vec3, wake: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodyApplyLinearImpulseToCenter(body_id, impulse, wake)) }
 	let body = get_body_full_id(world, body_id)
 	if wake&&body.set_index>=types.FIRST_SLEEPING_SET {
 		wake_body_with_lock(world, body)
@@ -1026,6 +1038,7 @@ fn body_apply_linear_impulse_to_center(world: types.World, body_id: types.BodyId
 }
 
 fn body_apply_angular_impulse(world: types.World, body_id: types.BodyId, impulse: vec3, wake: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodyApplyAngularImpulse(body_id, impulse, wake)) }
 	let id = body_id.index1-1
 	let body = world.bodies[id]
 	if wake&&body.set_index>=types.FIRST_SLEEPING_SET {
@@ -1079,6 +1092,7 @@ fn body_set_type(world: types.World, body_id: types.BodyId, type_: int) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetType(body_id, type_)) }
 	world.locked = true
 	let body = get_body_full_id(world, body_id)
 	let original_type = body.type
@@ -1218,6 +1232,7 @@ fn body_set_type(world: types.World, body_id: types.BodyId, type_: int) {
 }
 
 fn body_set_name(world: types.World, body_id: types.BodyId, name: str) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetName(body_id, name)) }
 	let body = get_body_full_id(world, body_id)
 	body.name_id = names.add_name(world.names, name)
 }
@@ -1276,6 +1291,7 @@ fn body_set_mass_data(world: types.World, body_id: types.BodyId, mass_data: type
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetMassData(body_id, mass_data)) }
 	let body = get_body_full_id(world, body_id)
 	let body_sim = get_body_sim(world, body)
 	// Mass is no longer dirty
@@ -1345,6 +1361,7 @@ fn body_apply_mass_from_shapes(world: types.World, body_id: types.BodyId) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodyApplyMassFromShapes(body_id)) }
 	let body = get_body_full_id(world, body_id)
 	update_body_mass_data(world, body)
 }
@@ -1353,6 +1370,7 @@ fn body_set_linear_damping(world: types.World, body_id: types.BodyId, linear_dam
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetLinearDamping(body_id, linear_damping)) }
 	let body = get_body_full_id(world, body_id)
 	let body_sim = get_body_sim(world, body)
 	body_sim.linear_damping = linear_damping
@@ -1368,6 +1386,7 @@ fn body_set_angular_damping(world: types.World, body_id: types.BodyId, angular_d
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetAngularDamping(body_id, angular_damping)) }
 	let body = get_body_full_id(world, body_id)
 	let body_sim = get_body_sim(world, body)
 	body_sim.angular_damping = angular_damping
@@ -1383,6 +1402,7 @@ fn body_set_gravity_scale(world: types.World, body_id: types.BodyId, gravity_sca
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetGravityScale(body_id, gravity_scale)) }
 	let body = get_body_full_id(world, body_id)
 	let body_sim = get_body_sim(world, body)
 	body_sim.gravity_scale = gravity_scale
@@ -1403,6 +1423,7 @@ fn body_set_awake(world: types.World, body_id: types.BodyId, awake: bool) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetAwake(body_id, awake)) }
 	world.locked = true
 	let body = get_body_full_id(world, body_id)
 	if awake&&body.set_index>=types.FIRST_SLEEPING_SET {
@@ -1429,6 +1450,7 @@ fn body_is_sleep_enabled(world: types.World, body_id: types.BodyId) -> bool {
 }
 
 fn body_set_sleep_threshold(world: types.World, body_id: types.BodyId, sleep_threshold: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetSleepThreshold(body_id, sleep_threshold)) }
 	let body = get_body_full_id(world, body_id)
 	body.sleep_threshold = sleep_threshold
 }
@@ -1442,6 +1464,7 @@ fn body_set_safety_factor(world: types.World, body_id: types.BodyId, safety_fact
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetSafetyFactor(body_id, safety_factor)) }
 	let body = get_body_full_id(world, body_id)
 	body.safety_factor = safety_factor
 }
@@ -1455,6 +1478,7 @@ fn body_enable_sleep(world: types.World, body_id: types.BodyId, enable_sleep: bo
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodyEnableSleep(body_id, enable_sleep)) }
 	let body = get_body_full_id(world, body_id)
 	let flag = body.flags&types.ENABLE_SLEEP==types.ENABLE_SLEEP
 	if enable_sleep==flag {
@@ -1475,6 +1499,7 @@ fn body_disable(world: types.World, body_id: types.BodyId) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodyDisable(body_id)) }
 	world.locked = true
 	let body = get_body_full_id(world, body_id)
 	if body.set_index==types.DISABLED_SET {
@@ -1526,6 +1551,7 @@ fn body_enable(world: types.World, body_id: types.BodyId) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodyEnable(body_id)) }
 	let body = get_body_full_id(world, body_id)
 	if body.set_index!=types.DISABLED_SET {
 		return
@@ -1584,6 +1610,7 @@ fn body_set_motion_locks(world: types.World, body_id: types.BodyId, locks: types
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetMotionLocks(body_id, locks)) }
 	var new_locks = 0
 	new_locks |= locks.linear_x ? types.LOCK_LINEAR_X : 0
 	new_locks |= locks.linear_y ? types.LOCK_LINEAR_Y : 0
@@ -1642,6 +1669,7 @@ fn body_set_bullet(world: types.World, body_id: types.BodyId, flag: bool) {
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodySetBullet(body_id, flag)) }
 	let new_flag = flag ? types.IS_BULLET : 0
 	let body = get_body_full_id(world, body_id)
 	if body.flags&types.IS_BULLET==new_flag {
@@ -1661,6 +1689,7 @@ fn body_allow_fast_rotation(world: types.World, body_id: types.BodyId, flag: boo
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodyAllowFastRotation(body_id, flag)) }
 	let new_flag = flag ? types.ALLOW_FAST_ROTATION : 0
 	let body = get_body_full_id(world, body_id)
 	if body.flags&types.ALLOW_FAST_ROTATION==new_flag {
@@ -1680,6 +1709,7 @@ fn body_enable_contact_recycling(world: types.World, body_id: types.BodyId, flag
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.BodyEnableContactRecycling(body_id, flag)) }
 	let new_flag = flag ? types.ENABLE_CONTACT_RECYCLING : 0
 	let body = get_body_full_id(world, body_id)
 	if body.flags&types.ENABLE_CONTACT_RECYCLING==new_flag {
@@ -1696,6 +1726,7 @@ fn body_is_contact_recycling_enabled(world: types.World, body_id: types.BodyId) 
 }
 
 fn body_enable_hit_events(world: types.World, body_id: types.BodyId, flag: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.BodyEnableHitEvents(body_id, flag)) }
 	let body = get_body_full_id(world, body_id)
 	var shape_id = body.head_shape_id
 	while shape_id!=types.NULL_INDEX {

@@ -11,6 +11,8 @@ use maths
 use meshes
 use names
 use pairs
+use recordings
+use snapshots
 use spheres
 use types
 use worlds
@@ -280,6 +282,7 @@ fn create_shape(world: types.World, body_id: types.BodyId, def: types.ShapeDef, 
 fn create_sphere_shape(world: types.World, body_id: types.BodyId, def: types.ShapeDef, sphere: types.Sphere) -> types.ShapeId {
 	let shape_id = create_shape(world, body_id, def, types.sphere_geometry(sphere), types.SPHERE_SHAPE, maths.TRANSFORM_IDENTITY, maths.VEC3_ONE, false)
 	if shape_id.index1!=0 {
+		if world.recording.on { recordings.write(world.recording, recordings.CreateSphereShape(body_id, def, sphere, shape_id)) }
 	}
 	return shape_id
 }
@@ -294,6 +297,7 @@ fn create_capsule_shape(world: types.World, body_id: types.BodyId, def: types.Sh
 		shape_id = create_shape(world, body_id, def, types.capsule_geometry(capsule), types.CAPSULE_SHAPE, maths.TRANSFORM_IDENTITY, maths.VEC3_ONE, false)
 	}
 	if shape_id.index1!=0 {
+		if world.recording.on { recordings.write(world.recording, recordings.CreateCapsuleShape(body_id, def, capsule, shape_id)) }
 	}
 	return shape_id
 }
@@ -304,6 +308,9 @@ fn create_hull_shape(world: types.World, body_id: types.BodyId, def: types.Shape
 	}
 	let shape_id = create_shape(world, body_id, def, types.hull_geometry(hull), types.HULL_SHAPE, maths.TRANSFORM_IDENTITY, maths.VEC3_ONE, false)
 	if shape_id.index1!=0 {
+		if world.recording.on {
+			recordings.write(world.recording, recordings.CreateHullShape(body_id, def, snapshots.keep_hull(world.recording.geometry, hull), shape_id))
+		}
 	}
 	return shape_id
 }
@@ -314,6 +321,13 @@ fn create_transformed_hull_shape(world: types.World, body_id: types.BodyId, def:
 	}
 	let shape_id = create_shape(world, body_id, def, types.hull_geometry(hull), types.HULL_SHAPE, transform, scale, true)
 	if shape_id.index1!=0 {
+		if world.recording.on {
+			// The transform and scale are baked into fresh hull data at create time. Record the baked hull
+			// as a plain hull shape so replay rebuilds identical geometry with no rebake, and the keyframe
+			// registry, which interns the live baked hull, stays seeded.
+			let shape = world.shapes[shape_id.index1-1]
+			recordings.write(world.recording, recordings.CreateHullShape(body_id, def, snapshots.keep_hull(world.recording.geometry, shape.hull), shape_id))
+		}
 	}
 	return shape_id
 }
@@ -324,6 +338,9 @@ fn create_mesh_shape(world: types.World, body_id: types.BodyId, def: types.Shape
 	}
 	let shape_id = create_shape(world, body_id, def, types.mesh_geometry(mesh), types.MESH_SHAPE, maths.TRANSFORM_IDENTITY, scale, true)
 	if shape_id.index1!=0 {
+		if world.recording.on {
+			recordings.write(world.recording, recordings.CreateMeshShape(body_id, def, snapshots.keep_mesh(world.recording.geometry, mesh), scale, shape_id))
+		}
 	}
 	return shape_id
 }
@@ -334,6 +351,9 @@ fn create_height_field_shape(world: types.World, body_id: types.BodyId, def: typ
 	}
 	let shape_id = create_shape(world, body_id, def, types.height_field_geometry(height_field), types.HEIGHT_SHAPE, maths.TRANSFORM_IDENTITY, maths.VEC3_ONE, false)
 	if shape_id.index1!=0 {
+		if world.recording.on {
+			recordings.write(world.recording, recordings.CreateHeightFieldShape(body_id, def, snapshots.keep_height_field(world.recording.geometry, height_field), shape_id))
+		}
 	}
 	return shape_id
 }
@@ -344,6 +364,9 @@ fn create_baked_compound_shape(world: types.World, body_id: types.BodyId, def: t
 	}
 	let shape_id = create_shape(world, body_id, def, types.compound_geometry(compound), types.COMPOUND_SHAPE, maths.TRANSFORM_IDENTITY, maths.VEC3_ONE, false)
 	if shape_id.index1!=0 {
+		if world.recording.on {
+			recordings.write(world.recording, recordings.CreateCompoundShape(body_id, def, snapshots.keep_compound(world.recording.geometry, compound), shape_id))
+		}
 	}
 	return shape_id
 }
@@ -410,6 +433,7 @@ fn destroy_shape(world: types.World, shape_id: types.ShapeId, update_body_mass: 
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.DestroyShape(shape_id, update_body_mass)) }
 	world.locked = true
 	let shape = get_shape(world, shape_id)
 	// need to wake bodies because this might be a static body
@@ -862,6 +886,7 @@ fn shape_get_user_data(world: types.World, shape_id: types.ShapeId) -> u64 {
 }
 
 fn shape_set_name(world: types.World, shape_id: types.ShapeId, name: str) {
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeSetName(shape_id, name)) }
 	let shape = get_shape(world, shape_id)
 	shape.name_id = names.add_name(world.names, name)
 }
@@ -901,6 +926,7 @@ fn shape_set_density(world: types.World, shape_id: types.ShapeId, density: f32, 
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeSetDensity(shape_id, density, update_body_mass)) }
 	let shape = get_shape(world, shape_id)
 	if density==shape.density {
 		// early return to avoid expensive function
@@ -919,6 +945,7 @@ fn shape_get_density(world: types.World, shape_id: types.ShapeId) -> f32 {
 }
 
 fn shape_set_friction(world: types.World, shape_id: types.ShapeId, friction: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeSetFriction(shape_id, friction)) }
 	let shape = get_shape(world, shape_id)
 	var material = get_shape_materials(shape)[0]
 	material.friction = friction
@@ -931,6 +958,7 @@ fn shape_get_friction(world: types.World, shape_id: types.ShapeId) -> f32 {
 }
 
 fn shape_set_restitution(world: types.World, shape_id: types.ShapeId, restitution: f32) {
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeSetRestitution(shape_id, restitution)) }
 	let shape = get_shape(world, shape_id)
 	var material = get_shape_materials(shape)[0]
 	material.restitution = restitution
@@ -943,6 +971,7 @@ fn shape_get_restitution(world: types.World, shape_id: types.ShapeId) -> f32 {
 }
 
 fn shape_set_surface_material(world: types.World, shape_id: types.ShapeId, surface_material: types.SurfaceMaterial) {
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeSetSurfaceMaterial(shape_id, surface_material)) }
 	let shape = get_shape(world, shape_id)
 	set_shape_material(shape, 0, surface_material)
 }
@@ -959,6 +988,7 @@ fn shape_get_mesh_material_count(world: types.World, shape_id: types.ShapeId) ->
 
 fn shape_set_mesh_material(world: types.World, shape_id: types.ShapeId, surface_material: types.SurfaceMaterial, index: int) {
 	let shape = get_shape(world, shape_id)
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeSetMeshMaterial(shape_id, surface_material, index)) }
 	set_shape_material(shape, index, surface_material)
 }
 
@@ -1008,6 +1038,7 @@ fn shape_enable_mesh_pairs(world: types.World, shape_id: types.ShapeId, enabled:
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeEnableMeshPairs(shape_id, enabled)) }
 	let shape = get_shape(world, shape_id)
 	if shape.type!=types.MESH_SHAPE||(shape.flags&types.ENABLE_MESH_PAIRS!=0)==enabled {
 		return
@@ -1020,6 +1051,7 @@ fn shape_set_filter(world: types.World, shape_id: types.ShapeId, filter_: types.
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeSetFilter(shape_id, filter_, invoke_contacts)) }
 	let shape = get_shape(world, shape_id)
 	if filter_.mask_bits==shape.filter.mask_bits&&filter_.category_bits==shape.filter.category_bits&&filter_.group_index==shape.filter.group_index {
 		return
@@ -1040,6 +1072,7 @@ fn shape_enable_sensor_events(world: types.World, shape_id: types.ShapeId, flag:
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeEnableSensorEvents(shape_id, flag)) }
 	let shape = get_shape(world, shape_id)
 	shape.flags = flag ? shape.flags|types.ENABLE_SENSOR_EVENTS : shape.flags&~types.ENABLE_SENSOR_EVENTS
 }
@@ -1053,6 +1086,7 @@ fn shape_enable_contact_events(world: types.World, shape_id: types.ShapeId, flag
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeEnableContactEvents(shape_id, flag)) }
 	let shape = get_shape(world, shape_id)
 	shape.flags = flag ? shape.flags|types.ENABLE_CONTACT_EVENTS : shape.flags&~types.ENABLE_CONTACT_EVENTS
 }
@@ -1066,6 +1100,7 @@ fn shape_enable_pre_solve_events(world: types.World, shape_id: types.ShapeId, fl
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeEnablePreSolveEvents(shape_id, flag)) }
 	let shape = get_shape(world, shape_id)
 	shape.flags = flag ? shape.flags|types.ENABLE_PRE_SOLVE_EVENTS : shape.flags&~types.ENABLE_PRE_SOLVE_EVENTS
 }
@@ -1079,6 +1114,7 @@ fn shape_enable_hit_events(world: types.World, shape_id: types.ShapeId, flag: bo
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeEnableHitEvents(shape_id, flag)) }
 	let shape = get_shape(world, shape_id)
 	shape.flags = flag ? shape.flags|types.ENABLE_HIT_EVENTS : shape.flags&~types.ENABLE_HIT_EVENTS
 }
@@ -1127,6 +1163,7 @@ fn shape_set_sphere(world: types.World, shape_id: types.ShapeId, sphere: types.S
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeSetSphere(shape_id, sphere)) }
 	world.locked = true
 	let shape = get_shape(world, shape_id)
 	destroy_shape_allocation_for_shape_change(world, shape)
@@ -1144,6 +1181,7 @@ fn shape_set_capsule(world: types.World, shape_id: types.ShapeId, capsule: types
 	if world.locked {
 		return
 	}
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeSetCapsule(shape_id, capsule)) }
 	world.locked = true
 	let shape = get_shape(world, shape_id)
 	destroy_shape_allocation_for_shape_change(world, shape)
@@ -1171,6 +1209,9 @@ fn shape_set_hull(world: types.World, shape_id: types.ShapeId, hull: types.HullD
 		world.locked = false
 		return
 	}
+	if world.recording.on {
+		recordings.write(world.recording, recordings.ShapeSetHull(shape_id, snapshots.keep_hull(world.recording.geometry, data)))
+	}
 	destroy_shape_allocation_for_shape_change(world, shape)
 	shape.hull = data
 	shape.type = types.HULL_SHAPE
@@ -1187,6 +1228,9 @@ fn shape_set_mesh(world: types.World, shape_id: types.ShapeId, mesh_data: types.
 		return
 	}
 	world.locked = true
+	if world.recording.on {
+		recordings.write(world.recording, recordings.ShapeSetMesh(shape_id, snapshots.keep_mesh(world.recording.geometry, mesh_data), scale))
+	}
 	let shape = get_shape(world, shape_id)
 	destroy_shape_allocation_for_shape_change(world, shape)
 	shape.mesh.data = mesh_data
@@ -1306,6 +1350,7 @@ fn shape_get_closest_point(world: types.World, shape_id: types.ShapeId, target_0
 // force = 0.5 * air_density * velocity^2 * area
 // https://en.wikipedia.org/wiki/Lift_(force)
 fn shape_apply_wind(world: types.World, shape_id: types.ShapeId, wind: vec3, drag: f32, lift: f32, max_speed: f32, wake: bool) {
+	if world.recording.on { recordings.write(world.recording, recordings.ShapeApplyWind(shape_id, wind, drag, lift, max_speed, wake)) }
 	let shape = get_shape(world, shape_id)
 	let shape_type = shape.type
 	if shape_type!=types.SPHERE_SHAPE&&shape_type!=types.CAPSULE_SHAPE&&shape_type!=types.HULL_SHAPE {
