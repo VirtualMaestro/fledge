@@ -1,46 +1,43 @@
-# Loops keep a value whose store also reads its length, or that goes through a second name
+# Loops keep a new value that is stored in an if, or as a part of a literal
 
 branch: fix-read-and-store
 
 Hi Alex,
 
-this loop keeps the array of every room for good, although `w.rooms` is emptied:
+this loop keeps every path for good, also those that nothing refers to any more:
 
 ```
-fn build(w: World, i: int) -> Room {
-	var tiles: [int] = []
-	for k in 0..500 { push(tiles, i+k) }
-	return Room { size: len(tiles), tiles: tiles }
-}
-
 for i in 0..n {
-	push(w.rooms, build(w, i))
-	if len(w.rooms)>20 { w.rooms = [] }
+	let path = array(500, i)
+	if good(i) { w.cur = Route { cost: 1, path: path } }
 }
 ```
 
-With `let n = len(tiles)` on a line before the `return`, or without `size`, it stays flat. The analysis wants the statement that stores a variable to name it exactly once, so `len(tiles)` beside `tiles: tiles` makes it give up. The same happens with `push(w.rooms, Room { .. })`, `w.last = Room { .. }` and `w.grid[0] = Room { .. }`, in the loop itself and in a function.
+`w.cur.path = path` in the `if` is fine, and so is the store of the `Route` without the `if`. These everyday forms keep their data as well:
 
-The second form that kept everything has one more name: `let r = Room { tiles: tiles }`, then `push(w.rooms, r)` or `return r`.
+- `return Room { size: len(tiles), tiles: tiles }`, `push(w.rooms, Room { .. })`, `w.last = Room { .. }`: the statement that stores `tiles` also reads its length. With `let n = len(tiles)` on a line before, it stays flat.
+- `let r = Room { tiles: tiles }`, then `push(w.rooms, r)` or `return r`.
+- `if a { w.cur = Room { tiles: tiles } } else { push(w.rooms, Room { tiles: tiles }) }`, also `w.one = tiles` in both branches.
+- `Room { tiles: tiles, more: make(i) }`: a variable beside a call.
 
-What changes in `src/own.rs`:
+`spec/memory.md` already says that a variable moves when nothing uses it after the store, also in an `if`. The analysis did it only for a variable that is the whole value, that one statement stores and that this statement names once. In `src/own.rs` it is one rule now (`moves_out`): every statement that stores the variable is the last one to use it, each in a branch of its own, and may read numbers and texts out of it. `gives_new` and `ends` had a rule each and both use this one.
 
-- The statement may also read numbers and texts out of the variable, as other statements could already (`stores_once`).
-- The value of a `let` may have a variable in it that has no other name and that nothing uses after that `let`. Then both move together. If something does use it later (`push(tiles, 9)` after the store of r), the value stays where it is, as before: `tests/ok/store_then_change.fdg` fails without this condition.
+If something uses the value later (`push(path, 9)` after the store), it stays where it is, as before. `tests/ok/store_then_change.fdg` fails without that condition.
 
-Peak memory, 500 numbers in each room, `build --release`:
+Peak memory after 100,000 rounds, 500 numbers in each array, `build --release`:
 
-| store | rounds | main | here |
-|---|---|---|---|
-| `return Room { size: len(tiles), tiles: tiles }` | 10,000 | 43 MB | 2 MB |
-| | 100,000 | 397 MB | 2 MB |
-| `let r = Room { .. }`, `return r` | 100,000 | 397 MB | 2 MB |
-| `push(w.rooms, Room { .. })` | 100,000 | 397 MB | 2 MB |
-| `let r = Room { .. }`, `w.grid[0] = r` | 100,000 | 395 MB | 2 MB |
+| store | main | here |
+|---|---|---|
+| `if good(i) { w.cur = Route { cost: 1, path: path } }` | 196 MB | 2 MB |
+| `return Room { size: len(tiles), tiles: tiles }` | 396 MB | 2 MB |
+| `let r = Room { .. }`, `return r` | 396 MB | 2 MB |
+| `push(w.rooms, Room { size: len(tiles), .. })` | 396 MB | 2 MB |
+| a store in each branch of `if` and `else` | 198 MB | 2 MB |
+| `Room { tiles: tiles, more: make(i) }` | 200 MB | 2 MB |
 
 The interpreters do not free these stores, also not the simple ones, so nothing changes there.
 
-I compared random programs around one value with two or three names (made, put into another, stored, returned, changed through each name at any place) with main, in `run` and `--interpret`, and those whose C differs also under ASan: FUZZ. Three builds with one condition taken out were a check of the generator; it found two of them, and the third gave the same C.
+I compared random programs around one value with two or three names (made, put into another, stored in branches, returned, changed through each name at any place) with main, in `run` and `--interpret`, and those whose C differs also under ASan: FUZZ. Builds with one condition taken out were a check of the generator, and it finds them.
 
 It changes what is freed, so if you want nothing of that kind before the release, it can wait.
 

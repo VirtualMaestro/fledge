@@ -10,3 +10,5 @@ Small things, to be sent together later:
   the cheapest place to cross brought the averages down to 18 % and 12 %.
 
 - FXC, ps_3_0: a loop in a loop where every round overwrites what the one before made (`for i in 0..3 { for j in 1..3 { x = u.m[j] } }`) can end with the value of a round before the last. 1 of 6,000 random shaders, no program has a reason to do that. Not repaired.
+
+- Compile time: a function whose loop has 3,000 times `let a1 = array(2, i)`, `w.cur = Room { size: 1, tiles: a1 }` takes 47 s in `build` (0.6 s when the store does not qualify for `born`). `only_used` in src/own.rs walks the whole function for each variable. With 300 it is 0.5 s.

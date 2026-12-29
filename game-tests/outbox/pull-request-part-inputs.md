@@ -24,7 +24,7 @@ vs    TEXCOORD 1   xy   register 1
 part  TEXCOORD 1   xy   register 0
 ```
 
-RESULT The position is concerned too, because naga puts it last: a fragment shader that takes only `@builtin(position)` looks for it in register 0. Direct3D 9 goes by the semantics and is fine.
+On WARP the new sample draws the normal where it should draw `uv` (GPU 7, 8, 9, CPU -1.875, 1.875, 3.9375), without any error. With this branch both agree. The position is concerned too, because naga puts it last: a fragment shader that takes only `@builtin(position)` looks for it in register 0. Direct3D 9 goes by the semantics and is fine.
 
 Now the HLSL for both gives such a fragment shader the values it leaves out as well (`fledge_not_taken_0`), from the vertex or mesh shader in the same file that has all it takes. Then the registers are the same, and the compiler drops the unused ones in the code. If two vertex shaders of the file differ in what is before, or the vertex shader is in another file, nothing can be done here; `spec/shaders.md` now says to give both stages the same struct then. Shaders whose stages share one struct have the same text as before, so have all samples.
 
