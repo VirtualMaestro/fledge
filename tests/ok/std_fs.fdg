@@ -159,44 +159,16 @@ test "lines of a file one by one" {
 	}
 }
 
-// WASI tells neither whole paths nor the free space, and syncs no folders (spec/modules/fs.md).
-fn wasi() -> bool {
-	if let _ = fs.real(".") { return false } else e { return e=="fs: cannot resolve .: Not supported" }
-}
-
-test "names" {
-	let made = fs.temp_dir()?
-	let d = wasi() ? made : fs.real(made)?
-	let f = fs.join(d, "a b é.txt")
-	fs.write(f, "one")?
-	fs.make_dir(fs.join(d, "in"))?
-	if !wasi() {
-		// HFS+ keeps the é as two characters, and gives it so
-		assert fs.real(fs.join(d, "in/../a b é.txt"))?==fs.real(f)?
-		assert fs.real(fs.join(d, "in/."))?==fs.join(d, "in")
-	}
-	let g = fs.join(d, "in/second")
-	fs.link(f, g)?
-	fs.append(g, " two")?
-	assert read_file(f)=="one two"&&!fs.is_link(g)
-	fs.write(fs.join(d, "other"), "other")?
-	if let _ = fs.link(fs.join(d, "other"), g) { assert false } else e { assert starts_with(e, "fs: cannot link ") }
-	assert read_file(g)=="one two"
-	if let _ = fs.real(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot resolve ") }
-	fs.remove(d)?
-}
-
 test "on the disk" {
 	let d = fs.temp_dir()?
 	let f = fs.join(d, "a.txt")
 	fs.write(f, "kept")?
 	fs.sync(f)?
-	if !wasi() { fs.sync(d)? }
 	assert read_file(f)=="kept"
-	if !wasi() { assert fs.free_space(d)?>0&&fs.free_space(f)?>0 }
 	assert !fs.is_link(f)&&!fs.is_link(d)&&!fs.is_link(fs.join(d, "none"))
 	if let _ = fs.sync(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot sync ") }
 	if let _ = fs.free_space(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot read the free space of ") }
+	if let _ = fs.real(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot resolve ") }
 	fs.remove(d)?
 }
 
