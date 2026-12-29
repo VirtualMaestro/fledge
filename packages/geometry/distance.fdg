@@ -244,7 +244,10 @@ fn inside(s: Surface, x, y, z: f64) -> bool? {
 		let turns = _crossings(s, x, y, z, axis)
 		if turns<_UNSURE { return turns!=0 }
 	}
-	return _surrounded(s, x, y, z)
+	if let within = _surrounded(s, x, y, z) { return within }
+	// Next to a slanted face the angles say nothing, though the mesh is closed.
+	let near = 1e-12*(1.0+max(abs(x), max(abs(y), abs(z))))
+	return squared(s, x, y, z, near*near)<near*near ? false : none
 }
 
 const _UNSURE = 1<<40
@@ -541,6 +544,23 @@ fn _torus(points: [f64], corners: [int], x, big, small: f64, nu, nv: int) {
 			let b = base+(i+1)%nu*nv+j
 			let c = base+(i+1)%nu*nv+(j+1)%nv
 			for p in [a, b, c, a, c, base+i*nv+(j+1)%nv] { push(corners, p) }
+		}
+	}
+}
+
+test "points on slanted faces" {
+	for size in [1.0, 0.3, 2.1] {
+		let points = [size, 0.0, 0.0, -size, 0.0, 0.0, 0.0, size, 0.0, 0.0, -size, 0.0, 0.0, 0.0, size, 0.0, 0.0, -size]
+		let s = surface(points, [0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5])?
+		let g = Grid { x: -size, y: -size, z: -size, step: size*0.1, nx: 21, ny: 21, nz: 21, near: 0.0, most: 1<<30 }
+		let all = grid(s, g)?
+		for i in 0..len(all) {
+			let x = g.x+f64(i%21)*g.step
+			let y = g.y+f64(i/21%21)*g.step
+			let z = g.z+f64(i/441)*g.step
+			assert abs(signed(s, x, y, z)?-f64(all[i]))<0.000001
+			let over = abs(x)+abs(y)+abs(z)-size
+			if abs(over)>0.000001 { assert (all[i]<0.0)==(over<0.0) }
 		}
 	}
 }
