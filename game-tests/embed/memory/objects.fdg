@@ -1,0 +1,113 @@
+// Objects that C holds, each in a memory of its own, with all kinds of data (host.cpp has a model of them).
+value struct Spot {
+	x: f64
+	n: int
+}
+
+struct Unit {
+	name: str
+	at: Spot
+	path: [int]
+	boss: Unit?
+}
+
+enum Goal { Idle, Go(Spot), Say(str), Follow(Unit) }
+
+struct World {
+	units: [Unit]
+	by: {str: Unit}
+	spots: {int: Spot}
+	rows: {int: [int]}
+	goal: Goal
+	log: str
+	total: long
+	ask: fn(int) -> int
+}
+
+fn unit(w: World, n: int) -> Unit {
+	return Unit { name: $"u{n}", at: Spot { x: f64(n)*0.5, n: n }, path: map(range(0, n%6), i => i*n), boss: len(w.units)>0 ? w.units[n%len(w.units)] : none }
+}
+
+fn work(w: World, what: int, n: int) -> long {
+	if what==0 {
+		let u = unit(w, n)
+		push(w.units, u)
+		w.by[u.name] = u
+		return len(w.units)
+	}
+	if what==1 {
+		if len(w.units)==0 { return -1 }
+		let u = remove(w.units, n%len(w.units))
+		return u.at.n+len(u.path)*1000
+	}
+	if what==2 {
+		w.spots[n%40] = Spot { x: f64(n), n: n }
+		w.spots = {n: Spot { x: 1.0, n: n }, n+1: w.spots[n%40]}
+		return len(w.spots)
+	}
+	if what==3 {
+		w.rows[n%9] = map(range(0, n%50), i => i+n)
+		return sum(w.rows[n%9])
+	}
+	if what==4 {
+		w.goal = n%4==0 ? Idle : n%4==1 ? Go(Spot { x: 0.5, n: n }) : n%4==2 ? Say($"say {n}") : len(w.units)>0 ? Follow(w.units[n%len(w.units)]) : Idle
+		return n%4
+	}
+	if what==5 {
+		w.log += $"{n};"
+		if len(w.log)>500 { w.log = w.log[400..] }
+		return len(w.log)
+	}
+	if what==6 { return w.ask(n) }
+	if what==7 {
+		for u in w.units {
+			u.path = map(u.path, x => (x+n)%1000)
+			u.at = Spot { x: u.at.x+1.0, n: u.at.n }
+			u.name = $"{u.name[..min(len(u.name), 5)]}+"
+		}
+		return len(w.units)
+	}
+	if what==8 {
+		// an error in the middle of an operation that has already stored something
+		w.total += n
+		push(w.units, unit(w, n))
+		return w.units[len(w.units)+n%3].at.n
+	}
+	if what==9 {
+		w.units = filter(w.units, u => u.at.n%3!=n%3)
+		w.by = {}
+		for u in w.units { w.by[u.name] = u }
+		return len(w.by)
+	}
+	return hash(w)
+}
+
+fn hash(w: World) -> long {
+	var h: long = w.total+len(w.log)
+	for u in w.units {
+		h = (h*31+u.at.n+len(u.name)*7+sum(u.path)+long(u.at.x*2.0))%1000000007
+		if let b = u.boss { h = (h*31+b.at.n)%1000000007 }
+	}
+	for k in keys(w.spots) { h = (h*31+k+w.spots[k].n+long(w.spots[k].x))%1000000007 }
+	for k in keys(w.rows) { h = (h*31+k+sum(w.rows[k]))%1000000007 }
+	match w.goal {
+		Idle => { h += 1 }
+		Go(s) => { h += s.n }
+		Say(t) => { h += len(t)*3 }
+		Follow(u) => { h += u.at.n*5 }
+	}
+	return h
+}
+
+fn step(w: World, what: int, n: int) -> long {
+	var r: long = 0
+	for _ in 0..1 { r = work(w, what, n) }
+	return r
+}
+
+@export(object_open) fn open(ask: fn(int) -> int) -> fn(int, int) -> long {
+	let w = World { units: [], by: {}, spots: {}, rows: {}, goal: Idle, log: "", total: 0, ask }
+	return (what, n) => step(w, what, n)
+}
+
+@export fn label(n: int) -> str { return $"label {n}" }
