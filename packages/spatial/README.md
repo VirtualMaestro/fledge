@@ -30,7 +30,7 @@ world leave z at 0. Ids are any `long`. Answers are ids in ascending order; `nea
 | `spatial/cells` | many boxes of similar size that come and go | `cells(size)`, `put`, `erase`, `query`, `within`, `nearest`, `segment` |
 | `spatial/moving` | boxes of any size that move all the time | `tree(margin)`, `put`, `erase`, `query` |
 | `spatial/rtree` | boxes that come and go, up to 2^31 | `tree()`, `tree_of(items)`, `put`, `erase`, `query` |
-| `spatial/bvh` | all boxes known at once | `tree(items)`, `query`, `nearest`, `pairs`, `pairs_between`, `visible`, `refit`, `rebuild` |
+| `spatial/bvh` | all boxes known at once | `tree(items)`, `query`, `nearest`, `pairs`, `pairs_between`, `visible`, `moved`, `refit`, `rebuild` |
 | `spatial/sweep` | all pairs that meet, again and again | `sweep()`, `update`, `pairs` |
 | `spatial/contacts` | boxes that move in a straight line: what touches when, as exact fractions | `contacts(movers, still)`, `touch(box, by, other)` |
 | `spatial/motion` | boxes that move for one step: what meets a box at a moment or during it | `motion(movers)`, `at`, `during`, `near`, `ray` |

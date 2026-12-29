@@ -480,6 +480,39 @@ fn visible(t: Tree, side: fn(spatial.Box) -> Side) -> [long] {
 	return out
 }
 
+// What `visible` of the same tree says for one region and not for the other.
+struct Moved {
+	came, went: [long]
+}
+
+// What a region that moved from `before` to `now` begins and ends to see. Parts of the tree that both see the same
+// way are not looked at, so for small steps this is much quicker than two calls of `visible`.
+fn moved(t: Tree, before, now: fn(spatial.Box) -> Side) -> Moved {
+	let out = Moved { came: [], went: [] }
+	let stack: [int] = []
+	if len(t.nodes)>0 { push(stack, 0) }
+	while len(stack)>0 {
+		let n = t.nodes[pop(stack)]
+		let a = before(n.box)
+		let b = now(n.box)
+		if a==b&&a!=Side.Partly { continue }
+		if n.count>0&&(a==Side.Partly||b==Side.Partly) {
+			for k in n.kid..n.kid+n.count { push(stack, t.kids[k]) }
+			continue
+		}
+		for i in n.first..n.end {
+			let e = t.items[i]
+			let was = a==Side.Inside||a==Side.Partly&&before(e.box)!=Side.Outside
+			let is_now = b==Side.Inside||b==Side.Partly&&now(e.box)!=Side.Outside
+			if is_now&&!was { push(out.came, e.id) }
+			if was&&!is_now { push(out.went, e.id) }
+		}
+	}
+	sort(out.came)
+	sort(out.went)
+	return out
+}
+
 fn box_of(t: Tree, id: long) -> spatial.Box? {
 	let i = place(t, id)
 	if i<0 { return none }
@@ -557,6 +590,23 @@ fn _side(x, region: spatial.Box) -> Side {
 	if spatial.inside(x, region) { return Side.Inside }
 	if spatial.overlap(x, region) { return Side.Partly }
 	return Side.Outside
+}
+
+test "a region that moves" {
+	for policy in [Policy.Median, Policy.Merge] {
+		let t = _sample(policy, 4)
+		var old = spatial.box(0, 0, 0, 300, 300, 300)
+		var seen = visible(t, x => _side(x, old))
+		for step in 1..12 {
+			let next = step==9 ? spatial.box(5000, 5000, 5000, 5001, 5001, 5001) : spatial.box(step*40, step*20, 0, step*40+300, step*20+300, 300)
+			let m = moved(t, x => _side(x, old), x => _side(x, next))
+			let all = visible(t, x => _side(x, next))
+			assert _same(m.came, filter(all, i => !contains(seen, i)))&&_same(m.went, filter(seen, i => !contains(all, i)))
+			old = next
+			seen = all
+		}
+		assert len(moved(t, x => _side(x, old), x => _side(x, old)).came)==0
+	}
 }
 
 test "refit and rebuild" {
