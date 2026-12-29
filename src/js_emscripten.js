@@ -9,6 +9,8 @@ addToLibrary({
 	PREjs_release: p => PREjs.release(p),
 	PREjs_keep__deps: ["$PREjs"],
 	PREjs_keep: p => PREjs.keep(p),
+	PREjs_memory__deps: ["$PREjs"],
+	PREjs_memory: (p, n) => PREjs.memory(p, n),
 /*ENTRIES*/
 });
 
@@ -29,6 +31,7 @@ function PREjs_make() {
 	return {
 		release: p => H.release(p),
 		keep: p => H.put(H.get(p)),
+		memory: (p, n) => H.put(new Uint8Array(memory.buffer, p >>> 0, n)),
 /*IMPORTS*/
 	};
 }

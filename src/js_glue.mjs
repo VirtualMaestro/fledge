@@ -131,5 +131,6 @@
 	const builtins = {
 		fledge_js_release: p => H.release(p),
 		fledge_js_keep: p => H.put(H.get(p)),
+		fledge_js_memory: (p, n) => H.put(new Uint8Array(memory.buffer, p >>> 0, n)),
 	};
 	/*FLEDGE_JS_IMPORTS*/
