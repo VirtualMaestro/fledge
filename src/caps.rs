@@ -46,7 +46,7 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("csv", "open", READ),
     ("fixed", "*", 0),
     ("fs", "list walk walk_info info exists is_dir is_link real free_space lines read", READ),
-    ("fs", "lock make_dir remove rename sync temp_file temp_dir", WRITE),
+    ("fs", "lock make_dir remove rename set_mode sync temp_file temp_dir", WRITE),
     ("fs", "copy link", READ | WRITE),
     ("html", "*", 0),
     ("gl", "*", FFI),
@@ -103,7 +103,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("encoding", "base64 copy hex from_base64 from_hex bad put cget is_utf8 f32_bits f64_bits f32_from \
         f64_from bget", 0),
     ("fs", "list files stat kind is_link real space lines", READ),
-    ("fs", "lock mkdir unlink rmdir remove_tree rename write sync temp", WRITE),
+    ("fs", "lock mkdir unlink rmdir remove_tree rename set_mode write sync temp", WRITE),
     ("fs", "copy clone inside link", READ | WRITE),
     ("fs", "read", READ),
     ("fs", "text error last_errno system line next_line lines_close null read_failed files_close files_next file \

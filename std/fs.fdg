@@ -202,6 +202,14 @@ fn sync(path: str) -> ! {
 	}
 }
 
+// Gives a file or folder these permission bits, such as 0o600 = 384: what `mode` of info says. On Windows only whether its owner
+// may write (0o200) counts.
+fn set_mode(path: str, mode: int) -> ! {
+	if core.set_mode(path, mode)!=0 {
+		fail(core.why("set the permissions of", path))
+	}
+}
+
 // A file that only one program at a time can have, for work that two of them must not do at once.
 struct Lock {
 	path: str
