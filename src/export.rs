@@ -579,6 +579,8 @@ pub fn light(i: usize, bodies: &HashMap<usize, &str>, by_name: &HashMap<String, 
         "__builtin_expect", "__builtin_expect_with_probability", "__builtin_add_overflow", "__builtin_sub_overflow", "__builtin_mul_overflow", "fabs", "fabsf", "sqrt", "sqrtf", "floor", "floorf",
         "tn_lt_f64", "tn_lt_f32", "tn_min_f64", "tn_max_f64", "tn_min_f32", "tn_max_f32", "tn_u8", "tn_i8", "tn_u16", "tn_i16", "tn_u32", "tn_u64", "tn_i128", "tn_u128", "tn_fits", "tn_fits_int", "tn_f2i", "tn_f2i32",
         "tn_arr", "tn_str", "tn_streq", "TN_LIKELY", "TN_UNLIKELY",
+        // a text of the program: `static const struct { int32_t len; char d[6]; } s61 = ...`
+        "struct", "len", "d",
     ];
     let mut stops = false;
     let mut done = std::collections::HashSet::new();

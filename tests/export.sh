@@ -148,7 +148,7 @@ for how in "--release --emit-c $dir/light/light.c" ""; do
 done
 # those that call themselves or C, or take memory, have no short call
 n=$(grep -c '^[[:space:]]*tn_lib_good();' "$dir/light/light.c")
-[ "$n" = 7 ] || fail "light: $n functions have a short call, not 7"
+[ "$n" = 8 ] || fail "light: $n functions have a short call, not 8"
 # @c structs: the order of C, shared with C++ structs as they are; the same layout in the JIT and interpreter
 want_c=$(printf '3.0 2.5 20 0.5 8 false\n313')
 [ "$("$fledge" run cstruct.fdg | tr -d '\r')" = "$want_c" ] || fail "@c: fledge run: $("$fledge" run cstruct.fdg 2>&1 | head -c 400)"

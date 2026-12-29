@@ -49,6 +49,7 @@ int main(void) {
     assert(light_spaces((fl_str){ NULL, 0 }) == 0);
     for (int n = 240; n < 260; n++) assert(light_spaces((fl_str){ text, n }) == n);
     assert(light_spaces(fl_cstr(text)) == 999);
+    assert(light_vowel('u') && !light_vowel('x'));
     free(text);
     /* what an earlier full call gave stays */
     fl_arr_int kept = light_same(all);

@@ -28,6 +28,11 @@ fn _twice(x: int) -> int = x*2
 	return n
 }
 
+@export fn light_vowel(c: int) -> bool {
+	for i in 0..5 { if "aeiou"[i]==c { return true } }
+	return false
+}
+
 // not light: they call themselves, call C, or take memory
 
 @export fn light_sum_to(n: int) -> long = n<=0 ? 0 : n+light_sum_to(n-1)
