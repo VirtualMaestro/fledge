@@ -1,6 +1,7 @@
-// Delaunay triangulations in the plane and in space, exact: `use geometry/delaunay`. No point lies inside the circle, in space the sphere, around another cell. Points come one at
-// a time; the cells whose circle holds a new point make room for cells that join it to the edge of the hole
-// (Bowyer and Watson). All decisions are exact.
+// Delaunay triangulations in the plane and in space, exact: `use geometry/delaunay`. No point lies inside
+// the circle, in space the sphere, around another cell. Points come one at a time; the cells whose circle
+// holds a new point make room for cells that join it to the edge of the hole (Bowyer and Watson). All
+// decisions are exact.
 
 use exact
 use math

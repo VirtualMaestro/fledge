@@ -150,16 +150,11 @@ fn _distinct(ids: [long]) -> [long] {
 	return out
 }
 
-fn _around(p: spatial.Point, r: long) -> spatial.Box {
-	let l = spatial.LIMIT
-	return spatial.box(max(p.x-r, -l), max(p.y-r, -l), max(p.z-r, -l), min(p.x+r, l), min(p.y+r, l), min(p.z+r, l))
-}
-
 // The boxes at most `radius` away from a point.
 fn within(c: Cells, p: spatial.Point, radius: long) -> [long] {
 	if radius<0||radius>spatial.LIMIT||!spatial.valid(spatial.at(p)) { return [] }
 	let most = u128(u64(radius))*u128(u64(radius))
-	return filter(query(c, _around(p, radius)), id => spatial.distance(p, c.boxes[id])<=most)
+	return filter(query(c, spatial.around(p, radius)), id => spatial.distance(p, c.boxes[id])<=most)
 }
 
 // The `count` nearest boxes, by distance, then id.

@@ -33,6 +33,9 @@ world leave z at 0. Ids are any `long`. Answers are ids in ascending order; `nea
 | `spatial/bvh` | all boxes known at once | `tree(items)`, `query`, `nearest`, `pairs`, `pairs_between`, `visible`, `refit`, `rebuild` |
 | `spatial/sweep` | all pairs that meet, again and again | `sweep()`, `update`, `pairs` |
 | `spatial/contacts` | boxes that move in a straight line: what touches when, as exact fractions | `contacts(movers, still)`, `touch(box, by, other)` |
+| `spatial/motion` | boxes that move for one step: what meets a box at a moment or during it | `motion(movers)`, `at`, `during`, `near`, `ray` |
+| `spatial/rays` | the first thing that a ray meets in a `bvh` tree | `first(tree, ray, meet)`, `enter` |
+| `spatial/changes` | what began and ended between two answers; who is near enough to hear of what | `changes`, `of_ids`, `heard` |
 | `spatial/kd` | points with f64 coordinates that stay | `tree(points)`, `within`, `nearest` |
 | `spatial/curve` | cells in an order that keeps neighbours together | `morton`, `hilbert`, `morton_cell`, `hilbert_cell` |
 

@@ -46,6 +46,7 @@ size; in `space`, the questions with yes or no say `false`.
 | `parts(cubes, settings)` | the hulls of its parts; `settings()` says how much empty space they may hold and how many there may be |
 
 `use geometry/fit`: `turned(points)` gives a small turned box around points, never larger than the plain one.
+`use geometry/ball`: the smallest ball around points (`smallest`), a quicker one (`quick`), balls around balls (`both`, `around`).
 
 `use geometry/exact`: the sign of `turn(a, b, c)`, `side(a, b, c, d)` and `sphere(a, b, c, d, e)` without any error, for `Spot { x, y, z }` with f64.
 

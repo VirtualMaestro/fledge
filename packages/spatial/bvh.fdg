@@ -21,7 +21,8 @@ struct Tree {
 	nodes: [Node]
 	kids: [int]
 	leaf_of: [int] // of each item
-	place: {long: int} // of an id in items
+	ids: [long] // of all items in ascending order
+	where: [int] // of each of them in items
 	leaf, width, shift: int
 	policy: Policy
 	built: u128 // the cost when the tree was made
@@ -35,10 +36,11 @@ fn tree(items: [spatial.Item]) -> Tree? {
 // With at most `leaf` items in a leaf, and up to `width` children, from 2 to 8.
 fn tree_with(items: [spatial.Item], policy: Policy, leaf, width: int) -> Tree? {
 	if leaf<1||width<2||width>8||!all(items, e => spatial.valid(e.box)) { return none }
-	let t = Tree { items: copy(items), nodes: [], kids: [], leaf_of: array(len(items), 0), place: {}, leaf: leaf, width: width, shift: 0, policy: policy, built: 0 }
-	sort_by(t.items, e => e.id)
+	let t = Tree { items: copy(items), nodes: [], kids: [], leaf_of: array(len(items), 0), ids: [], where: array(len(items), 0), leaf: leaf, width: width, shift: 0, policy: policy, built: 0 }
+	t.ids = map(items, e => e.id)
+	sort(t.ids)
 	for i in 1..len(items) {
-		if t.items[i-1].id==t.items[i].id { return none }
+		if t.ids[i-1]==t.ids[i] { return none }
 	}
 	_make(t)
 	return t
@@ -53,7 +55,28 @@ fn _make(t: Tree) {
 	while spatial.extent(b, spatial.longest(b))>>t.shift>u64(1048576) { t.shift++ }
 	if t.policy==Policy.Merge { _join(t, b) } else { _split(t, 0, len(t.items), 0) }
 	t.built = cost(t)
-	for i in 0..len(t.items) { t.place[t.items[i].id] = i }
+	for i in 0..len(t.items) { t.where[_rank(t, t.items[i].id)] = i }
+}
+
+// Where an id is among all, -1 if it is not in the tree.
+fn _rank(t: Tree, id: long) -> int {
+	let n = len(t.ids)
+	if n==0||id<t.ids[0]||id>t.ids[n-1] { return -1 }
+	let guess = u64(id-t.ids[0]) // ids often go up by one
+	if guess<u64(n)&&t.ids[int(guess)]==id { return int(guess) }
+	var low = 0
+	var high = n
+	while high-low>1 {
+		let middle = (low+high)/2
+		if t.ids[middle]<=id { low = middle } else { high = middle }
+	}
+	return t.ids[low]==id ? low : -1
+}
+
+// The place of an id in `items`, -1 if it is not in the tree.
+fn place(t: Tree, id: long) -> int {
+	let i = _rank(t, id)
+	return i<0 ? -1 : t.where[i]
 }
 
 fn _bounds(t: Tree, first, end: int) -> spatial.Box {
@@ -96,11 +119,12 @@ fn _split(t: Tree, first, end, parent: int) -> int {
 	} else {
 		let n = end-first
 		let groups = min(t.width, 1+(n-1)/t.leaf)
-		_order(t, first, end, spatial.longest(b))
+		let axis = spatial.longest(b)
 		for g in 0..groups {
 			var size = n/groups
 			if g>=groups-n%groups { size++ }
 			push(cuts, cuts[g]+size)
+			if g<groups-1 { _select(t.items, cuts[g], end, cuts[g+1], axis) }
 		}
 	}
 	let kid = len(t.kids)
@@ -115,10 +139,39 @@ fn _put(t: Tree, first: int, part: [spatial.Item]) {
 	for i in 0..len(part) { t.items[first+i] = part[i] }
 }
 
-fn _order(t: Tree, first, end, axis: int) {
-	let part = t.items[first..end]
-	sort_by(part, (p, q) => _less(p, q, axis))
-	_put(t, first, part)
+// Puts the items first..end so that none before `cut` belongs behind one from there on.
+fn _select(items: [spatial.Item], first, end, cut, axis: int) {
+	var low = first
+	var high = end-1
+	while low<high {
+		// the middle one of three parts them
+		let m = low+(high-low)/2
+		if _less(items[m], items[low], axis) { _swap(items, m, low) }
+		if _less(items[high], items[m], axis) {
+			_swap(items, high, m)
+			if _less(items[m], items[low], axis) { _swap(items, m, low) }
+		}
+		if high-low<3 { return }
+		let middle = items[m]
+		var i = low+1
+		var j = high-1
+		while i<=j {
+			while _less(items[i], middle, axis) { i++ }
+			while _less(middle, items[j], axis) { j-- }
+			if i<=j {
+				if i<j { _swap(items, i, j) }
+				i++
+				j--
+			}
+		}
+		if cut<=j { high = j } else if cut>=i { low = i } else { return }
+	}
+}
+
+fn _swap(items: [spatial.Item], i, j: int) {
+	let e = items[i]
+	items[i] = items[j]
+	items[j] = e
 }
 
 fn _less(p, q: spatial.Item, axis: int) -> bool {
@@ -172,8 +225,9 @@ fn _area_cut(t: Tree, first, end: int) -> int {
 		if best<0||left[k]+right[k+1]<left[best]+right[best+1] { best = k }
 	}
 	if best<0 {
-		_order(t, first, end, spatial.longest(_bounds(t, first, end)))
-		return first+(end-first)/2
+		let cut = first+(end-first)/2
+		_select(t.items, first, end, cut, spatial.longest(_bounds(t, first, end)))
+		return cut
 	}
 	let part: [spatial.Item] = []
 	for i in 0..len(bin) {
@@ -427,8 +481,9 @@ fn visible(t: Tree, side: fn(spatial.Box) -> Side) -> [long] {
 }
 
 fn box_of(t: Tree, id: long) -> spatial.Box? {
-	if !has(t.place, id) { return none }
-	return t.items[t.place[id]].box
+	let i = place(t, id)
+	if i<0 { return none }
+	return t.items[i].box
 }
 
 // ---- Boxes that move ----
@@ -436,12 +491,12 @@ fn box_of(t: Tree, id: long) -> spatial.Box? {
 // Moves the boxes with these ids; the others stay. False, and no change, if a box is not valid, an id is not in the
 // tree or comes twice.
 fn refit(t: Tree, items: [spatial.Item]) -> bool {
-	if !all(items, e => spatial.valid(e.box)&&has(t.place, e.id)) { return false }
+	if !all(items, e => spatial.valid(e.box)&&place(t, e.id)>=0) { return false }
 	let ids = map(items, e => e.id)
 	if len(unique(ids))<len(ids) { return false }
 	let changed = array(len(t.nodes), false)
 	for e in items {
-		let i = t.place[e.id]
+		let i = place(t, e.id)
 		t.items[i].box = e.box
 		var node = t.leaf_of[i]
 		while !changed[node] {
@@ -474,7 +529,7 @@ fn rebuild(t: Tree, percent: int) -> bool {
 
 fn _sample(policy: Policy, width: int) -> Tree {
 	let items = map(range(0, 500), i => spatial.Item { id: i, box: spatial.box(i*37%500, i*91%300, i%7, i*37%500+i%9, i*91%300+3, 9) })
-	return tree_with(items, policy, 4, width)??Tree { items: [], nodes: [], kids: [], leaf_of: [], place: {}, leaf: 1, width: 2, shift: 0, policy: policy, built: 0 }
+	return tree_with(items, policy, 4, width)??Tree { items: [], nodes: [], kids: [], leaf_of: [], ids: [], where: [], leaf: 1, width: 2, shift: 0, policy: policy, built: 0 }
 }
 
 fn _same(a, b: [long]) -> bool {
