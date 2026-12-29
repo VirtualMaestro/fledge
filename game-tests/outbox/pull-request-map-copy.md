@@ -49,11 +49,12 @@ fn main() {
 }
 ```
 
-`run` and `build --release` print `999000.0`, `--interpret` prints `499500.0`. The address sanitizer reports a read of freed memory.
+`run` and `build --release` print `999000.0`, `--interpret` prints `499500.0`. The address sanitizer often reports a read of freed memory.
 
 The value of an entry is in a box, and `tn_map_copy` copied only the pointer. Now the copy gets boxes of its own: `tn_map_own` in compiled code, `copy_plan` in the interpreter and the VM, as for arrays. The description of a map for `freeze` and threads (`Desc::ent` in `src/conc.rs`) said that such a value is plain, so the pointer was copied; now it says that it is a block of its own, as for captured values. Maps of a type that the program deletes had this already (`tn_del_boxes`).
 
 - Two tests in `tests/ok/value_mutable.fdg`: `copy` with nested value structs, vectors and generic ones, which fails in all three modes on main; `spawn`, `wait`, `send` and `freeze`, which fails in compiled code.
+- A copy that a loop drops stays flat. A copy in a field, `g.before = copy(g.now)`, keeps the old one as on main (the limit in `spec/memory.md`), and now its boxes too: 138 bytes more a frame with 9 entries.
 - Maps of numbers, texts, arrays and shared structs are copied as before.
 - `spec/values.md` names maps in that sentence too.
 
