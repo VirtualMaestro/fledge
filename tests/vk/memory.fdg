@@ -31,7 +31,3 @@ fn clean() -> bool {
 test "zeroed after a reset" {
 	assert clean()
 }
-
-fn main() {
-	print(clean())
-}
