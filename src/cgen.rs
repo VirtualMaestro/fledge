@@ -1540,9 +1540,9 @@ impl<'a> C<'a> {
         }
     }
     /// The condition of the copy of a loop without checks. GCC takes a chain of many tests for one that hardly ever holds, and
-    /// makes no vector code of the loop behind it, so with `--wide` the condition says that it holds.
-    fn quick(&self, test: &str) -> String {
-        if self.wide.is_empty() { test.into() } else { format!("__builtin_expect_with_probability({test}, 1, 1.0)") }
+    /// makes no vector code of the loop behind it, so with `--wide` the condition says that it holds. `plain`: without it.
+    fn quick(&self, plain: &str, test: &str) -> String {
+        if self.wide.is_empty() { plain.into() } else { format!("__builtin_expect_with_probability({test}, 1, 1.0)") }
     }
     /// `--wide`: the function whose C starts at `from` stands twice if it has a loop with a copy without checks
     /// (`in_range`, `counters`): these are the loops that C compilers make vector code of. The text is there once, as
@@ -2510,7 +2510,7 @@ impl<'a> C<'a> {
                 let keep = plan.as_ref().map(|p| self.keep(p));
                 let plan = plan.as_ref().zip(keep.as_ref());
                 if let Some((test, sure, rs)) = quick {
-                    self.line(format!("if ({}) {{\n{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}", self.quick(&test)));
+                    self.line(format!("if ({}) {{\n{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}", self.quick(&format!("__builtin_expect({test}, 1)"), &test)));
                     self.sure = sure;
                     self.unchecked = rs;
                     self.loop_body(body, plan);
@@ -2569,7 +2569,7 @@ impl<'a> C<'a> {
                 let (free, exit) = self.cleaner(s, None, body);
                 if let Some((rs, Some(test))) = counts {
                     // a copy of the loop without overflow checks of its counters
-                    self.line(format!("if ({}) {{\nfor (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};", self.quick(&test)));
+                    self.line(format!("if ({}) {{\nfor (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};", self.quick(&test, &test)));
                     self.unchecked = rs;
                     self.body(body);
                     self.unchecked.clear();
