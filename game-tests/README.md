@@ -260,3 +260,6 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
   and distance to walls. 76,000 grounds, no error found.
 - `linear_model.py`: all of `packages/linear` against exact fractions. `solve` and `least_squares` gave wrong answers after a value
   that had stopped at 2^31, and `normalize` stopped for four parts of -2^-32 (branch `fix-solve-limit`); with it 200,000 are right.
+- `glyphs_model.py`: `packages/glyphs` against FreeType and HarfBuzz on all fonts of the machine (needs fonttools, freetype-py,
+  uharfbuzz, numpy). Scaled parts were scaled twice and a third of the fonts had no kerning (branch `fix-glyphs`). With `DAMAGE=1`
+  it damages the files: 2,500 of them, no stop.

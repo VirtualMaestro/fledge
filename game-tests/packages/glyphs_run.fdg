@@ -1,0 +1,52 @@
+// Answers of packages/glyphs to the questions of glyphs_model.py: a file with lines "font FILE INDEX", "c CODE", "g GLYPH", "k A B",
+// "d GLYPH SCALE", "n".
+use glyphs
+use outline
+
+fn letter(p: outline.Pen) -> str {
+	return match p {
+		Move => "M"
+		Line => "L"
+		Curve => "Q"
+		Cubic => "C"
+	}
+}
+
+fn answer(f: glyphs.Font, w: [str]) -> str {
+	if w[0]=="c" { return str(glyphs.find(f, int(w[1]))) }
+	if w[0]=="k" { return str(glyphs.kern(f, int(w[1]), int(w[2]))) }
+	if w[0]=="n" {
+		let a = glyphs.lines(f, false)
+		let b = glyphs.lines(f, true)
+		return $"{glyphs.em(f)} {a.ascent} {a.descent} {a.gap} {b.ascent} {b.descent} {b.gap}|"+replace(replace(glyphs.name(f, 1)+"|"+glyphs.name(f, 4), "\n", " "), "\r", " ")
+	}
+	let g = int(w[1])
+	if w[0]=="d" {
+		let p = glyphs.draw(f, g, f32(f64(w[2])))
+		return $"{p.left} {p.top} {p.width} {p.height}|"+join(map(p.pixels, x => str(int(x))), " ")
+	}
+	var box = "none"
+	if let b = glyphs.box(f, g) { box = $"{b.left} {b.bottom} {b.right} {b.top}" }
+	return $"{glyphs.advance(f, g)} {glyphs.bearing(f, g)}|{box}|"+join(map(glyphs.outline_of(f, g), s => $"{letter(s.pen)} {s.x} {s.y} {s.ax} {s.ay} {s.bx} {s.by}"), ",")
+}
+
+fn main() {
+	var font: glyphs.Font? = none
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, " ")
+		if w[0]=="font" {
+			font = none
+			match glyphs.open(read_file(w[1]), int(w[2])) {
+				ok(f) => {
+					font = f
+					print("open")
+				}
+				err(e) => print("closed "+e)
+			}
+		} else if let f = font {
+			print(answer(f, w))
+		} else {
+			print("-")
+		}
+	}
+}
