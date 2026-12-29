@@ -81,6 +81,10 @@ fn advance(g: Pcg, n: u64) {
 	g.state = all_by*g.state+all_add
 }
 
+fn mix(x: u64) -> u64 {
+	return core.mix(x+0x9e3779b97f4a7c15)
+}
+
 fn derive_seed(root, domain, key: u64) -> u64 {
 	return core.mix(core.mix(root+0x9e3779b97f4a7c15)^core.mix(domain)^core.mix(key+0xd1b54a32d192ed03))
 }
