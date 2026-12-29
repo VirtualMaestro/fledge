@@ -2,7 +2,7 @@
 # The exact rules of spec/numbers.md, spec/values.md and spec/concurrency.md: each program of tests/semantics prints
 # the text of its .out file, byte for byte, in every mode (run, the bytecode VM, the closure interpreter, build,
 # build --release) and with 1 and 8 threads. The .out files are the same on every system, so a system that computes
-# another bit fails too. errors.fdg runs once per case of errors.cases: the error code and line are compared.
+# another bit fails too. A program with a .cases file runs once per case: the error code and line are compared.
 # Usage: tests/semantics.sh [path to fledge] [--update]   (--update writes the .out files from `run --interpret`)
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")/semantics" && pwd)
@@ -26,16 +26,16 @@ go() {
 }
 # one line per case: its name, then what it printed or the code and line of its error
 cases() {
-    for c in $(cat "$here/errors.cases"); do
+    for c in $(cat "$here/$2.cases"); do
         printf '%s: ' "$c"
-        go "$1" "$here/errors.fdg" "$c" | sed -E 's/.*"code":"(FDG[0-9]+)".*"(at|line)":"?([0-9]+).*/\1 line \3/' | head -1
+        go "$1" "$here/$2.fdg" "$c" | sed -E 's/.*"code":"(FDG[0-9]+)".*"(at|line)":"?([0-9]+).*/\1 line \3/' | head -1
     done
 }
 modes="run vm tree build release"
 [ "$2" = --update ] && modes=
 for f in "$here"/*.fdg; do
     name=${f##*/}; name=${name%.fdg}
-    show() { if [ "$name" = errors ]; then cases "$1"; else go "$1" "$f"; fi; }
+    show() { if [ -f "$here/$name.cases" ]; then cases "$1" "$name"; else go "$1" "$f"; fi; }
     [ -n "$modes" ] || { show vm >"$here/$name.out"; continue; }
     make "$f"
     for mode in $modes; do
