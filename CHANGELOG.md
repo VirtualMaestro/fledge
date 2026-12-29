@@ -100,6 +100,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   config (TOML and .env), log, cli (options and generated `--help`).
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
+- `fs.lock(path)`: a file that only one program at a time can have, given back at its end; `fs.unlock(l)`.
 - `fs.is_link`, `fs.real`, `fs.link` (hard links), `fs.free_space`, and `fs.sync` for data that has to survive a power cut.
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
   shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml, OpenGL ES 3.2 and OpenGL 3.3 (`gl`) from gl.xml,

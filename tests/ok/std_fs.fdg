@@ -172,6 +172,20 @@ test "on the disk" {
 	fs.remove(d)?
 }
 
+test "a lock" {
+	let d = fs.temp_dir()?
+	let f = fs.join(d, "a.lock")
+	if let l = fs.lock(f) {
+		if let _ = fs.lock(f) { assert false } else e { assert starts_with(e, "fs: cannot lock ") }
+		fs.unlock(l)
+		fs.unlock(l)
+		assert fs.exists(f)
+		fs.unlock(fs.lock(f)?)
+	} else e { assert contains(e, "ot supported") } // WASI
+	if let _ = fs.lock(fs.join(d, "none/a.lock")) { assert false } else e { assert starts_with(e, "fs: cannot lock ") }
+	fs.remove(d)?
+}
+
 test "errors" {
 	if let x = fs.list("/no/such/dir") {
 		assert false

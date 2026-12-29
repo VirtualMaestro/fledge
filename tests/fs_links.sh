@@ -69,6 +69,29 @@ fn main() {
 }
 END
 mkdir "$dir/names"; out=$("$fledge" run "$d/n.fdg" "$d/names" 2>&1 | tr -d '\r'); [ "$out" = done ] || fail "names of files: $out"
+# a lock is for one program at a time, and the end of the program gives it back, also a killed one
+cat > "$dir/l.fdg" <<'END'
+use fs
+use time
+
+fn main() {
+	if let l = fs.lock(args()[0]) {
+		print("mine")
+		if len(args())>1 { time.sleep(60000) }
+		fs.unlock(l)
+	} else e {
+		print(contains(e, "cannot lock") ? "taken" : e)
+		if len(args())>1 { main() } // the one that looks was faster
+	}
+}
+END
+"$fledge" build "$d/l.fdg" -o "$d/locker" > /dev/null || fail "cannot build the locker"
+try_lock() { "$dir/locker" "$d/a.lock" 2>&1 | tr -d '\r'; }
+"$dir/locker" "$d/a.lock" wait > /dev/null 2>&1 & held=$!
+for i in $(seq 100); do out=$(try_lock); [ "$out" = mine ] || break; sleep 0.1; done
+[ "$out" = taken ] || fail "a lock that another program has: $out"
+kill -9 $held 2> /dev/null; wait $held 2> /dev/null
+out=$(try_lock); [ "$out" = mine ] || fail "the lock of a program that was killed: $out"
 cat > "$dir/z.fdg" <<'END'
 use zip
 
