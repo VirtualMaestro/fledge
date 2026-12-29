@@ -936,10 +936,11 @@ static void tn_caught(void) { tn_stack_again(); tn_left_free(); }
 // The guard below the stack of a thread (std/jobs.c and others have the same): as wide as the gap in tn_is_overflow,
 // because a function may have arrays there (src/own.rs, `on_stack`), and a C compiler joins the frames of functions
 // that it puts into each other. None may step over it.
-#define TN_GUARD ((size_t)1 << 20)
 #ifdef __wasi__ // wasm has no signals: a stack overflow there is a trap of the engine
+#define TN_GUARD ((size_t)0) // and no guards
 #define tn_stack_note() ((void)0)
 #else
+#define TN_GUARD ((size_t)1 << 20)
 // ---- faults: a stack overflow (FDG1009) or any other bad memory access (FDG1033) ----
 // The handlers of both run the code below: no stdio, no malloc, no locks.
 #if !defined(__APPLE__) && !defined(_WIN32)
