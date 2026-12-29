@@ -401,6 +401,7 @@ profile of each entry point and its registers: `// ps_main: fxc /T ps_3_0 /E ps_
   (-1/width, 1/height, 0, 0) of the target, and the image is the same; without it nothing moves.
 - Integers are floats: exact up to 16777216, and they do not wrap. Compile without D3DCOMPILE_ENABLE_STRICTNESS.
 - A loop whose turns FXC cannot count when it compiles ends after 255 turns, as the hardware does.
+- `break`, `continue` and a `return` in a loop are flags in the text, as FXC gets some of them wrong for shader model 3.0.
 - FDG0023: storage buffers, compute shaders, `vertex_index` and `instance_index`, integers in uniforms, operators on bits,
   `load`, `size` and `gather`, depth textures and arrays of textures, z and w of the `position` of a fragment.
 
