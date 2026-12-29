@@ -60,6 +60,8 @@ pub struct Checker<'a> {
     pub warns: Vec<Diag>,
     /// the type of the `let` being checked, when it is written `float` or `f32`: a fix of FDG2003 makes it f64
     f32_at: Option<Span>,
+    /// inside so many copies that are checked ahead, see `ahead`
+    ahead: u32,
     /// name, fields, and whether it is a `value struct`
     structs: Vec<(String, Vec<(String, Ty)>, bool)>,
     snames: Names<usize>,
@@ -594,6 +596,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         grow: true,
         warns: vec![],
         f32_at: None,
+        ahead: 0,
         globals: Names::new(&links),
         gtys: vec![],
         gstruct: None,
@@ -937,6 +940,35 @@ impl<'a> Checker<'a> {
         }
         e.ty = Ty::F32;
         true
+    }
+    /// The type of `e`, checked on a copy, without a trace of that; None when it has errors, or inside so many other
+    /// copies that the time would double with each.
+    fn ahead(&mut self, e: &Expr) -> Option<Ty> {
+        if self.ahead > 2 {
+            return None;
+        }
+        let lens = (self.errs.len(), self.warns.len(), self.needs.len(), self.locals.len(), self.ranges.len(), self.used.as_ref().map_or(0, |u| u.len()));
+        let unwrapped = self.unwrapped.clone();
+        let mut e = e.clone();
+        self.ahead += 1;
+        self.expr(&mut e, None);
+        self.ahead -= 1;
+        // a warning (FDG2xxx) is no error
+        let ok = self.errs[lens.0..].iter().all(|d| d.code.starts_with("FDG2"));
+        self.errs.truncate(lens.0);
+        self.warns.truncate(lens.1);
+        self.needs.truncate(lens.2);
+        self.locals.truncate(lens.3);
+        self.ranges.truncate(lens.4);
+        if let Some(u) = &mut self.used {
+            u.truncate(lens.5);
+        }
+        self.unwrapped = unwrapped;
+        ok.then_some(e.ty)
+    }
+    /// Does a `? :` or `match` in `e` give an f32 or f64? Then `long(e)` expects no integer of its arms.
+    fn chooses_float(&mut self, e: &Expr) -> bool {
+        chooses(e) && matches!(self.ahead(e), Some(Ty::Float | Ty::F32 | Ty::Bool | Ty::Str))
     }
     /// An f64 literal beside an f32 becomes an f32: `x * 2.0`.
     /// Are the arguments f32, and none of them f64, without errors?
@@ -4870,7 +4902,7 @@ impl<'a> Checker<'a> {
             B::I128 | B::U128 => {
                 let t = if b == B::I128 { Ty::I128 } else { Ty::U128 };
                 let number = matches!(a[0].k, EK::Int(0..) | EK::Huge(_));
-                let hint = Some(if number { &t } else { &Ty::I128 }).filter(|_| !chooses(&a[0]));
+                let hint = Some(if number { &t } else { &Ty::I128 }).filter(|_| !self.chooses_float(&a[0]));
                 self.expr(&mut a[0], hint);
                 if let Ty::Param(..) = a[0].ty {
                     self.need(&a[0].ty.clone(), "num", &format!("`{n}`"), a[0].sp);
@@ -4892,7 +4924,7 @@ impl<'a> Checker<'a> {
                 let t = match (b, &a[0].k) {
                     (B::U64, EK::Int(0..)) => Some(Ty::U64),
                     // all of it is then computed as a long; the arms of a choice may be floats
-                    (B::U64 | B::Long, _) if !chooses(&a[0]) => Some(Ty::Long),
+                    (B::U64 | B::Long, _) if !self.chooses_float(&a[0]) => Some(Ty::Long),
                     _ => None,
                 };
                 self.expr(&mut a[0], t.as_ref());
@@ -5016,6 +5048,10 @@ impl<'a> Checker<'a> {
                 let (x, y) = (&mut x[0], &mut y[0]);
                 if is_literal(x) && !is_literal(y) {
                     self.expr(y, None);
+                    self.expr(x, Some(&y.ty.clone()));
+                } else if float_literal(x) && chooses(y) && !float_literal(y) {
+                    // max(0.5, c ? a : b): an f64 would be a rule for each arm
+                    self.expr(y, hint.filter(|t| **t == Ty::F32));
                     self.expr(x, Some(&y.ty.clone()));
                 } else {
                     self.expr(x, hint.filter(|t| **t == Ty::F32));

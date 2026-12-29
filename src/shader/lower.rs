@@ -1988,7 +1988,7 @@ impl Lower<'_> {
                     return G::Other;
                 }
                 for (k, a) in args.iter().enumerate().skip(1) {
-                    if ts[k] != t && !matches!(a.k, EK::Int(_)) {
+                    if ts[k] != t && !is_int(a) {
                         self.err("FDG0006", a.sp, format!("this is a {}, but the item is a {}", ts[k].name(), t.name()));
                         return G::Other;
                     }
@@ -2058,7 +2058,7 @@ impl Lower<'_> {
             };
             let mut args = args;
             for (t, a) in ts.iter().zip(args.iter_mut()) {
-                if *t == H1 && matches!(a.k, EK::Float(_)) {
+                if *t == H1 && is_float(a) {
                     self.fit_half(a, &F1, &H1);
                 }
             }
@@ -2270,7 +2270,8 @@ impl Lower<'_> {
     /// integer literals to u32 or report them as floats.
     fn func_ty(&mut self, name: &str, k: Fk, ts: &mut [G], args: &[Expr], sp: Span) -> Option<G> {
         let wide = ts.iter().max_by_key(|t| t.lanes()).cloned().unwrap();
-        let kind = ts.iter().zip(args).find(|(_, a)| !matches!(a.k, EK::Int(_))).and_then(|(t, _)| t.kind()).unwrap_or(S::I);
+        // that of the first argument that is not a literal: min(0.1, h) as min(h, 0.1)
+        let kind = ts.iter().zip(args).find(|(_, a)| !is_int(a) && !is_float(a)).or_else(|| ts.iter().zip(args).find(|(_, a)| is_float(a))).and_then(|(t, _)| t.kind()).unwrap_or(S::I);
         let fail = |l: &mut Self, m: String| {
             l.err("FDG0006", sp, m);
             None
@@ -2282,7 +2283,7 @@ impl Lower<'_> {
                         return fail(self, format!("{name} takes numbers or vectors of one size"));
                     }
                     // a float literal next to an f16: an f16 (call_inner rounds it)
-                    if kind == S::H && *t == F1 && matches!(a.k, EK::Float(_)) {
+                    if kind == S::H && *t == F1 && is_float(a) {
                         *t = H1;
                     }
                     if let EK::Int(v) = a.k {
@@ -2291,9 +2292,9 @@ impl Lower<'_> {
                             self.errs.push(d);
                             return None;
                         }
-                        if kind == S::U {
-                            *t = U1;
-                        }
+                    }
+                    if kind == S::U && is_int(a) {
+                        *t = U1;
                     }
                 }
                 let s = ts[0].kind().unwrap();
@@ -2311,7 +2312,7 @@ impl Lower<'_> {
                 let kind = v.kind().unwrap_or(S::B);
                 if kind == S::H {
                     for (t, a) in ts.iter_mut().zip(args) {
-                        if *t == F1 && matches!(a.k, EK::Float(_)) {
+                        if *t == F1 && is_float(a) {
                             *t = H1;
                         }
                     }

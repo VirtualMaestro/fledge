@@ -46,6 +46,11 @@ test "whole numbers are still computed as long" {
 	assert long(yes() ? 1 : 3000000000)==1
 	assert long(yes() ? same(5) : 1)==5
 	assert i128(yes() ? long(n)*n : n)==i128(10000000000)
+	let u: u64 = 18446744073709551615
+	assert str(i128(yes() ? n : u))==str(n)&&str(i128(yes() ? u : n))==str(u)
+	assert str(u128(yes() ? 18446744073709551615 : 1))==str(u)
+	assert long(yes() ? 2000000000*2 : 1)==4000000000
+	assert long(yes() ? 1.5 : 2.0)==1&&i128(!yes() ? 1.5 : f64(n))==i128(100000)
 }
 
 struct Unit {
@@ -77,13 +82,23 @@ test "beside an f16" {
 	let k: f16 = yes() ? 0.1 : 1.0
 	assert k==h
 	assert half2(yes() ? 0.1 : 1.0, 0.5).x==h
+	assert min(h, yes() ? 0.05 : 1.0)==min(h, 0.05)&&min(yes() ? 0.05 : 1.0, h)==min(0.05, h)
+	assert clamp(yes() ? 0.1 : 1.0, h, 1.0)==h
+	assert max(yes() ? 3 : 4, u32(4000000000))==u32(4000000000)
+}
+
+test "sqrt of an f16" {
+	let h = f16(0.1)
+	assert sqrt(h)==f16(0.31616)&&sqrt(yes() ? h : h*h)==sqrt(h)
+	let v = sqrt(half3(0.25, 1.0, 4.0))
+	assert v.x==f16(0.5)&&v.y==f16(1.0)&&v.z==f16(2.0)
 }
 
 test "beside an f32" {
 	let x: f32 = 0.1
 	let one = x*0.3
 	assert (yes() ? 0.3 : 2.0)*x==one&&x*(yes() ? 0.3 : 2.0)==one&&(yes() ? -(0.3) : 2.0)*x==-one
-	assert max(yes() ? 0.05 : 2.0, x)==x&&(yes() ? 0.1 : 2.0)==x
+	assert max(yes() ? 0.05 : 2.0, x)==x&&max(0.05, yes() ? x : one)==x&&(yes() ? 0.1 : 2.0)==x
 	assert math.atan2(yes() ? 1.0 : 2.0, x)==math.atan2(1.0, x)
 }
 

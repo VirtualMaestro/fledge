@@ -1338,6 +1338,7 @@ fn builtin(name: &str, f: &str, ts: &[G], more: &mut Vec<String>) -> String {
         more.push("shader_hr".into());
     }
     let body: String = match f {
+        "sqrt" => "return sqrt(a)".into(),
         "inversesqrt" => "return 1.0 / sqrt(a)".into(),
         "fract" => "return a - floor(a)".into(),
         "radians" => "return a * 0.017453292519943295".into(),
