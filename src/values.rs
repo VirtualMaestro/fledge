@@ -260,14 +260,17 @@ fn expr(e: &Expr, p: &Prog, changed: &mut Vec<usize>) {
 /// keeps value structs in place, so there the copy costs nothing (the backends pass it through); the interpreter
 /// and the VM, which keep every struct on the heap, copy it, and so give the same results.
 /// Runs after `lift`, so that captures are expressions.
+///
+/// Vectors and matrices have their copies from shader/lower.rs. It knows no types inside a generic function, so
+/// the instances of those, `f[vec3]`, get them here.
 pub fn copies(p: &mut Prog) {
     let bv: Vec<bool> = p.structs.iter().map(|s| s.by_value).collect();
-    if !bv.contains(&true) {
-        return;
-    }
-    let c = Copies { bv: &bv };
+    let all: Vec<bool> = p.structs.iter().map(|s| s.by_value || is_vector(&s.name)).collect();
     for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
-        c.block(&mut f.body);
+        let bv = if f.name.contains('[') { &all } else { &bv };
+        if bv.contains(&true) {
+            Copies { bv }.block(&mut f.body);
+        }
     }
 }
 
