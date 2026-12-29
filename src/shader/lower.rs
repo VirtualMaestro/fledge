@@ -926,6 +926,66 @@ impl Lower<'_> {
         at.and_then(|(f, x)| self.consts.get(&(f, x.to_string()))).cloned().unwrap_or(G::Other)
     }
 
+    /// A write to lanes of a column whose number is not a literal, `m[i].y = v`: m[i] is a call that gives a copy, so
+    /// shader_put_lane writes to the matrix itself. True: `val` is the call to make instead.
+    fn column_write(&mut self, place: &mut Expr, at: &Place, op: Option<Op>, val: &mut Expr, tv: &G, sp: Span) -> bool {
+        if !in_column(place) {
+            return false;
+        }
+        let lanes = match (at, &place.k) {
+            (Place::Swz(_, l), _) => l.clone(),
+            (_, EK::Field(_, f, ..)) => f.clone(),
+            _ => String::new(),
+        };
+        if op.is_some() || lanes.len() > 1 {
+            self.once(place);
+        }
+        let (EK::Field(col, ..) | EK::Index(col, _)) = &mut place.k else { unreachable!() };
+        let EK::Call(name, _, a, _) = &mut col.k else { unreachable!() };
+        let mat = name.rsplit('_').next().unwrap_or("").to_string();
+        if lanes.len() > 1 && !matches!(a[1].k, EK::Var(..)) {
+            self.before(&mut a[1]);
+        }
+        let (m, i, col) = (a[0].clone(), a[1].clone(), (**col).clone());
+        let vec = mat.replace("mat", "vec");
+        let t = G::V(S::F, lanes.len().max(1) as u8);
+        let j = match &place.k {
+            EK::Index(_, j) => Some(in_lanes((**j).clone(), G::builtin(&mat).map_or(4, |g| g.lanes()), sp)),
+            _ => None,
+        };
+        let mut v = take(val);
+        if let Some(o) = op {
+            let cur = match &j {
+                Some(j) => self.call(format!("shader_at_{vec}"), sp, vec![col, j.clone()]),
+                None if lanes.len() > 1 => self.call(format!("shader_swz_{vec}_{lanes}"), sp, vec![col]),
+                None => place.clone(),
+            };
+            v = self.bin(o, cur, t, v, tv.clone(), sp).0;
+        } else if (t.is_value() || tv.is_value()) && t != *tv && *tv != G::Other {
+            self.err("FDG0006", v.sp, format!("this is a {}, not a {}", tv.name(), t.name()));
+        }
+        let put = |l: &mut Self, j: Expr, v: Expr| l.call(format!("shader_put_lane_{mat}"), sp, vec![m.clone(), i.clone(), j, v]);
+        let lane = |c: char| mk(EK::Int("xyzw".find(c).unwrap_or(0) as i128), sp);
+        if let Some(j) = j {
+            *val = put(self, j, v);
+        } else if lanes.len() == 1 {
+            *val = put(self, lane(lanes.chars().next().unwrap_or('x')), v);
+        } else {
+            self.before(&mut v);
+            let last = lanes.len() - 1;
+            for (k, c) in lanes.chars().enumerate() {
+                let x = mk(EK::Field(Box::new(v.clone()), LANES[k].into(), sp, 0), sp);
+                let c = put(self, lane(c), x);
+                if k == last {
+                    *val = c;
+                } else {
+                    self.pre.push(Stmt { k: SK::Expr(c), sp });
+                }
+            }
+        }
+        true
+    }
+
     fn block(&mut self, b: &mut Vec<Stmt>) {
         self.scopes.push(HashMap::new());
         let mut i = 0;
@@ -955,6 +1015,13 @@ impl Lower<'_> {
                 self.once(a);
                 if calls(i) {
                     self.before(i);
+                }
+            }
+            // a column of a matrix: a copy of it would take the write
+            EK::Call(n, _, a, _) if n.starts_with("shader_at_") => {
+                self.once(&mut a[0]);
+                if calls(&a[1]) {
+                    self.before(&mut a[1]);
                 }
             }
             EK::Call(..) | EK::CallFn(..) => self.before(place),
@@ -1087,7 +1154,12 @@ impl Lower<'_> {
                         }
                     }
                 }
-                match self.place(place) {
+                let at = self.place(place);
+                if self.column_write(place, &at, op.take_if(|_| in_column(place)), val, &tv, s.sp) {
+                    s.k = SK::Expr(take(val));
+                    return;
+                }
+                match at {
                     Place::Plain(t) => {
                         if let Some(o) = *op {
                             if t.is_value() || tv.is_value() || t == U1 || t == H1 || (self.gpu && t == G::V(S::L, 1)) {
@@ -2345,6 +2417,10 @@ impl Lower<'_> {
     }
 }
 
+/// Whether `e` is a lane, or lanes, of a column of a matrix whose number is not a literal.
+fn in_column(e: &Expr) -> bool {
+    matches!(&e.k, EK::Field(c, ..) | EK::Index(c, _) if matches!(&c.k, EK::Call(n, ..) if n.starts_with("shader_at_mat")))
+}
 const LANES: [&str; 4] = ["x", "y", "z", "w"];
 
 /// The index `i` if it is a literal below `n`.
