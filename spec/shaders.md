@@ -411,8 +411,8 @@ tests/shaders/fxc.sh compiles the samples with FXC on Windows and draws with bot
 Functions that run on the GPU are the entry points and all functions they call. They cannot use `str`, maps,
 arrays other than the buffers of entry points and `array(N, x)`, `T?`, `T!`, enums, `match`, `if let`,
 inline functions, `for x in items`, `assert`, `print` or other built-ins with effects, `extern fn`, or recursion
-(FDG0013). Parameters, also their fields, are read-only there (FDG0007). Integers wrap on the GPU but stop the
-program on the CPU (FDG1017); `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.
+(FDG0013). Parameters, also their fields, are read-only there (FDG0007). An int wraps on the GPU but stops the
+program on the CPU (FDG1017); a u32 wraps on both, and `int(x)` of a u32 keeps its bits; `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.
 
 Not every target has pointers in buffers or draws encoded on the GPU ("Addresses of buffers" and "Draws encoded on the GPU"
 above). Two ways to write them work on all targets:

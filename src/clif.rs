@@ -2992,6 +2992,7 @@ impl<'a> G<'_, 'a> {
                             let z = match ct(&l.val()) {
                                 types::F64 => self.b.ins().f64const(0.0),
                                 types::F32 => self.b.ins().f32const(0.0),
+                                W => self.zero_128(), // arm64 has no constant of this size
                                 c => self.b.ins().iconst(c, 0),
                             };
                             out.push(z);

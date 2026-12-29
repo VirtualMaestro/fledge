@@ -309,17 +309,21 @@ fn _simple(s: [u8], ends: int, contours: int) -> [outline.Step] {
 	if contours==0 { return steps }
 	let n = cff.word(s, ends+contours*2-2)+1
 	var at = ends+contours*2+2+cff.word(s, ends+contours*2)
-	let flags: [int] = []
-	while len(flags)<n&&at<len(s) {
-		let flag = s[at]
+	let flags = array(n, 0)
+	var known = 0
+	while known<n&&at<len(s) {
+		let flag = int(s[at])
 		at++
-		push(flags, flag)
+		flags[known] = flag
+		known++
 		if flag&8!=0 {
-			for i in 0..min(cff.byte(s, at), n-len(flags)) { push(flags, flag) }
+			let to = min(known+cff.byte(s, at), n)
+			for i in known..to { flags[i] = flag }
+			known = to
 			at++
 		}
 	}
-	if len(flags)<n { return steps }
+	if known<n { return steps }
 	let xs = _numbers(s, at, flags, 2, 16)
 	let ys = _numbers(s, xs[n], flags, 4, 32)
 	var from = 0
@@ -333,10 +337,11 @@ fn _simple(s: [u8], ends: int, contours: int) -> [outline.Step] {
 
 // The coordinates of all points, and behind them the place where they end.
 fn _numbers(s: [u8], start: int, flags: [int], small: int, same: int) -> [int] {
-	let list: [int] = []
+	let list = array(len(flags)+1, 0)
 	var at = start
 	var x = 0
-	for flag in flags {
+	for i in 0..len(flags) {
+		let flag = flags[i]
 		if flag&small!=0 {
 			x += flag&same!=0 ? cff.byte(s, at) : -cff.byte(s, at)
 			at++
@@ -345,9 +350,9 @@ fn _numbers(s: [u8], start: int, flags: [int], small: int, same: int) -> [int] {
 			at += 2
 		}
 		x = ((x+32768)&0xffff)-32768 // a broken file must not make it too large
-		push(list, x)
+		list[i] = x
 	}
-	push(list, at)
+	list[len(flags)] = at
 	return list
 }
 

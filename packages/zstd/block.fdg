@@ -3,13 +3,15 @@ use codes
 use simd
 
 const MOST = 131072 // bytes that a block makes at most
-const SLACK = 32 // bytes that the output needs past its end, because copies go in steps of 16
+const SLACK = 32 // bytes that copies in steps of 16 may write past their end
 
-// One FSE table. An entry: the first value of its code<<32, extra bits of it<<24, bits of the next state<<16, next state.
-struct Table {
-	log: int
-	cells: [u64]
-}
+// All FSE tables are in one array, so that the loop over the sequences needs one place and one length. A cell: the first
+// value of its code<<32, extra bits of it<<24, bits of the next state<<16, the place of the next state.
+const LENGTHS = 0
+const OFFSETS = 512
+const MATCHES = 768
+const WEIGHTS = 1280
+const CELLS = 1344
 
 struct Decoder {
 	out: [u8]
@@ -20,26 +22,18 @@ struct Decoder {
 	count: int // of literals
 	letters: [u16] // Huffman: the byte<<8, the length of its code
 	code_log: int // 0: no table yet
-	lengths, offsets, matches: Table
+	cells: [u64]
+	length_log, offset_log, match_log: int
 	tables: bool // whether they were used, so that they can be repeated
 	rep0, rep1, rep2: int // the last offsets
-	length_codes, offset_codes, match_codes: _Kind
+	length_codes, offset_codes, match_codes: codes.Codes
 }
 
-struct _Kind {
-	codes: codes.Codes
-	usual: Table
-}
-
-fn _kind(c: codes.Codes) -> _Kind {
-	return _Kind { codes: c, usual: _table(c.usual, c.usual_log, c.firsts, c.extra) }
-}
-
-fn decoder(size: int) -> Decoder {
-	let none_yet = Table { log: 0, cells: [] }
-	return Decoder { out: array(size+SLACK, 0), at: 0, start: 0, room: size, literals: array(MOST+SLACK, 0), count: 0, letters: array(4096, 0),
-		code_log: 0, lengths: none_yet, offsets: none_yet, matches: none_yet, tables: false, rep0: 1, rep1: 4, rep2: 8,
-		length_codes: _kind(codes.lengths()), offset_codes: _kind(codes.offsets()), match_codes: _kind(codes.matches()) }
+// Decodes into `out`, which holds all that may come out.
+fn decoder(out: [u8]) -> Decoder {
+	return Decoder { out: out, at: 0, start: 0, room: len(out), literals: array(MOST+2*SLACK, 0), count: 0, letters: array(4096, 0),
+		code_log: 0, cells: array(CELLS, 0), length_log: 0, offset_log: 0, match_log: 0, tables: false, rep0: 1, rep1: 4, rep2: 8,
+		length_codes: codes.lengths(), offset_codes: codes.offsets(), match_codes: codes.matches() }
 }
 
 // A frame knows nothing of those before it.
@@ -57,7 +51,6 @@ fn begin(d: Decoder) {
 fn _bits(data: str, base, p: long) -> u64 {
 	let e = p+7>>3
 	let i = base+e-8
-	if i<0||i>len(data)-8 { return 0 } // never; so the compiler reads the bytes at once
 	return (u64(data[i])|u64(data[i+1])<<8|u64(data[i+2])<<16|u64(data[i+3])<<24|u64(data[i+4])<<32|u64(data[i+5])<<40|u64(data[i+6])<<48|u64(data[i+7])<<56)<<int(e*8-p&7)
 }
 
@@ -113,19 +106,22 @@ fn _counts(data: str, from, to, most, most_log: int) -> Counts! {
 	return Counts { log: log, counts: counts, end: from+(p+7)/8 }
 }
 
-// The table of the counts; symbol s means `first` of it and `extra` more bits (RFC 8878, 4.1.1).
-fn _table(counts: [int], log: int, first: [long], extra: [int]) -> Table {
+// Writes the table of the counts at `at`; symbol s means `first` of it and `extra` more bits (RFC 8878, 4.1.1).
+fn _table(cells: [u64], at: int, counts: [int], log: int, first: [long], extra: [int]) {
 	let size = 1<<log
 	let symbols = codes.spread(counts, log)
 	let next = map(counts, n => abs(n))
-	let cells: [u64] = array(size, 0)
+	// what the cells of a symbol share, with the bits for the next state, which are fewer from each power of two on
+	let what = map(range(0, len(counts)), s => u64(first[s])<<32|u64(extra[s])<<24|u64(log-max(codes.high(next[s]), 0))<<16)
+	let base = at-size
 	for i in 0..size {
 		let s = symbols[i]
-		let bits = log-codes.high(next[s])
-		cells[i] = u64(first[s])<<32|u64(extra[s])<<24|u64(bits)<<16|u64((next[s]<<bits)-size)
-		next[s]++
+		let n = next[s]
+		let cell = what[s]
+		cells[at+i] = cell|u64((n<<int(cell>>16&63))+base)
+		next[s] = n+1
+		if n+1&n==0 { what[s] = cell-65536 }
 	}
-	return Table { log: log, cells: cells }
 }
 
 // The weights of the Huffman codes and the table made of them; where the data goes on (RFC 8878, 4.2.1).
@@ -140,23 +136,25 @@ fn _codes(d: Decoder, data: str, from, to: int) -> int! {
 	} else {
 		let c = _counts(data, from+1, end, 255, 6)?
 		let zeros = array(len(c.counts), 0)
-		let t = _table(c.counts, c.log, map(range(0, len(c.counts)), i => long(i)), zeros)
-		var p = _length(data, c.end, end)?-2*t.log
+		let cells = d.cells
+		let log = c.log
+		_table(cells, WEIGHTS, c.counts, log, map(range(0, len(c.counts)), i => long(i)), zeros)
+		var p = _length(data, c.end, end)?-2*log
 		if p<0 { fail("zstd: a Huffman table ends too early") }
-		let both = int(_bits(data, c.end, p+2*t.log)>>(64-2*t.log))
-		var a = both>>t.log
-		var b = both&(1<<t.log)-1
+		let both = int(_bits(data, c.end, p+2*log)>>(64-2*log))
+		var a = WEIGHTS+(both>>log)
+		var b = WEIGHTS+(both&(1<<log)-1)
 		// two states take turns; when the bits are used up, the other one still has a symbol
 		while p>=0 {
 			if len(weights)>253 { fail("zstd: too many Huffman codes") }
-			let cell = t.cells[a]
+			let cell = cells[a]
 			push(weights, int(cell>>32))
 			let n = int(cell>>16&255)
 			a = b
 			b = int(cell&0xffff)+(n==0 ? 0 : int(_bits(data, c.end, p)>>(64-n)))
 			p -= n
 		}
-		push(weights, int(t.cells[a]>>32))
+		push(weights, int(cells[a]>>32))
 	}
 	var total = 0
 	for w in weights {
@@ -237,10 +235,12 @@ fn _literals(d: Decoder, data: str, from, to, most: int) -> int! {
 		if d.count>most { fail("zstd: a block is too large") }
 		let end = from+head+(kind==0 ? d.count : 1)
 		if end>to { fail("zstd: a block ends too early") }
+		let out = d.literals
 		if kind==0 {
-			for i in 0..d.count { d.literals[i] = data[from+head+i] }
+			for i in 0..d.count { out[i] = data[from+head+i] }
 		} else {
-			for i in 0..d.count { d.literals[i] = data[from+head] }
+			let one = data[from+head]
+			for i in 0..d.count { out[i] = one }
 		}
 		return end
 	}
@@ -270,11 +270,71 @@ fn _literals(d: Decoder, data: str, from, to, most: int) -> int! {
 	var s = _length(data, e, end)?
 	var i = 0
 	// all four at once: the processor works on them side by side
-	while i+4<=d.count-3*part&&p>0&&q>0&&r>0&&s>0 {
-		p = _four(d, data, at+6, p, i)
-		q = _four(d, data, b, q, part+i)
-		r = _four(d, data, c, r, 2*part+i)
-		s = _four(d, data, e, s, 3*part+i)
+	let letters = d.letters
+	let shift = 64-d.code_log
+	let out = d.literals
+	let from_p = long(at+6)
+	let from_q = long(b)
+	let from_r = long(c)
+	let from_s = long(e)
+	let to_p = long(0)
+	let to_q = long(part)
+	let to_r = long(2*part)
+	let to_s = long(3*part)
+	var w = u64(0)
+	var one = 0
+	var two = 0
+	var n = 0
+	let most_i = d.count-3*part-4
+	while i<=most_i&&p>0&&q>0&&r>0&&s>0 {
+		w = _bits(data, from_p, p)
+		one = letters[long(w>>shift)]
+		two = letters[long((w<<(one&255))>>shift)]
+		out[to_p+i] = one>>8
+		out[to_p+i+1] = two>>8
+		n = (one&255)+(two&255)
+		one = letters[long((w<<n)>>shift)]
+		n += one&255
+		two = letters[long((w<<n)>>shift)]
+		out[to_p+i+2] = one>>8
+		out[to_p+i+3] = two>>8
+		p -= n+(two&255)
+		w = _bits(data, from_q, q)
+		one = letters[long(w>>shift)]
+		two = letters[long((w<<(one&255))>>shift)]
+		out[to_q+i] = one>>8
+		out[to_q+i+1] = two>>8
+		n = (one&255)+(two&255)
+		one = letters[long((w<<n)>>shift)]
+		n += one&255
+		two = letters[long((w<<n)>>shift)]
+		out[to_q+i+2] = one>>8
+		out[to_q+i+3] = two>>8
+		q -= n+(two&255)
+		w = _bits(data, from_r, r)
+		one = letters[long(w>>shift)]
+		two = letters[long((w<<(one&255))>>shift)]
+		out[to_r+i] = one>>8
+		out[to_r+i+1] = two>>8
+		n = (one&255)+(two&255)
+		one = letters[long((w<<n)>>shift)]
+		n += one&255
+		two = letters[long((w<<n)>>shift)]
+		out[to_r+i+2] = one>>8
+		out[to_r+i+3] = two>>8
+		r -= n+(two&255)
+		w = _bits(data, from_s, s)
+		one = letters[long(w>>shift)]
+		two = letters[long((w<<(one&255))>>shift)]
+		out[to_s+i] = one>>8
+		out[to_s+i+1] = two>>8
+		n = (one&255)+(two&255)
+		one = letters[long((w<<n)>>shift)]
+		n += one&255
+		two = letters[long((w<<n)>>shift)]
+		out[to_s+i+2] = one>>8
+		out[to_s+i+3] = two>>8
+		s -= n+(two&255)
 		i += 4
 	}
 	_rest(d, data, at+6, p, i, part)?
@@ -288,28 +348,49 @@ struct _Read {
 	at: int
 }
 
-fn _read_table(r: _Read, data: str, to, kind: int, what: _Kind, last: Table, again: bool) -> Table! {
-	if kind==0 { return what.usual }
+// Makes a table at `at` in the cells; its size as a power of two.
+fn _read_table(d: Decoder, r: _Read, data: str, to, kind, at: int, what: codes.Codes, last: int) -> int! {
+	if kind==0 {
+		_table(d.cells, at, what.usual, what.usual_log, what.firsts, what.extra)
+		return what.usual_log
+	}
 	if kind==1 {
-		if r.at>=to||data[r.at]>=len(what.codes.extra) { fail("zstd: a code is wrong") }
+		if r.at>=to||data[r.at]>=len(what.extra) { fail("zstd: a code is wrong") }
 		let s = data[r.at]
 		r.at++
-		return Table { log: 0, cells: [u64(what.codes.firsts[s])<<32|u64(what.codes.extra[s])<<24] }
+		d.cells[at] = u64(what.firsts[s])<<32|u64(what.extra[s])<<24|u64(at)
+		return 0
 	}
 	if kind==3 {
-		if !again { fail("zstd: there is no table to repeat") }
+		if !d.tables { fail("zstd: there is no table to repeat") }
 		return last
 	}
-	let c = _counts(data, r.at, to, len(what.codes.extra)-1, what.codes.most_log)?
+	let c = _counts(data, r.at, to, len(what.extra)-1, what.most_log)?
 	r.at = c.end
-	return _table(c.counts, c.log, what.codes.firsts, what.codes.extra)
+	_table(d.cells, at, c.counts, c.log, what.firsts, what.extra)
+	return c.log
 }
 
-// Copies n bytes in steps of 16; what is behind them may be overwritten too.
-fn _copy(to: [u8], at: int, from: [u8], i, n: int) {
-	var k = 0
+// Copies n bytes, or 16 for less; both sides have room for n+16.
+fn _copy(to: [u8], at: long, from: [u8], i, n: long) {
+	store(simd.u8x16_load(from, int(i)), to, int(at))
+	var k = long(16)
 	while k<n {
-		store(simd.u8x16_load(from, i+k), to, at+k)
+		store(simd.u8x16_load(from, int(i+k)), to, int(at+k))
+		k += 16
+	}
+}
+
+// Copies n bytes that begin `back` bytes before; where they overlap, they repeat. There is room for n+16.
+fn _again(out: [u8], at, back, n: long) {
+	let from = at-back
+	for k in long(0)..16 { out[at+k] = out[from+k] }
+	if n<=16 { return }
+	// a whole number of repeats back is at least 16 bytes away
+	let far = long(16+back-1)/back*back
+	var k = long(16)
+	while k<n {
+		store(simd.u8x16_load(out, int(at+k-far)), out, int(at+k))
 		k += 16
 	}
 }
@@ -317,7 +398,7 @@ fn _copy(to: [u8], at: int, from: [u8], i, n: int) {
 // Decodes data[from..to] behind the output. `most` is the size that a block may have in this frame.
 fn decode(d: Decoder, data: str, from, to, most: int) -> ! {
 	var at = _literals(d, data, from, to, most)?
-	let stop = min(d.room, d.at+most)
+	let stop = long(min(d.room, d.at+most))
 	if at>=to { fail("zstd: a block ends too early") }
 	var count = int(data[at])
 	at++
@@ -327,9 +408,11 @@ fn decode(d: Decoder, data: str, from, to, most: int) -> ! {
 		count = count==255 ? int(_number(data, at, 2))+0x7f00 : (count-128<<8)+data[at]
 		at += more
 	}
-	var used = 0
-	var n = d.at
+	var used = long(0)
+	var n = long(d.at)
 	let out = d.out
+	let letters = d.literals
+	let held = long(d.count)
 	if count==0 {
 		if at!=to { fail("zstd: data after a block") }
 	} else {
@@ -337,79 +420,126 @@ fn decode(d: Decoder, data: str, from, to, most: int) -> ! {
 		let kinds = int(data[at])
 		if kinds&3!=0 { fail("zstd: a block is wrong") }
 		let r = _Read { at: at+1 }
-		d.lengths = _read_table(r, data, to, kinds>>6, d.length_codes, d.lengths, d.tables)?
-		d.offsets = _read_table(r, data, to, kinds>>4&3, d.offset_codes, d.offsets, d.tables)?
-		d.matches = _read_table(r, data, to, kinds>>2&3, d.match_codes, d.matches, d.tables)?
+		d.length_log = _read_table(d, r, data, to, kinds>>6, LENGTHS, d.length_codes, d.length_log)?
+		d.offset_log = _read_table(d, r, data, to, kinds>>4&3, OFFSETS, d.offset_codes, d.offset_log)?
+		d.match_log = _read_table(d, r, data, to, kinds>>2&3, MATCHES, d.match_codes, d.match_log)?
 		d.tables = true
-		let base = r.at
-		var p = _length(data, base, to)?
-		let lengths = d.lengths.cells
-		let offsets = d.offsets.cells
-		let matches = d.matches.cells
+		let base = long(r.at)
+		var p = _length(data, r.at, to)?
+		let cells = d.cells
 		var w = _bits(data, base, p)
-		p -= d.lengths.log+d.offsets.log+d.matches.log
+		p += base*8-(d.length_log+d.offset_log+d.match_log)
+		let floor = base*8
 		// >>1>>63-n is >>64-n that also gives 0 for n==0
-		var ls = int(w>>1>>(63-d.lengths.log))
-		w <<= d.lengths.log
-		var os = int(w>>1>>(63-d.offsets.log))
-		w <<= d.offsets.log
-		var ms = int(w>>1>>(63-d.matches.log))
+		var l = cells[LENGTHS+long(w>>1>>(63-d.length_log))]
+		w <<= d.length_log
+		var o = cells[OFFSETS+long(w>>1>>(63-d.offset_log))]
+		w <<= d.offset_log
+		var m = cells[MATCHES+long(w>>1>>(63-d.match_log))]
+		var rep0 = long(d.rep0)
+		var rep1 = long(d.rep1)
+		var rep2 = long(d.rep2)
+		let start = long(d.start)
+		let easy = min(stop, long(len(out)-SLACK)) // up to here copies may go in steps
+		var ahead = long(0) // bits for the states after the last sequence, which are not there
+		var wrong = 0 // told after the loop, which then makes nothing that has to be freed
 		for i in 0..count {
-			if p<0 { fail("zstd: the sequences end too early") }
-			let l = lengths[ls]
-			let o = offsets[os]
-			let m = matches[ms]
-			let more_o = int(o>>24&255)
-			let more_m = int(m>>24&255)
-			let more_l = int(l>>24&255)
-			w = _bits(data, base, p)
-			p -= more_o+more_m+more_l
+			if p<floor {
+				wrong = 1
+				break
+			}
+			let more_o = o>>24&63
+			let more_m = m>>24&63
+			let more_l = l>>24&63
+			// the places of the fields in w come from sums, so that none waits for the one before it
+			let to_l = more_o+more_m
+			var to_next = to_l+more_l
+			// _bits, written out: a call here would push everything out of the registers
+			let e = p+7>>3
+			let b = e-8
+			w = (u64(data[b])|u64(data[b+1])<<8|u64(data[b+2])<<16|u64(data[b+3])<<24|u64(data[b+4])<<32|u64(data[b+5])<<40|u64(data[b+6])<<48|u64(data[b+7])<<56)<<int(e*8-p&7)
+			p -= long(to_next)
 			var offset = long(o>>32)+long(w>>1>>(63-more_o))
-			w <<= more_o
-			let length = int(l>>32)
+			var to_m = more_o
+			var at_l = to_l
+			var length = long(l>>32)
 			if offset>3 {
 				offset -= 3
-				d.rep2 = d.rep1
-				d.rep1 = d.rep0
+				rep2 = rep1
+				rep1 = rep0
 			} else {
 				let which = offset-1+(length==0 ? 1 : 0)
-				offset = which==0 ? d.rep0 : which==1 ? d.rep1 : which==2 ? d.rep2 : d.rep0-1
-				if which>1 { d.rep2 = d.rep1 }
-				if which>0 { d.rep1 = d.rep0 }
+				if which==0 { offset = rep0 } else {
+					offset = which==1 ? rep1 : which==2 ? rep2 : rep0-1
+					rep2 = which==1 ? rep2 : rep1
+					rep1 = rep0
+				}
 			}
-			if more_o+more_m+more_l>30 {
-				if p<0 { fail("zstd: the sequences end too early") }
-				w = _bits(data, base, p+more_m+more_l)
+			rep0 = offset
+			if to_next>30 {
+				if p<floor {
+					wrong = 1
+					break
+				}
+				w = _bits(data, 0, p+long(more_m+more_l))
+				to_m = 0
+				at_l = more_m
+				to_next = more_m+more_l
 			}
-			let copy = int(m>>32)+int(w>>1>>(63-more_m))
-			w <<= more_m
-			let plain = length+int(w>>1>>(63-more_l))
-			w <<= more_l
-			if i<count-1 {
-				let next_l = int(l>>16&255)
-				let next_m = int(m>>16&255)
-				let next_o = int(o>>16&255)
-				p -= next_l+next_m+next_o
-				ls = int(l&0xffff)+int(w>>1>>(63-next_l))
-				w <<= next_l
-				ms = int(m&0xffff)+int(w>>1>>(63-next_m))
-				w <<= next_m
-				os = int(o&0xffff)+int(w>>1>>(63-next_o))
+			let copy = long(m>>32)+long(w<<to_m>>1>>(63-more_m))
+			length += long(w<<at_l>>1>>(63-more_l))
+			let next_l = l>>16&63
+			let next_m = m>>16&63
+			let next_o = o>>16&63
+			let to_o = next_l+next_m
+			ahead = long(to_o+next_o)
+			p -= ahead
+			w <<= to_next
+			l = cells[long((l&0xffff)+(w>>1>>(63-next_l)))]
+			m = cells[long((m&0xffff)+(w<<next_l>>1>>(63-next_m)))]
+			o = cells[long((o&0xffff)+(w<<to_o>>1>>(63-next_o)))]
+			let behind = n+length
+			let end = behind+copy
+			if length>held-used {
+				wrong = 2
+				break
 			}
-			if plain>d.count-used { fail("zstd: a block has too few literals") }
-			if plain+copy>stop-n { fail("zstd: the output is too large") }
-			_copy(out, n, d.literals, used, plain)
-			n += plain
-			used += plain
-			if offset<=0||offset>n-d.start { fail("zstd: a match begins before the data") }
-			let back = int(offset)
-			d.rep0 = back
-			if back>=16 { _copy(out, n, out, n-back, copy) } else { for k in n..n+copy { out[k] = out[k-back] } }
-			n += copy
+			if u64(offset-1)>=u64(behind-start) { // also for offset 0
+				wrong = 3
+				break
+			}
+			if end<=easy {
+				store(simd.u8x16_load(letters, int(used)), out, int(n))
+				if length>16 {
+					store(simd.u8x16_load(letters, int(used+16)), out, int(n+16))
+					if length>32 { _copy(out, n+32, letters, used+32, length-32) }
+				}
+				if offset>=16 {
+					store(simd.u8x16_load(out, int(behind-offset)), out, int(behind))
+					if copy>16 {
+						store(simd.u8x16_load(out, int(behind-offset+16)), out, int(behind+16))
+						if copy>32 { _copy(out, behind+32, out, behind-offset+32, copy-32) }
+					}
+				} else { _again(out, behind, offset, copy) }
+			} else {
+				if end>stop {
+					wrong = 4
+					break
+				}
+				for k in long(0)..length { out[n+k] = letters[used+k] }
+				for k in behind..end { out[k] = out[k-offset] }
+			}
+			used += length
+			n = end
 		}
-		if p!=0 { fail("zstd: the sequences are wrong") }
+		if wrong>0 { fail(["zstd: the sequences end too early", "zstd: a block has too few literals", "zstd: a match begins before the data", "zstd: the output is too large"][wrong-1]) }
+		if p+ahead!=floor { fail("zstd: the sequences are wrong") }
+		d.rep0 = int(rep0)
+		d.rep1 = int(rep1)
+		d.rep2 = int(rep2)
 	}
-	if d.count-used>stop-n { fail("zstd: the output is too large") }
-	_copy(out, n, d.literals, used, d.count-used)
-	d.at = n+d.count-used
+	let rest = held-used
+	if rest>stop-n { fail("zstd: the output is too large") }
+	if n+rest+SLACK<=len(out) { _copy(out, n, letters, used, rest) } else { for k in long(0)..rest { out[n+k] = letters[used+k] } }
+	d.at = int(n+rest)
 }
