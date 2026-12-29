@@ -229,3 +229,5 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
 - `decimate_model.py`: random meshes for `packages/decimate` and the original meshoptimizer 1.3. 86,000 meshes: the same to the bit.
 - `zstd_model.py`: `packages/zstd` against the C library. 13,300 files read, 7,100 written, 7,200 damaged ones: no wrong
   output, no stop. Fledge refuses some damaged Huffman streams that C takes, as its page says.
+- `spatial_model.py`: `cells`, `moving`, `rtree`, `bvh`, `sweep` against a plain search with exact numbers, coordinates up to 2^62.
+  Found two wrong answers of `cells` at the limit (branch `fix-spatial-segment`); with it 32,000 worlds are right.

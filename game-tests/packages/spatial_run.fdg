@@ -1,0 +1,83 @@
+// The questions of spatial_model.py, each a line of numbers; the answers of every index of packages/spatial.
+use spatial
+use bvh
+use cells
+use moving
+use rtree
+use sweep
+use kd
+
+fn show(name: str, ids: [long]) {
+	print(name+" "+join(map(ids, i => str(i)), " "))
+}
+
+// What must be there.
+fn need[T](x: T?) -> T {
+	assert x!=none
+	while true {
+		if let v = x { return v }
+	}
+}
+
+fn main() {
+	var c = need(cells.cells(1))
+	var m = need(moving.tree(0))
+	var r = rtree.tree()
+	var s = sweep.sweep()
+	var t = need(bvh.tree([]))
+	let items: {long: spatial.Box} = {}
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let w = split(line, " ")
+		let n = map(w[1..], x => long(x))
+		let k = w[0]
+		if k=="new" {
+			c = need(cells.cells(n[0]))
+			m = need(moving.tree(n[1]))
+			r = rtree.tree()
+			s = sweep.sweep()
+			t = need(bvh.tree([]))
+			for id in keys(items) { remove(items, id) }
+			print("new")
+		} else if k=="put" {
+			let b = spatial.box(n[1], n[2], n[3], n[4], n[5], n[6])
+			let ok = cells.put(c, n[0], b)
+			if ok { items[n[0]] = b }
+			print($"put {ok} {moving.put(m, n[0], b)} {rtree.put(r, n[0], b)}")
+		} else if k=="erase" {
+			if has(items, n[0]) { remove(items, n[0]) }
+			print($"erase {cells.erase(c, n[0])} {moving.erase(m, n[0])} {rtree.erase(r, n[0])}")
+		} else if k=="build" {
+			let list = map(keys(items), id => spatial.Item { id: id, box: items[id] })
+			if n[0]==0 { t = need(bvh.tree(list)) } else {
+				let p = n[0]==1 ? bvh.Policy.Median : n[0]==2 ? bvh.Policy.Area : bvh.Policy.Merge
+				t = need(bvh.tree_with(list, p, int(n[1]), int(n[2])))
+			}
+			if let all = rtree.tree_of(list) { r = all }
+			print($"build {sweep.update(s, list)}")
+		} else if k=="refit" {
+			let list = map(filter(keys(items), id => bvh.box_of(t, id)!=none), id => spatial.Item { id: id, box: items[id] })
+			let ok = bvh.refit(t, list)
+			let u = n[0]>0 ? bvh.rebuild(t, int(n[0])) : false
+			print($"refit {ok}")
+		} else if k=="pairs" {
+			print("bvh "+join(map(bvh.pairs(t), p => $"{p.a},{p.b}"), " "))
+			print("sweep "+join(map(sweep.pairs(s), p => $"{p.a},{p.b}"), " "))
+			let half = need(bvh.tree(filter(map(keys(items), id => spatial.Item { id: id, box: items[id] }), i => i.id%2==0)))
+			print("between "+join(map(bvh.pairs_between(half, t), p => $"{p.a},{p.b}"), " "))
+		} else if k=="query" {
+			let b = spatial.box(n[0], n[1], n[2], n[3], n[4], n[5])
+			show("cells", cells.query(c, b))
+			show("moving", moving.query(m, b))
+			show("rtree", rtree.query(r, b))
+			show("bvh", bvh.query(t, b))
+		} else if k=="near" {
+			let p = spatial.Point { x: n[0], y: n[1], z: n[2] }
+			show("cells", cells.nearest(c, p, int(n[3])))
+			show("bvh", bvh.nearest(t, p, int(n[3])))
+		} else if k=="within" {
+			show("cells", cells.within(c, spatial.Point { x: n[0], y: n[1], z: n[2] }, n[3]))
+		} else if k=="way" {
+			show("cells", cells.segment(c, spatial.Point { x: n[0], y: n[1], z: n[2] }, spatial.Point { x: n[3], y: n[4], z: n[5] }))
+		}
+	}
+}
