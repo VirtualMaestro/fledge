@@ -767,13 +767,6 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
     // `let b = [..]` for the one store that takes it: made in the caller's arena (`Walk::born_outer`)
     let within = within(f);
     let tops: HashSet<usize> = born_lets(p, values, f).into_iter().map(|(v, ..)| v).collect();
-    fn root(e: &Expr) -> Option<usize> {
-        match &e.k {
-            EK::Var(_, x) => Some(*x),
-            EK::Field(x, ..) | EK::Index(x, _) => root(x),
-            _ => None,
-        }
-    }
     let good = sites.iter().all(|(s, place, whole, value, key, boxed)| {
         // the data of such a b is the caller's: what goes into it must be fit for the caller's arena
         let born = root(place).is_some_and(|v| tops.contains(&v));
@@ -967,6 +960,23 @@ pub fn seen(b: &[Stmt], trust: &[usize]) -> bool {
     walk(b, &mut at);
     at.sort_unstable();
     trust.iter().all(|a| at.binary_search(a).is_ok())
+}
+/// The variable at the start of a place, `v` in `v.items[i].name`
+fn root(e: &Expr) -> Option<usize> {
+    match &e.k {
+        EK::Var(_, x) => Some(*x),
+        EK::Field(x, ..) | EK::Index(x, _) => root(x),
+        _ => None,
+    }
+}
+/// Does a call of built-in b with arguments a only read numbers and texts out of a[0]? `sum(rows, row => stash(w, row))` gives
+/// the items to a function, which may keep them.
+fn only_reads(b: &B, a: &[Expr], values: &Vals) -> bool {
+    match b {
+        B::Len | B::Join | B::Contains | B::Has => true,
+        B::Sum => a.len() == 1 || matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)),
+        _ => false,
+    }
 }
 /// `push(a, x)` and `insert(a, i, x)`: a and x
 fn pushed(e: &Expr) -> Option<(&Expr, &Expr)> {
@@ -2816,13 +2826,6 @@ fn reads(b: &[Stmt], n: &mut HashMap<usize, usize>) {
 /// read out of its data, something is stored or pushed into its data (a site of its own), or one of a few built-ins that
 /// only read or reorder its items? So no other name, function, closure, parallel part or second place gets its data.
 fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
-    fn root(e: &Expr) -> Option<usize> {
-        match &e.k {
-            EK::Var(_, x) => Some(*x),
-            EK::Field(x, ..) | EK::Index(x, _) => root(x),
-            _ => None,
-        }
-    }
     /// the indices of a place
     fn inside(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals) -> bool {
         match &e.k {
@@ -2842,9 +2845,7 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
             EK::Var(_, x) => *x != v,
             EK::Field(..) | EK::Index(..) if mine(e) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, at, values),
             EK::Fun(..) => none(e, v),
-            // `sum(rows, row => stash(w, row))` gives the items to a function, which may keep them
-            EK::Call(_, _, a, Callee::Builtin(B::Sum)) if a.len() > 1 && mine(&a[0]) && !matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) => false,
-            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push | B::Insert | B::Join | B::Contains | B::Has | B::Sum | B::Sort | B::Reverse)) => {
+            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) || matches!(b, B::Push | B::Insert | B::Sort | B::Reverse) => {
                 a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values) } else { uses(x, v, at, values) })
             }
             _ => {
@@ -2868,7 +2869,7 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
                 _ => false,
             },
             SK::Return(Some(_)) if here(s) => true, // it stores v once (`stores_once`)
-            SK::Let(..) if here(s) => true, // so does it
+            SK::Let(..) if here(s) => true, // `moves_out` and `born` ask the same of it
             _ if here(s) => false,
             // plain items and texts are read out of the data
             SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) && inside(a, v, at, values),
@@ -2908,13 +2909,6 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
                 if *x == v { out.push(e); }
             }
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
-        }
-    }
-    fn root(e: &Expr) -> Option<usize> {
-        match &e.k {
-            EK::Var(_, x) => Some(*x),
-            EK::Field(x, ..) | EK::Index(x, _) => root(x),
-            _ => None,
         }
     }
     let new = |e: &Expr| strict(e, values) || new_value(p, values, e, depth + 1);
@@ -3012,13 +3006,6 @@ fn gives_new(p: &Prog, values: &Vals, g: usize, depth: usize) -> bool {
 /// Does storing `e` store the value of variable `v` in one place, and is v named in it otherwise only to read a number,
 /// text or other plain value out of its data (`Room { size: len(tiles), tiles: tiles }`)?
 fn stores_once(e: &Expr, v: usize, values: &Vals) -> bool {
-    fn root(e: &Expr) -> Option<usize> {
-        match &e.k {
-            EK::Var(_, x) => Some(*x),
-            EK::Field(x, ..) | EK::Index(x, _) => root(x),
-            _ => None,
-        }
-    }
     /// the indices of a place
     fn inside(e: &Expr, v: usize, values: &Vals) -> bool {
         match &e.k {
@@ -3036,7 +3023,7 @@ fn stores_once(e: &Expr, v: usize, values: &Vals) -> bool {
         match &e.k {
             EK::Var(..) | EK::Fun(..) | EK::Closure(..) | EK::Match(_) => false,
             EK::Field(..) | EK::Index(..) if root(e) == Some(v) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, values),
-            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Join | B::Contains | B::Has | B::Sum)) if root(&a[0]) == Some(v) => {
+            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) && root(&a[0]) == Some(v) => {
                 inside(&a[0], v, values) && a[1..].iter().all(|x| only_read(x, v, values))
             }
             _ => {
