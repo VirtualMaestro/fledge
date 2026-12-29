@@ -197,6 +197,8 @@ that `paste` and `resize` darken the edges of transparent pictures (branch `fix-
 
 `tools/setter_fuzz.py` calls many functions that only store into their parameter; `tools/growth_fuzz.sh COMPILER SEED` prints how many
 bytes a round such a program keeps while its live data stays as large, and `tools/reduce_growth.py` makes the program smaller.
+`tools/contracts_fuzz.py FLEDGE SEED COUNT`: stores that break invariants through names, items, calls and loops, against a model: 10,000
+tests, none wrong. `tools/modes.sh COMPILER FILE` runs one program in every mode.
 `tools/wasm_fuzz.sh COMPILER FIRST LAST GEN` runs the programs of `data_fuzz.py` or `linked_fuzz.py` as wasm in node: 853 programs, none wrong.
 They found `fix-item-setters` (`outbox/pull-request-item-setters.md`).
 

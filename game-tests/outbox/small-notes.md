@@ -19,3 +19,5 @@ Small things, to be sent together later:
   comment in the source says so), so a text just above a tie can go to the lower neighbour. It also takes `+1`, `1.` and `.5`.
 - `regex`: a repeat of an assertion (`$?`, `^*`) is an error here and allowed in RE2 and Rust; the spec does not say so.
 - `audio.read` of an 8-bit WAV gives `v/127.5-1` (miniaudio), so its silence (128) is 0.004 and not 0.
+- Contracts: `set_lo(w.o.r, 54)` does not check the invariant of `w.o` (`set_lo(o.r, 54)` and `w.o.r.lo = 54` do). spec/contracts.md
+  names "a complex receiver" as a limit, but a plain chain of fields does not look complex.
