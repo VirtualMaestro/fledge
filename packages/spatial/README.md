@@ -27,7 +27,7 @@ world leave z at 0. Ids are any `long`. Answers are ids in ascending order; `nea
 
 | Module | For | Functions |
 |---|---|---|
-| `spatial/cells` | many boxes of similar size that come and go | `cells(size)`, `put`, `erase`, `query`, `within`, `nearest`, `segment` |
+| `spatial/cells` | many boxes of similar size that come and go | `cells(size)`, `put`, `erase`, `query`, `within`, `nearest`, `segment`, `swept` |
 | `spatial/moving` | boxes of any size that move all the time | `tree(margin)`, `put`, `erase`, `query` |
 | `spatial/rtree` | boxes that come and go, up to 2^31 | `tree()`, `tree_of(items)`, `put`, `erase`, `query` |
 | `spatial/bvh` | all boxes known at once | `tree(items)`, `query`, `nearest`, `pairs`, `pairs_between`, `visible`, `moved`, `refit`, `rebuild` |
