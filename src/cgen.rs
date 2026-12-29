@@ -1179,7 +1179,7 @@ impl<'a> C<'a> {
                 // clang: a vector of C, whose operations are those of the machine (NEON, SSE); gcc: a struct
                 Some((t, n)) => {
                     let fs: String = (0..n).map(|i| format!("{t} s{i:x}; ")).collect();
-                    format!("#if defined(__clang__)\ntypedef {t} S_{0} __attribute__((ext_vector_type({n}), aligned(8)));\n#else\ntypedef struct S_{0} {{ {fs}}} S_{0};\n#endif\n_Static_assert(sizeof(S_{0}) == {1}, \"layout\");\n", s.name, s.vat.size)
+                    format!("#if defined(__clang__)\ntypedef {t} S_{0} __attribute__((ext_vector_type({n}), aligned({2})));\n#else\ntypedef struct S_{0} {{ {fs}}} S_{0};\n#endif\n_Static_assert(sizeof(S_{0}) == {1}, \"layout\");\n", s.name, s.vat.size, s.vat.align)
                 }
                 None => format!("typedef struct S_{0} S_{0};\n", s.name),
             };
