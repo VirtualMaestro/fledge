@@ -231,10 +231,15 @@ fn _shells(c: Cells, p: spatial.Point, top: spatial.Nearest) -> bool {
 }
 
 // x/d down to a whole number, d>0.
-fn _down(x, d: i128) -> long {
+fn _down(x, d: i128) -> i128 {
 	let q = x/d
-	return x%d<0 ? long(q)-1 : long(q)
+	return x%d<0 ? q-1 : q
 }
+
+// x-by and x+by, not past the limit.
+fn _less(x, by: long) -> long { return x<by-spatial.LIMIT ? -spatial.LIMIT : x-by }
+
+fn _more(x, by: long) -> long { return x>spatial.LIMIT-by ? spatial.LIMIT : x+by }
 
 // The boxes that a box may touch on its straight way: `half` is how far it reaches from its middle to either side, its
 // middle goes from `from` to `to`. All that it touches are there, and of the others only some that meet the box around
@@ -245,10 +250,10 @@ fn swept(c: Cells, from, to, half: spatial.Point) -> [long] {
 	let way = spatial.merge(spatial.at(from), spatial.at(to))
 	let most = max(half.x, max(half.y, half.z))
 	if most>spatial.LIMIT/2 { return [] }
-	let box = spatial.box(max(way.low.x-half.x, -spatial.LIMIT), max(way.low.y-half.y, -spatial.LIMIT), max(way.low.z-half.z, -spatial.LIMIT), min(way.high.x+half.x, spatial.LIMIT), min(way.high.y+half.y, spatial.LIMIT), min(way.high.z+half.z, spatial.LIMIT))
+	let box = spatial.box(_less(way.low.x, half.x), _less(way.low.y, half.y), _less(way.low.z, half.z), _more(way.high.x, half.x), _more(way.high.y, half.y), _more(way.high.z, half.z))
 	let r = _range(c, box)
 	let m = spatial.longest(way)
-	let d = spatial.along(way.high, m)-spatial.along(way.low, m)
+	let d = i128(spatial.along(way.high, m))-i128(spatial.along(way.low, m)) // two coordinates can be 2^63 apart
 	if d==0||_touched(r, 64) { return query(c, box) }
 	let first = spatial.along(r.low, m)
 	let last = spatial.along(r.high, m)
@@ -276,10 +281,10 @@ fn swept(c: Cells, from, to, half: spatial.Point) -> [long] {
 			let e = i128(spatial.along(to, x))-i128(spatial.along(from, x))
 			let one = _down(e*a, d)
 			let other = _down(e*b, d)
-			let s = spatial.along(from, x)
-			let h = spatial.along(half, x)
-			let near = _floor(max(s+min(one, other)-h, spatial.along(box.low, x)), c.size)
-			let far = _floor(min(s+max(one, other)+1+h, spatial.along(box.high, x)), c.size)
+			let s = i128(spatial.along(from, x))
+			let h = i128(spatial.along(half, x))
+			let near = _floor(long(max(s+min(one, other)-h, i128(spatial.along(box.low, x)))), c.size)
+			let far = _floor(long(min(s+max(one, other)+1+h, i128(spatial.along(box.high, x)))), c.size)
 			if x==0 {
 				cut.low.x = near
 				cut.high.x = far
@@ -449,4 +454,21 @@ test "limits" {
 	let back = segment(c, to, from)
 	assert len(there)==3&&there[0]==1&&there[1]==3&&there[2]==2
 	assert len(back)==3&&back[0]==1&&back[1]==2&&back[2]==3
+}
+
+test "swept: from one limit to the other" {
+	let l = spatial.LIMIT
+	let c = cells(l/32)??_sample()
+	// a hundred boxes in each of the 64 cells on the way, so many that it looks at those cells only, and one far beside it
+	for i in 0..6400 {
+		let at = -l+l/32*(i/100)+7
+		assert put(c, i, spatial.box(at, at, at, at+1, at+1, at+1))
+	}
+	assert put(c, 10000, spatial.box(l, -l, 0, l, -l, 0))
+	let half = spatial.Point { x: 5, y: 5, z: 5 }
+	let low = spatial.Point { x: -l, y: -l, z: -l }
+	let high = spatial.Point { x: l, y: l, z: l }
+	for found in [swept(c, low, high, half), swept(c, high, low, half)] {
+		assert len(found)==6400&&!contains(found, 10000)
+	}
 }
