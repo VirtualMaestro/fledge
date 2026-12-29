@@ -522,7 +522,7 @@ struct E<'a> {
     t: Target,
     out: String,
     tmp: usize,
-    /// structs that live in buffers: their vec3 fields are packed in Metal
+    /// structs that live in buffers: their fields of three lanes are packed in Metal
     packed: HashSet<usize>,
     /// role of stage structs: true for the output of a fragment shader
     frag_out: HashSet<usize>,
@@ -1183,13 +1183,8 @@ impl E<'_> {
             }
             let fname = self.fid(&f.0);
             if self.msl() {
-                let t = if packed && g == G::V(S::F, 3) {
-                    "packed_float3".into()
-                } else if packed && g == G::V(S::H, 3) {
-                    "packed_half3".into()
-                } else {
-                    self.g(&g)
-                };
+                // 12 bytes, not 16: what follows stands right after it
+                let t = if packed && matches!(g, G::V(_, 3)) { format!("packed_{}", self.g(&g)) } else { self.g(&g) };
                 let a = match &io {
                     Some(PKind::Builtin(b)) if b == "position" => " [[position]]".to_string(),
                     Some(PKind::Builtin(b)) if b == "frag_depth" => " [[depth(any)]]".into(),
@@ -2029,11 +2024,9 @@ impl E<'_> {
                 let s = format!("{base}.{}", self.fid(f));
                 if m {
                     if let Ty::Struct(i) = x.ty {
-                        if self.packed.contains(&i) && self.gty(&self.p.structs[i].tys[*k]) == G::V(S::F, 3) {
-                            return format!("float3({s})");
-                        }
-                        if self.packed.contains(&i) && self.gty(&self.p.structs[i].tys[*k]) == G::V(S::H, 3) {
-                            return format!("half3({s})");
+                        let g = self.gty(&self.p.structs[i].tys[*k]);
+                        if self.packed.contains(&i) && matches!(g, G::V(_, 3)) {
+                            return format!("{}({s})", self.g(&g));
                         }
                     }
                 }
