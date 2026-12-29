@@ -3776,7 +3776,8 @@ impl<'a> C<'a> {
             B::Trim => format!("tn_strip({})", a[0]),
             B::Upper | B::Lower => format!("tn_case({}, {})", a[0], (b == B::Upper) as i32),
             B::Copy => match ty {
-                Ty::Map(k, _) => match self.p.deletes_boxes(&args[0].ty) {
+                Ty::Map(k, t) => match self.p.deletes_boxes(&args[0].ty) {
+                    0 if self.p.is_value(t) => format!("tn_map_own(tn_map_copy({}, {}), {})", a[0], key_str(k), crate::own::box_size(self.p, t)),
                     0 => format!("tn_map_copy({}, {})", a[0], key_str(k)),
                     b => format!("tn_del_boxes(tn_map_copy({}, {}), {b})", a[0], key_str(k)),
                 },

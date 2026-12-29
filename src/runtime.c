@@ -6038,6 +6038,14 @@ TN tn_map *tn_map_copy(tn_map *m, int64_t s) {
     }
     return r;
 }
+// the place of value i of a map that was just copied; 0 after the last
+TN int64_t *tn_map_nth_val(tn_map *m, int64_t i) { return i < m->n ? &tn_map_nth(m, i)->val : 0; }
+// gives such a map value structs of its own, of `size` bytes each
+TN tn_map *tn_map_own(tn_map *m, int64_t size) {
+    int64_t *v;
+    for (int64_t i = 0; (v = tn_map_nth_val(m, i)); i++) *v = (int64_t)(intptr_t)memcpy(tn_alloc(size), (void *)(intptr_t)*v, (size_t)size);
+    return m;
+}
 
 // The keys of sort_by are an array that only the compiler made for it: once sorted, its items go back now, not
 // with its region (the next sort_by of the same data would hold both).
