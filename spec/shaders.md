@@ -384,6 +384,8 @@ profile of each entry point and its registers: `// ps_main: fxc /T ps_3_0 /E ps_
 `--target hlsl50`, Direct3D 11:
 
 - `@location(n)` of a vertex attribute and of what goes to the fragment shader has the semantic `TEXCOORDn`.
+- Direct3D 11 and 12 (`hlsl` too) match the two stages by registers. A fragment shader may take only some of the values if
+  its vertex or mesh shader is in the same file: the text has the others as well. Otherwise give both the same struct.
 - Registers count for each letter in the order of the parameters: uniforms b0, b1; textures and buffers that are only
   read t0, t1; samplers s0; written buffers and images u0. Buffers are raw (ByteAddressBuffer).
 - Vertex and fragment shaders with uniforms and textures compile with the profiles vs_4_0 and ps_4_0 too.

@@ -354,7 +354,7 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
         }
         Target::Spirv => naga_out::spirv(&emit::selected(p, Target::Wgsl, entry)?, false),
         Target::Hlsl => {
-            let w = emit::selected(p, Target::Wgsl, entry)?;
+            let w = emit::selected(p, Target::Hlsl, entry)?;
             if w.contains(emit::WGSL_ADDR) {
                 return Err(no_addresses("HLSL"));
             }
@@ -384,7 +384,7 @@ pub fn resources(p: &Prog, t: Target, entry: Option<&str>) -> Result<String, Str
     let code = compile(p, t, entry)?;
     // SPIR-V has the names of the WGSL
     let text = String::from_utf8(code).unwrap_or_default();
-    let from = if matches!(t, Target::Spirv | Target::Hlsl) { Target::Wgsl } else { t };
+    let from = if t == Target::Spirv { Target::Wgsl } else { t };
     // a GLSL text is one entry point, but the names of all of them decide those of each
     let mut made = emit::coded(p, from, if matches!(t, Target::Glsl(_)) { None } else { entry })?.1;
     if let Target::Glsl(_) = t {
