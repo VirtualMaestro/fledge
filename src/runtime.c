@@ -2603,6 +2603,11 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     uint64_t b[2] = { 0, 0 };
     if (size > 16) return tn_arr_fill_with(n, x, size, line); // a value struct (spec/values.md)
     memcpy(b, x, (size_t)size);
+    if (n >= 0 && n * size <= TN_SMALL && !(b[0] | b[1])) {
+        tn_arr *a = tn_arr_new(n, size, line);
+        if (n) memset(a->p, 0, (size_t)(n * size));
+        return a;
+    }
     if (n * size <= TN_SMALL || n > INT32_MAX || (b[0] | b[1])) return tn_arr_fill_with(n, x, size, line);
     tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
     size_t all = (size_t)(n * size);

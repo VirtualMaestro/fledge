@@ -57,6 +57,30 @@ fn t30(x: int, k: int) -> int { let v = simd.i32x4(1, 2, x, 4)
 	if k==1 { return (v*3)[2] }
 	return (-v)[2] }
 fn t31(x: int) -> int = sum(simd.u8x16(250)+simd.u8x16(x))
+// items side by side in a loop: the last round, the first one, and an index that does not fit an int
+fn t32(n, from: int) -> int {
+	let a = array(16, 1)
+	for i in 0..n {
+		a[from+i*4] = i
+		a[from+i*4+3] = i*2
+	}
+	return int(sum(a))
+}
+fn t33(from, n: int) -> int {
+	let a = array(16, 1)
+	var x = 0
+	for i in from..n { x += a[i*65536*16] }
+	return x
+}
+
+// from the end: the first round reads the last item, the last round the first one
+fn t34(c, n: int) -> int {
+	let a = array(16, 1)
+	var x = 0
+	for i in 0..n { x += a[c-i] }
+	return x
+}
+
 fn main() {
 	let k = args()[0]
 	if k=="1" {
@@ -206,4 +230,44 @@ fn main() {
 	if k=="31b" {
 		print(t31(5))
 	}
+	if k=="32" {
+		print(t32(4, 0))
+	}
+	if k=="32b" {
+		print(t32(5, 0))
+	}
+	if k=="32c" {
+		print(t32(4, 1))
+	}
+	if k=="32d" {
+		print(t32(2, -4))
+	}
+	if k=="32e" {
+		print(t32(0, -4))
+	}
+	if k=="33" {
+		print(t33(0, 1))
+	}
+	if k=="33b" {
+		print(t33(2048, 2049))
+	}
+	if k=="33c" {
+		print(t33(1, 2))
+	}
+	if k=="34" {
+		print(t34(15, 16))
+	}
+	if k=="34b" {
+		print(t34(16, 3))
+	}
+	if k=="34c" {
+		print(t34(15, 17))
+	}
+	if k=="34d" {
+		print(t34(-2147483647, 3))
+	}
+	if k=="34e" {
+		print(t34(99, 0))
+	}
+
 }
