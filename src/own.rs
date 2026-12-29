@@ -624,7 +624,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     } else {
         w.born_outer(f, &own);
     }
-    w.moved = w.sites.iter().filter(|s| s.call.is_none() && var(s.value).is_some_and(|v| !w.born.contains(&v)) && ends(p, &facts.values, f, s.value, unsafe { &*s.stmt })).map(|s| s.value as *const Expr).collect();
+    w.moved = w.sites.iter().filter(|s| s.call.is_none() && !w.born.iter().any(|v| stores(s.value, *v)) && ends(p, &facts.values, f, s.value)).map(|s| s.value as *const Expr).collect();
     // candidates: loops that only keep through stores, and make something else that can be freed
     let mut keep: Vec<*const Stmt> = vec![];
     fn split_loops(b: &[Stmt], out: &mut HashSet<*const Stmt>) {
@@ -779,7 +779,7 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
         let born = root(place).is_some_and(|v| tops.contains(&v));
         let mine = !born && (*whole || var(place).is_some_and(|v| own.contains(&v)) || young(place));
         // a value that a call made new (`made`), or a variable that ends here, moves to the caller's arena (tn_keep_made)
-        let ok = |e: &Expr| strict(e, values) || within.contains_key(&(*s as *const Stmt)) || ends(p, values, f, e, s) || new_value(p, values, e, 0) && movable(p, values, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
+        let ok = |e: &Expr| strict(e, values) || within.contains_key(&(*s as *const Stmt)) || ends(p, values, f, e) || new_value(p, values, e, 0) && movable(p, values, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
         if mine {
             return true;
         }
@@ -2353,6 +2353,7 @@ impl<'a> Walk<'a> {
                 if at.next().is_some() || !stores_once(site.value, *v, self.facts.values()) || !only_used(&f.body, *v, &[site.stmt], self.facts.values()) {
                     return false;
                 }
+                if called(site.value, self.facts.values()) && ends(self.p, self.facts.values(), f, site.value) { return false; }
                 if order.is_some_and(|(a, b)| a < b) { return true; }
                 // let x = pop(a); if cond { push(b, x) }. Keep the evaluation order. Only
                 // this push can see x. When skipped, its false arm drops x instead.
@@ -2781,7 +2782,7 @@ fn born_let<'a>(p: &Prog, values: &Vals, f: &Func, s: &Stmt, rest: &'a [Stmt]) -
         _ => return None,
     };
     let keyed = matches!(&place.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
-    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &[at], values)).then_some((*v, at))
+    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &[at], values) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
 }
 /// How often each variable is named in an expression, also in the blocks in it: `map` or `count` of a stream is a match
 /// with a loop.
@@ -2889,10 +2890,10 @@ fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool) -> Option<bool> {
 /// Has the value of variable `v` of `f` no other name and no part that something else has, up to the statements `at`, which
 /// store or return it? Its only `let` makes it, only new values go into it, and it is used only as `only_used` says.
 fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth: usize) -> bool {
-    fn lets<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<(&'a Expr, &'a Stmt)>) {
+    fn lets<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<&'a Expr>) {
         for s in b {
             if let SK::Let(.., e, x) = &s.k {
-                if *x == v { out.push((e, s)); }
+                if *x == v { out.push(e); }
             }
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
         }
@@ -2904,31 +2905,69 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
             _ => None,
         }
     }
-    // `let r = Room { tiles: tiles }`: tiles is alone up to there, and nothing uses it later
-    fn parts_new(p: &Prog, values: &Vals, f: &Func, e: &Expr, whole: &Expr, at: &Stmt, depth: usize) -> bool {
-        match &e.k {
-            _ if strict(e, values) => true,
-            EK::Struct(_, a) => a.iter().all(|i| parts_new(p, values, f, &i.val, whole, at, depth)),
-            EK::Array(a) | EK::Variant(_, _, a) => a.iter().all(|x| parts_new(p, values, f, x, whole, at, depth)),
-            EK::Var(_, x) => depth < 15 && stores_once(whole, *x, values) && after(&f.body, *x, at, false) == Some(true) && alone(p, values, f, *x, &[at], depth + 5),
-            _ => new_value(p, values, e, depth + 1),
-        }
-    }
     let new = |e: &Expr| strict(e, values) || new_value(p, values, e, depth + 1);
     let mut made = vec![];
     lets(&f.body, v, &mut made);
-    let [(e, at_let)] = made[..] else { return false };
-    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !(new(e) || parts_new(p, values, f, e, e, at_let, depth)) || !only_used(&f.body, v, at, values) {
+    let [e] = made[..] else { return false };
+    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !parts_new(p, values, f, e, depth + 1) || !only_used(&f.body, v, at, values) {
         return false;
     }
     let mut stores = vec![];
     collect(&f.body, &mut stores);
     stores.iter().filter(|(_, place, whole, ..)| !*whole && root(place) == Some(v)).all(|(.., value, _, _)| new(value))
 }
-/// Is `e`, which statement `at` of `f` stores, a variable that is `alone` and that nothing uses after it? Then its value moves.
-fn ends(p: &Prog, values: &Vals, f: &Func, e: &Expr, at: &Stmt) -> bool {
-    let Some(v) = var(e) else { return false };
-    after(&f.body, v, at, false) == Some(true) && alone(p, values, f, v, &[at], 0)
+/// Is every statement that stores, returns or names the value of variable `v` of `f` the last one to use it (each in a
+/// branch of its own if there are more), and is v `alone` up to there? Then its value moves.
+fn moves_out(p: &Prog, values: &Vals, f: &Func, v: usize, depth: usize) -> bool {
+    fn find<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<(&'a Stmt, &'a Expr)>) {
+        for s in b {
+            let value = match &s.k {
+                SK::Let(.., e, _) | SK::Assign(_, _, e) | SK::Return(Some(e)) => Some(e),
+                SK::Expr(e) => pushed(e).map(|(_, x)| x),
+                _ => None,
+            };
+            out.extend(value.filter(|e| stores(e, v)).map(|e| (s, e)));
+            blocks(s).into_iter().for_each(|b| find(b, v, out));
+        }
+    }
+    let mut sites = vec![];
+    find(&f.body, v, &mut sites);
+    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, false) == Some(true);
+    let at: Vec<*const Stmt> = sites.iter().map(|(s, _)| *s as *const Stmt).collect();
+    depth <= 20 && !sites.is_empty() && sites.iter().all(|(s, e)| stores_once(e, v, values) && last(s)) && alone(p, values, f, v, &at, depth)
+}
+/// Is `e` new with all its parts: literals of what a call made (`new_value`) and of variables that end there (`moves_out`)?
+fn parts_new(p: &Prog, values: &Vals, f: &Func, e: &Expr, depth: usize) -> bool {
+    match &e.k {
+        _ if strict(e, values) => true,
+        EK::Struct(_, a) => a.iter().all(|i| parts_new(p, values, f, &i.val, depth)),
+        EK::Array(a) | EK::Variant(_, _, a) => a.iter().all(|x| parts_new(p, values, f, x, depth)),
+        EK::Var(_, v) => moves_out(p, values, f, *v, depth + 1),
+        _ => new_value(p, values, e, depth),
+    }
+}
+/// Does `e`, which a statement of `f` stores, have a variable in it, and does all of it move with the store?
+fn ends(p: &Prog, values: &Vals, f: &Func, e: &Expr) -> bool {
+    named(e) && movable(p, values, &e.ty) && parts_new(p, values, f, e, 0)
+}
+/// Does storing `e` store the value of a variable?
+fn named(e: &Expr) -> bool {
+    match &e.k {
+        EK::Var(..) => true,
+        EK::Struct(_, a) => a.iter().any(|i| named(&i.val)),
+        EK::Array(a) | EK::Variant(_, _, a) => a.iter().any(named),
+        _ => false,
+    }
+}
+/// Is there a part in the literal `e` that a call made? It must move, so the variables in the literal do too (`ends`), and
+/// are not made in the older arena from the start.
+fn called(e: &Expr, values: &Vals) -> bool {
+    match &e.k {
+        EK::Var(..) => false,
+        EK::Struct(_, a) => a.iter().any(|i| called(&i.val, values)),
+        EK::Array(a) | EK::Variant(_, _, a) => a.iter().any(|x| called(x, values)),
+        _ => !strict(e, values),
+    }
 }
 /// `Seconds::once`, for hot reload (hot.rs)
 pub fn once(p: &Prog, facts: &Facts) -> HashSet<String> {
@@ -2944,35 +2983,18 @@ pub fn relied_on(p: &Prog, facts: &Facts, g: usize) -> (Vec<String>, bool) {
 }
 /// Does every `return` of function `g` give a value that this call made, with no part that something else has?
 fn gives_new(p: &Prog, values: &Vals, g: usize, depth: usize) -> bool {
-    fn all<'a>(b: &'a [Stmt], out: &mut Vec<(&'a Stmt, &'a Expr)>) {
+    fn all<'a>(b: &'a [Stmt], out: &mut Vec<&'a Expr>) {
         for s in b {
             if let SK::Return(Some(e)) = &s.k {
-                out.push((s, e));
+                out.push(e);
             }
             blocks(s).into_iter().for_each(|b| all(b, out));
-        }
-    }
-    fn new(p: &Prog, values: &Vals, f: &Func, e: &Expr, returns: &[(&Stmt, &Expr)], depth: usize) -> bool {
-        match &e.k {
-            _ if strict(e, values) => true,
-            EK::Struct(_, v) => v.iter().all(|i| new(p, values, f, &i.val, returns, depth)),
-            EK::Array(v) | EK::Variant(_, _, v) => v.iter().all(|x| new(p, values, f, x, returns, depth)),
-            EK::Var(_, v) => {
-                let mut at: Vec<*const Stmt> = vec![];
-                returns.iter().all(|(s, e)| {
-                    let mut n = HashMap::new();
-                    count(e, &mut n);
-                    if n.contains_key(v) { at.push(*s); }
-                    !n.contains_key(v) || stores_once(e, *v, values)
-                }) && alone(p, values, f, *v, &at, depth)
-            }
-            _ => new_value(p, values, e, depth + 1),
         }
     }
     let f = &p.funcs[g];
     let mut returns = vec![];
     all(&f.body, &mut returns);
-    f.ext.is_none() && !returns.is_empty() && returns.iter().all(|(_, e)| new(p, values, f, e, &returns, depth))
+    f.ext.is_none() && !returns.is_empty() && returns.iter().all(|e| parts_new(p, values, f, e, depth))
 }
 
 /// Does storing `e` store the value of variable `v` in one place, and is v named in it otherwise only to read a number,
