@@ -52,7 +52,8 @@ fn main() {
 	let f = fs.join(d, "a b é.txt")
 	fs.write(f, "one")?
 	fs.make_dir(fs.join(d, "in"))?
-	assert fs.real(fs.join(d, "in/../a b é.txt"))?==f
+	// HFS+ keeps the é as two characters, and gives it so
+	assert fs.real(fs.join(d, "in/../a b é.txt"))?==fs.real(f)?
 	assert fs.real(fs.join(d, "in/."))?==fs.join(d, "in")
 	let g = fs.join(d, "in/second")
 	fs.link(f, g)?
