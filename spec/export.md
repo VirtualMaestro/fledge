@@ -136,8 +136,13 @@ function for each operation, with a number that says which. For an object that l
 enough. Objects that come and go, or that go to another thread, get a memory each:
 
 ```
+struct State {
+	names: [str]
+	total: long
+}
+
 @export fn open() -> fn(int, long) -> long {
-	let s = State { names: {}, total: 0 }
+	let s = State { names: [], total: 0 }
 	return (what, x) => step(s, what, x)
 }
 
@@ -145,6 +150,12 @@ fn step(s: State, what: int, x: long) -> long {
 	var r: long = 0
 	for _ in 0..1 { r = work(s, what, x) }   // what an operation makes and does not store goes with the round
 	return r
+}
+
+fn work(s: State, what: int, x: long) -> long {
+	if what==0 { push(s.names, $"object {x}") }
+	s.total += x
+	return s.total
 }
 ```
 
