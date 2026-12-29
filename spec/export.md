@@ -128,6 +128,54 @@ an exported function) free nothing either. A large string passed to an `extern f
 call even when C calls back into the same library. Each nested call has its own temporary string buffers.
 Calling `physics_thread_end()` during a call has no effect. Call it after control returns to the host.
 
+## Memory of its own: objects that C holds
+
+An object with state is a function value: the export makes a struct and gives back a function that captured it. C calls that
+function for each operation, with a number that says which. For an object that lives as long as the thread, `keep` is
+enough. Objects that come and go, or that go to another thread, get a memory each:
+
+```
+@export fn open() -> fn(int, long) -> long {
+	let s = State { names: {}, total: 0 }
+	return (what, x) => step(s, what, x)
+}
+
+fn step(s: State, what: int, x: long) -> long {
+	var r: long = 0
+	for _ in 0..1 { r = work(s, what, x) }   // what an operation makes and does not store goes with the round
+	return r
+}
+```
+
+```c
+fl_memory *m = physics_memory_new(0);
+fl_memory *before = physics_memory_use(m);
+fl_fn_int_long__long f = open();
+physics_memory_use(before);
+
+before = physics_memory_use(m);            // around each operation
+f.fn(f.ctx, 1, 20);
+physics_memory_use(before);
+
+physics_memory_free(m);                    // f and all that it holds are gone
+```
+
+- `physics_memory_new(bytes)`: a memory. `bytes` is about how much it will hold, for its first block; 0 if unknown.
+- `physics_memory_use(m)`: from now on calls on this thread keep what they make in m; NULL is the usual memory. It gives what
+  was used before, to be set again afterwards. A callback in the middle of a call may use another memory, or the same one.
+- Nothing in it is freed when calls end, also not the results of exported functions called meanwhile: `keep` and
+  `thread_end` do nothing while it is used. Functions that give a number still free what they made.
+- `physics_memory_free(m)` frees all of it, on any thread, and gives 1. It gives 0 and frees nothing while a thread uses m or a
+  callback has left a call in it.
+- Any thread may use a memory, one at a time. Using one that another thread uses changes nothing and is an error:
+  `physics_error()` says so, `physics_on_error` gets it, and `memory_use` gives what is still used. Tasks that
+  an operation started must have ended before the memory goes.
+- After `memory_free` the function value must not be called. A debug library finds that (FDG1031), as long as it still
+  has the block among its last 64.
+
+Without the loop of one round, an operation that also stores something keeps all that it made. Data that one store replaces with
+another (`s.rows = []`) stays until the memory goes: empty the array instead (`pop`), or write over its items.
+
 ## Debug libraries
 
 `fledge build --lib` without `--release` makes a debug library. It is meant for the tests of the host. Memory
