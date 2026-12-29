@@ -615,13 +615,6 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             }
         }
     }
-    let (names, types) = keyed;
-    for (i, n) in names {
-        p.structs[i].name = n;
-    }
-    for (i, k, t) in types {
-        *(if k == usize::MAX { p.funcs[i].ret.as_mut().unwrap() } else { &mut p.funcs[i].params[k].2 }) = t;
-    }
     // in the order they are set (`Checker::global_types`), so that a value may use those before it
     let mut order: Vec<usize> = (0..p.globals.len()).collect();
     order.sort_by_key(|i| std::cmp::Reverse(file_of(p.globals[*i].sp.s)));
@@ -634,6 +627,13 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         let v = l.ex(&mut g.val);
         let t = g.ty.as_mut().map_or(v, |t| l.ty(t, false));
         l.globals.insert((l.file, g.name.clone()), t);
+    }
+    let (names, types) = keyed;
+    for (i, n) in names {
+        p.structs[i].name = n;
+    }
+    for (i, k, t) in types {
+        *(if k == usize::MAX { p.funcs[i].ret.as_mut().unwrap() } else { &mut p.funcs[i].params[k].2 }) = t;
     }
     for (i, f) in p.funcs.iter_mut().enumerate() {
         l.file = file_of(f.sp.s);
