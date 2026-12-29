@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """mini_fuzz.py COMPILER OLD SEED N [asan]: small programs around one value with two or three names: made, put into a second one, stored,
 returned, read and changed through each name at any place. Output as that of OLD's interpreter in every mode."""
-import random, sys, named_fuzz as nf
+import os, random, sys, named_fuzz as nf
+PLAIN = 'PLAIN' in os.environ  # no change after the store, no second place
 from concurrent.futures import ThreadPoolExecutor
-nf.F, nf.O, seed, N = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); nf.ASAN = 'asan' in sys.argv; nf.seed = seed
+if __name__ == "__main__": nf.F, nf.O, seed, N = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); nf.ASAN = "asan" in sys.argv; nf.seed = seed
 def gen(r):
     fl = [('size', 'int')]+([('tag', 'str')] if r.random() < .6 else [])+[('tiles', r.choice(['[int]', '[int]', '[str]', '[Item]']))]
     two = r.random() < .3; it = dict(fl)['tiles'][1:-1]; fl += [('more', f'[{it}]')] if two else []; tag = 'tag' in dict(fl); nest = r.random() < .4  # Box { room: Room }
@@ -24,7 +25,7 @@ def gen(r):
         return r.choice(o)
     def arrs(): return A+[x+'.tiles' for x in R]+[x+'.room.tiles' for x in B]
     def text(): return r.choice(['"t"', 'str(i)']+[r.choice(tx) % a for a in arrs()]+([x+'.tag' for x in R] if tag else []))
-    def av(): return f'same({r.choice(A)})' if A and r.random() < .15 else r.choice(A) if A and r.random() < .8 else arr()
+    def av(): return f'same({r.choice(A)})' if A and r.random() < .15 and not PLAIN else r.choice(A) if A and r.random() < .8 else arr()
     def room():
         if R and r.random() < .5: return r.choice(R)
         f = ['size: '+num()]+(['tag: '+text()] if tag else [])+['tiles: '+av()]+(['more: '+av()] if two else []); return 'Room { '+', '.join(f)+' }'
@@ -34,7 +35,7 @@ def gen(r):
     def typical(T, ret):
         n[0] += 1; a = f'a{n[0]}'; q = f'r{n[0]}'; b = f'b{n[0]}'; o = [f'{T}{r.choice(["let", "var"])} {a} = {arr()}']; use = [a]
         def late(p):
-            if r.random() < p: v = r.choice(use); o.append(T+r.choice([f'push({v}, {item()})']*3+[f'{v}[0] = {item()}', f'w.k += len({v})']))
+            if r.random() < p and not PLAIN: v = r.choice(use); o.append(T+r.choice([f'push({v}, {item()})']*3+[f'{v}[0] = {item()}', f'w.k += len({v})']))
         A.append(a); late(.3)
         if r.random() < .2: o.append(f'{T}for q in 0..3 {{\n{T}\tpush({a}, {item()})\n{T}}}')
         v = room() if r.random() < .3 else 'Room { '+', '.join(['size: '+num()]+(['tag: '+text()] if tag else [])+['tiles: '+a]+(['more: '+av()] if two else []))+' }'
@@ -47,7 +48,7 @@ def gen(r):
         if ret and r.random() < .6: o.append(f'{T}return {v}')
         return o
     def body(T, d, ret):
-        if d == 0 and r.random() < .6: return typical(T, ret)
+        if d == 0 and (PLAIN or r.random() < .6): return typical(T, ret)
         o = []; save = (A[:], R[:], B[:])
         for _ in range(r.randint(2, 6) if d == 0 else r.randint(1, 3)):
             x = r.random()
