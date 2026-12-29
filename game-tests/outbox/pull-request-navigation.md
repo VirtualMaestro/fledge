@@ -13,7 +13,7 @@ I tested the rest of `packages/navigation` against models of my own: `mesh`, `co
 - `path` used links that land in a closed area. Walking into one was already refused.
 - A corner that `margin` moves off a wall was only checked against the area of the rectangles, not whether one can walk between them. In rare cases the way went over a ledge.
 
-After it 75,000 new meshes, with an agent walking on each and pushed about on some, have no error in ways and agents. In half of them the points lie exactly on borders and corners of columns. One thing is left there, as on main: a straight `walk` that runs exactly along the border of two columns can choose the side that is closed later on, although the other one is open. That is about 1 of 9,000, so I left it.
+After it 42,000 new meshes, with an agent walking on each and pushed about on some, have no error in ways and agents. In 35,000 of them the points lie exactly on borders and corners of columns. One thing is left there, as on main: a straight `walk` that runs exactly along the border of two columns can choose the side that is closed later on, although the other one is open. That was 4 of the 42,000, so I left it.
 
 **crowd.** `spread` slowed down an agent that is pushed from behind: it divided by the square of the speed where it needs the speed. With a wish of 2 and a push of 1 forward it gave 1.33, now it is 2. 971 of 3,000 random cases were wrong, now 180,000 are right.
 
