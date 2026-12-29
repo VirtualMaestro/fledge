@@ -212,6 +212,10 @@ done
 for w in '// quad_vs: fxc /T vs_5_0 /E quad_vs' '// quad_fs: quad_fs_u is b0' '// quad_fs: quad_fs_b is t1' '// quad_fs: quad_fs_soft is s1' 'SamplerState quad_fs_soft : register(s1);' ' : TEXCOORD2;'; do
     grep -qF "$w" "$dir/quad.50.hlsl" || fail "hlsl50 quad: no $w"
 done
+# stores that do not go up in memory are alone in a loop (FXC loses some otherwise), the others are not
+grep -qF '{ stores_units.Store(4+i_1*24, asuint(int(4))); }' "$dir/stores.50.hlsl" || fail "hlsl50 stores: no loop around units[i].hp = 4"
+grep -q '\[loop\].*{ stores_left.Store(4+' "$dir/stores.50.hlsl" || fail "hlsl50 stores: no loop where another buffer is written in between"
+! grep -q '\[loop\]' "$dir/funcs.50.hlsl" || fail "hlsl50 funcs: a loop around a store that needs none"
 old() {
     printf '%s\n' "$2" >"$dir/old.fdg"
     "$fledge" shader "$dir/old.fdg" --target "${3:-hlsl30}" >"$dir/log" 2>&1 && fail "hlsl30 took $1"

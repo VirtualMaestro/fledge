@@ -387,6 +387,8 @@ profile of each entry point and its registers: `// ps_main: fxc /T ps_3_0 /E ps_
 - Registers count for each letter in the order of the parameters: uniforms b0, b1; textures and buffers that are only
   read t0, t1; samplers s0; written buffers and images u0. Buffers are raw (ByteAddressBuffer).
 - Vertex and fragment shaders with uniforms and textures compile with the profiles vs_4_0 and ps_4_0 too.
+- A store into a buffer that does not come after the earlier ones in memory is in a `[loop]` of one round: FXC joins stores
+  and would lose some (tests/shaders/stores.fdg). To write a whole struct once is the shortest.
 - FDG0023: ray queries, mesh shaders, tables of textures, 64-bit integers, subgroups, buffer addresses. An f16 is a
   float, and cannot be in a buffer.
 

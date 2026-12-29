@@ -381,7 +381,172 @@ pub fn hlsl50(wgsl: &str, made: &[Made]) -> Result<String, String> {
         out.push_str(rest);
         out.push('\n');
     }
-    Ok(out)
+    Ok(single_stores(&out))
+}
+
+#[cfg(not(no_hlsl))]
+/// FXC joins stores into one buffer that stand next to each other in memory, up to 16 bytes, and then loses some of them
+/// when they do not come in the order of their addresses: of `o[i] = a[i]`, `o[i].b = 4.0` only the first bytes stay. In
+/// that order all is right, when nothing else is written in between: else a load may move over that. So as soon as a store is not surely behind the ones before it, it and each later store (a
+/// line, or the block with the parts of a struct) is in a loop of one round: FXC joins nothing across that. It also moves a
+/// store that is in both branches of an `if` behind them, over a load of the same place, but not out of such a loop.
+/// `[loop]` and the counter keep FXC from taking the loop away: `while(true) { ..; break; }` is not enough for the branches.
+fn single_stores(hlsl: &str) -> String {
+    /// An index `i + 1`, as naga writes it for an int or a u32: `i` and 1
+    fn plus(e: &str) -> Option<(&str, u64)> {
+        let (x, k) = match e.strip_prefix("asint(").and_then(|e| e.strip_suffix("))")) {
+            Some(e) => (e.rsplit_once(" + asuint(int(")?.0.strip_prefix("asuint(")?.strip_suffix(')')?, e.rsplit_once(" + asuint(int(")?.1.strip_suffix(')')?),
+            None => e.strip_prefix('(')?.strip_suffix("u)")?.rsplit_once(" + ")?,
+        };
+        let mut depth = 0;
+        let whole = x.chars().all(|c| {
+            depth += (c == '(') as i32 - (c == ')') as i32;
+            depth >= 0
+        });
+        (whole && depth == 0).then_some((x, k.parse().ok()?))
+    }
+    /// `o.Store3(i*32+4, x);`: the buffer, the address without the numbers in it, their sum, and the end
+    fn store(l: &str) -> Option<(&str, String, u64, u64)> {
+        let (buf, rest) = l.split_once(".Store")?;
+        if !buf.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        let (n, rest) = rest.split_once('(')?;
+        let words: u64 = if n.is_empty() { 1 } else { n.parse().ok()? };
+        let (mut depth, mut from, mut base, mut at) = (0, 0, String::new(), 0);
+        for (i, c) in rest.char_indices() {
+            depth += matches!(c, '(' | '[') as i32 - matches!(c, ')' | ']') as i32;
+            if depth == 0 && matches!(c, '+' | ',') {
+                let part = rest[from..i].trim();
+                match part.parse::<u64>() {
+                    Ok(k) => at += k,
+                    Err(_) => {
+                        let (mut e, size) = part.rsplit_once('*').unwrap_or((part, ""));
+                        while let (Some((x, k)), Ok(size)) = (plus(e), size.parse::<u64>()) {
+                            e = x;
+                            at += k * size;
+                        }
+                        base = base + "+" + e + "*" + size;
+                    }
+                }
+                from = i + 1;
+                if c == ',' {
+                    return Some((buf, base, at, at + 4 * words));
+                }
+            }
+        }
+        None
+    }
+    /// The stores into a buffer before this line
+    #[derive(Clone, PartialEq)]
+    enum Before {
+        None,
+        /// in order: the address without its numbers, and where the last one ends
+        Rising(String, u64),
+        Any,
+    }
+    let lines: Vec<&str> = hlsl.lines().collect();
+    let entries: std::collections::HashSet<&str> = lines.iter().filter_map(|l| l.strip_prefix("// ")?.split_once(": fxc /T ")?.1.split_once(" /E ")).map(|x| x.1).collect();
+    // other memory that a shader writes: images and what a workgroup shares
+    let shared: Vec<String> = lines.iter().filter(|l| l.starts_with("RWTexture") || l.starts_with("groupshared ")).filter_map(|l| l.split([':', ';', '[']).next()?.trim().rsplit(' ').next()).flat_map(|n| [format!("{n}["), format!("{n}."), format!("{n} =")]).collect();
+    // the functions that store: HLSL has a function before those that call it
+    let mut storing: Vec<String> = vec![];
+    let (mut name, mut stores, mut first) = ("", false, Before::None);
+    let mut before: std::collections::HashMap<&str, Before> = Default::default();
+    // for each open block whose line decides if or how often it runs: what was before it. None: another block
+    let mut open: Vec<Option<_>> = vec![];
+    let mut out = String::new();
+    let (mut n, mut loops) = (0, 0);
+    while n < lines.len() {
+        let l = lines[n];
+        let t = l.trim();
+        let pad = &l[..l.len() - l.trim_start().len()];
+        if pad.is_empty() && !l.starts_with(['}', '{', '/', '[']) && l.contains('(') && !l.ends_with(';') {
+            name = l.split('(').next().unwrap_or("").rsplit(' ').next().unwrap_or("");
+            stores = false;
+            before.clear();
+            // what the callers of another function stored is not known here
+            first = if entries.contains(name) { Before::None } else { Before::Any };
+        }
+        // one store: this line, or a block that only stores the parts of a value
+        let mut end = n + 1;
+        if t == "{" && !pad.is_empty() {
+            while end < lines.len() && !(lines[end].trim() == "}" && lines[end].len() == pad.len() + 1) {
+                end += 1;
+            }
+            end = lines.len().min(end + 1);
+        }
+        let parts: Vec<_> = lines[n..end].iter().filter_map(|l| store(l.trim())).collect();
+        let only = |l: &&str| matches!(l.trim(), "{" | "}") || store(l.trim()).is_some() || l.contains(" _value") && l.ends_with(';');
+        if !parts.is_empty() && lines[n..end].iter().all(only) {
+            let mut state = before.get(parts[0].0).unwrap_or(&first).clone();
+            for (_, base, at, to) in parts.iter() {
+                state = match state {
+                    Before::None => Before::Rising(base.clone(), *to),
+                    Before::Rising(b, e) if b == *base && e <= *at => Before::Rising(b, *to),
+                    _ => Before::Any,
+                };
+            }
+            if state != Before::Any {
+                lines[n..end].iter().for_each(|l| out.extend([l, "\n"]));
+            } else {
+                // naga gives no name of the program a digit at its end
+                loops += 1;
+                let head = format!("{pad}[loop] for (uint once{loops} = 0u; once{loops} < 1u; once{loops}++) {{");
+                if end == n + 1 {
+                    out.push_str(&format!("{head} {t} }}\n"));
+                } else {
+                    out.push_str(&format!("{head}\n"));
+                    lines[n + 1..end].iter().for_each(|l| out.extend([l, "\n"]));
+                }
+            }
+            before.values_mut().for_each(|b| *b = Before::Any);
+            before.insert(parts[0].0, state);
+            stores = true;
+            n = end;
+            continue;
+        }
+        n += 1;
+        if t.starts_with('}') {
+            if let Some(Some((was, b, f))) = open.pop() {
+                if stores {
+                    // which stores of the block ran is not known behind it
+                    before.clear();
+                    first = Before::Any;
+                } else {
+                    (before, first) = (b, f);
+                }
+                stores |= was;
+            }
+            if l == "}" && stores {
+                storing.push(format!("{name}("));
+            }
+        }
+        if t.ends_with('{') {
+            open.push((t != "{").then(|| (stores, before.clone(), first.clone())));
+            if t != "{" {
+                stores = false;
+            }
+            if t.starts_with("while") {
+                // the round before may have stored
+                before.clear();
+                first = Before::Any;
+            }
+        } else if storing.iter().any(|f| t.match_indices(&f[..]).any(|(i, _)| !t[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'))) {
+            before.clear();
+            first = Before::Any;
+            stores = true;
+        } else if t.contains("Interlocked") || shared.iter().any(|x| t.starts_with(&x[..])) {
+            before.values_mut().for_each(|b| *b = Before::Any);
+        }
+        out.extend([l, "\n"]);
+    }
+    if loops > 0 {
+        // FXC warns of each such loop
+        let head = out.lines().take_while(|l| l.starts_with("//")).map(|l| l.len() + 1).sum();
+        out.insert_str(head, "#pragma warning(disable: 3557)\n");
+    }
+    out
 }
 
 #[cfg(not(no_hlsl))]
