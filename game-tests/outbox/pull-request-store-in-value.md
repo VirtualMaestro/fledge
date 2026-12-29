@@ -36,9 +36,9 @@ And two of the interpreter alone:
 
 Now all modes do what the spec says for `a[i] = e` and `m[k] = e`: the array or map and the index or key are read first, then the right side runs, then the place is found again. If the item or key is gone, that is FDG1001 or FDG1011. I added this to spec/values.md.
 
-The second look costs one check of the index or one lookup, and only where the right side calls something: `ps[i].x = ps[i].x+v.x*dt` is as before. The functions of vectors in the prelude count as harmless, so `u.at += u.speed*dt` stays as it was in the VM too.
+The second look costs one check of the index or one lookup, and only where the right side calls something that may change the program's data. A small pass at the end of `prepare` (`values::changes`) finds that out for each function, so `ps[i].x += drag(ps[i].x)*dt` and `u.at += u.speed*dt` stay as they were, in the VM too.
 
-tests/ok/store_twice.fdg has six tests, tests/store_gone.sh the errors in five modes. I found these with random programs whose operands write into what the other operands read; 1,500 of them now give the same in run, the VM, the tree interpreter and --release.
+tests/ok/store_twice.fdg has eight tests, tests/store_gone.sh the errors in five modes. I found these with random programs whose operands write into what the other operands read; 1,500 of them now give the same in run, the VM, the tree interpreter and --release.
 
 This stands on my pull request for vectors in the interpreter, so its commit is in here too.
 

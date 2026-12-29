@@ -23,6 +23,6 @@ It is in the checker only. The later value is checked once ahead, on a copy, as 
 
 tests/ok/choice_empty.fdg has eight tests, run in every mode and with ASan. I found these with a table of number expressions in 37 places that want a type (12,000 small programs): what one place takes, all should take.
 
-This stands on top of my pull request for `c ? a : b` (fix-wide-choice), so its commit is in here too.
+This stands on top of my pull request for `c ? a : b` (#154), so its commit is in here too.
 
 Cheers

@@ -1,0 +1,117 @@
+use simd
+use encoding
+
+let zero = len(args())==9 ? 1.0 : 0.0
+let nan_f64 = zero/zero
+let inf_f64 = 1.0/zero
+let nan_f32 = f32(zero)/f32(zero)
+let inf_f32 = f32(1.0)/f32(zero)
+
+fn cut(x: int) -> int = max(-1000000, min(1000000, x))
+
+fn cut_i32x4(v: simd.i32x4) -> simd.i32x4 = max(simd.i32x4(-1000000), min(simd.i32x4(1000000), v))
+
+fn show_f64(a: [f64]) -> str = join(map(a, x => x!=x ? "nan" : encoding.hex(encoding.f64_be(x))), " ")
+
+fn show_f32(a: [f32]) -> str = join(map(a, x => x!=x ? "nan" : encoding.hex(encoding.f32_be(f64(x)))), " ")
+
+fn show_long(a: [long]) -> str = join(map(a, x => str(x)), " ")
+
+fn show_int(a: [int]) -> str = join(map(a, x => str(x)), " ")
+
+fn show_u8(a: [u8]) -> str = join(map(a, x => str(x)), " ")
+
+fn same(ok: bool, what: str) {
+	if !ok { print("LANES differ "+what) }
+}
+
+fn run() {
+	let a1: [f64] = [inf_f64, 3.25, -1.5, -inf_f64, -1e-30]
+	let v2 = simd.f64x2_load(a1, 0)
+	let v2s: [f64] = slice(a1, 0, 2)
+	let a3: [f64] = [3.25, -inf_f64, -1e-30, 7.0, -inf_f64]
+	let v4 = simd.f64x2_load(a3, 1)
+	let v4s: [f64] = slice(a3, 1, 3)
+	let v5 = v2+v2
+	let v5s: [f64] = map(range(0, 2), q => v2s[q]+v2s[q])
+	let m7 = gt(v2, v4)
+	let m7s = map(range(0, 2), q => v2s[q]>v4s[q])
+	let v6 = select((~m7), v2, v2)
+	let v6s: [f64] = map(range(0, 2), q => !m7s[q] ? v2s[q] : v2s[q])
+	print(any((~m7)), all((~m7)), count((~m7)), (~m7)[0])
+	let m7c = map(range(0, 2), q => !m7s[q])
+	same(any((~m7))==any(m7c, q => q)&&all((~m7))==all(m7c, q => q)&&count((~m7))==count(m7c, q => q), "mask m7")
+	print(show_f64([sum(v4)]))
+	print((v4==v5)==all(range(0, 2), q => v4s[q]==v5s[q]))
+	let v9 = v4-v6
+	let v9s: [f64] = map(range(0, 2), q => v4s[q]-v6s[q])
+	let m11 = ne(v2, v5)
+	let m11s = map(range(0, 2), q => v2s[q]!=v5s[q])
+	let v10 = select((m11|m11), v2, v4)
+	let v10s: [f64] = map(range(0, 2), q => (m11s[q]||m11s[q]) ? v2s[q] : v4s[q])
+	print(any((m11|m11)), all((m11|m11)), count((m11|m11)), (m11|m11)[0])
+	let m11c = map(range(0, 2), q => (m11s[q]||m11s[q]))
+	same(any((m11|m11))==any(m11c, q => q)&&all((m11|m11))==all(m11c, q => q)&&count((m11|m11))==count(m11c, q => q), "mask m11")
+	let m13 = ne(v5, v9)
+	let m13s = map(range(0, 2), q => v5s[q]!=v9s[q])
+	let v12 = select((m13&m7), v4, v9)
+	let v12s: [f64] = map(range(0, 2), q => (m13s[q]&&m7s[q]) ? v4s[q] : v9s[q])
+	print(any((m13&m7)), all((m13&m7)), count((m13&m7)), (m13&m7)[0])
+	let m13c = map(range(0, 2), q => (m13s[q]&&m7s[q]))
+	same(any((m13&m7))==any(m13c, q => q)&&all((m13&m7))==all(m13c, q => q)&&count((m13&m7))==count(m13c, q => q), "mask m13")
+	let v14 = v4+(1.0)
+	let v14s: [f64] = map(range(0, 2), q => v4s[q]+(1.0))
+	let v15 = v6-v4
+	let v15s: [f64] = map(range(0, 2), q => v6s[q]-v4s[q])
+	let v16 = v9-v9
+	let v16s: [f64] = map(range(0, 2), q => v9s[q]-v9s[q])
+	let v17 = v4*(0.1)
+	let v17s: [f64] = map(range(0, 2), q => v4s[q]*(0.1))
+	let v18 = v2*(-1e-30)
+	let v18s: [f64] = map(range(0, 2), q => v2s[q]*(-1e-30))
+	let v19 = v18+v2
+	let v19s: [f64] = map(range(0, 2), q => v18s[q]+v2s[q])
+	let v20 = abs(v15)
+	let v20s: [f64] = map(range(0, 2), q => abs(v15s[q]))
+	let m22 = ge(v9, v17)
+	let m22s = map(range(0, 2), q => v9s[q]>=v17s[q])
+	let v21 = select(m22, v16, v2)
+	let v21s: [f64] = map(range(0, 2), q => m22s[q] ? v16s[q] : v2s[q])
+	print(any(m22), all(m22), count(m22), m22[0])
+	let m22c = map(range(0, 2), q => m22s[q])
+	same(any(m22)==any(m22c, q => q)&&all(m22)==all(m22c, q => q)&&count(m22)==count(m22c, q => q), "mask m22")
+	same(show_f64([v2[0], v2[1]])==show_f64(v2s), "v2")
+	print(show_f64(v2s))
+	same(show_f64([v4[0], v4[1]])==show_f64(v4s), "v4")
+	print(show_f64(v4s))
+	same(show_f64([v5[0], v5[1]])==show_f64(v5s), "v5")
+	print(show_f64(v5s))
+	same(show_f64([v6[0], v6[1]])==show_f64(v6s), "v6")
+	print(show_f64(v6s))
+	same(show_f64([v9[0], v9[1]])==show_f64(v9s), "v9")
+	print(show_f64(v9s))
+	same(show_f64([v10[0], v10[1]])==show_f64(v10s), "v10")
+	print(show_f64(v10s))
+	same(show_f64([v12[0], v12[1]])==show_f64(v12s), "v12")
+	print(show_f64(v12s))
+	same(show_f64([v14[0], v14[1]])==show_f64(v14s), "v14")
+	print(show_f64(v14s))
+	same(show_f64([v15[0], v15[1]])==show_f64(v15s), "v15")
+	print(show_f64(v15s))
+	same(show_f64([v16[0], v16[1]])==show_f64(v16s), "v16")
+	print(show_f64(v16s))
+	same(show_f64([v17[0], v17[1]])==show_f64(v17s), "v17")
+	print(show_f64(v17s))
+	same(show_f64([v18[0], v18[1]])==show_f64(v18s), "v18")
+	print(show_f64(v18s))
+	same(show_f64([v19[0], v19[1]])==show_f64(v19s), "v19")
+	print(show_f64(v19s))
+	same(show_f64([v20[0], v20[1]])==show_f64(v20s), "v20")
+	print(show_f64(v20s))
+	same(show_f64([v21[0], v21[1]])==show_f64(v21s), "v21")
+	print(show_f64(v21s))
+}
+
+fn main() {
+	run()
+}
