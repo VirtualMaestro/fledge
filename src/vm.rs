@@ -703,7 +703,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.emit(if t == KU64 { I::LdX64(d, a, i) } else { I::LdX(d, a, i, t) });
                 d
             }
-            EK::Call(n, _, args, Callee::User(_)) if late_change(n, args) => {
+            EK::Call(_, _, args, Callee::User(f)) if late_change(self.c.p, *f, args) => {
                 let d = self.into(d);
                 self.fallback(e, d);
                 d

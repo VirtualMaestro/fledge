@@ -1792,11 +1792,11 @@ impl<'a> G<'_, 'a> {
     /// The place `pl` after `r` ran, which may have removed the item or the key or put another value there.
     fn again(&mut self, pl: Place, r: &Expr, line: usize) -> Place {
         match pl {
-            Place::Item(a, i, o, t) if !r.is_quiet() => {
+            Place::Item(a, i, o, t) if !r.is_quiet(self.p) => {
                 let i = self.index(Mem::Header, a, i, line);
                 Place::Item(a, i, o, t)
             }
-            Place::Entry(m, k, t, _, o) if !r.is_quiet() => {
+            Place::Entry(m, k, t, _, o) if !r.is_quiet(self.p) => {
                 let p = self.map_at(m, k, &t, line);
                 let b = self.load(Mem::Item, I, p, 0);
                 Place::Entry(m, k, t, b, o)
@@ -3159,7 +3159,7 @@ impl<'a> G<'_, 'a> {
             let pl = self.place(&args[0]);
             let i = self.expr(&args[1]);
             let vs = self.ev(&args[2]);
-            let after = if args[1].is_quiet() { &args[2] } else { &args[1] };
+            let after = if args[1].is_quiet(self.p) { &args[2] } else { &args[1] };
             let pl = self.again(pl, after, args[0].sp.line);
             let end = self.b.create_block();
             for (k, f) in fs.iter().enumerate() {

@@ -1012,9 +1012,10 @@ unsafe fn at<K: Kd>(x: V, i: V, line: i64) -> P {
 }
 /// `u.pos + step(u)`, `u.pos.xy = turn(u)`: a call of the prelude of shaders whose later arguments may change the vector
 /// that an earlier one names. Its arguments are not copied as those of other functions are.
-pub fn late_change(n: &str, args: &[Expr]) -> bool {
-    n.starts_with("shader_") && args.len() > 1 && matches!(args[0].k, EK::Field(..) | EK::Index(..)) && args[1..].iter().any(|x| !x.is_quiet())
-        || n.starts_with("shader_") && args.len() > 2 && matches!(args[1].k, EK::Field(..) | EK::Index(..)) && !args[2].is_quiet()
+pub fn late_change(p: &Prog, f: usize, args: &[Expr]) -> bool {
+    let vectors = p.funcs[f].name.starts_with("shader_") && p.funcs[f].sp.e == 0;
+    let last = if vectors { args.iter().rposition(|x| !x.is_quiet(p)) } else { None };
+    last.is_some_and(|k| args[..k].iter().any(|x| matches!(x.k, EK::Field(..) | EK::Index(..))))
 }
 fn load_item<K: Kd>(a: O, i: O, ln: i64) -> E {
     pair!(a, i, |m, x, i| unsafe { K::ld(at::<K>(x, i, ln)) })
@@ -1942,7 +1943,7 @@ impl<'a> C<'a> {
         }
         path.reverse();
         let item = matches!(&root.k, EK::Index(..)) && self.p.value(&root.ty).is_some();
-        (r.iter().any(|x| !x.is_quiet()) && (item || !path.is_empty() && self.p.value(&root.ty).is_none())).then_some((root, path))
+        (r.iter().any(|x| !x.is_quiet(self.p)) && (item || !path.is_empty() && self.p.value(&root.ty).is_none())).then_some((root, path))
     }
 
     /// The place of `value_place`: first the two values that find it (an object, or an array or map and its key), then how
@@ -2014,7 +2015,7 @@ impl<'a> C<'a> {
         let a: Vec<E> = (0..args.len())
             .map(|k| {
                 let x = self.expr(&args[k]);
-                let late = args[k + 1..].iter().any(|x| !x.is_quiet());
+                let late = args[k + 1..].iter().any(|x| !x.is_quiet(self.p));
                 match plan(self.p, &args[k].ty).filter(|_| late && !stores && matches!(args[k].k, EK::Field(..) | EK::Index(..))) {
                     Some(pl) => Box::new(move |m: &mut M| unsafe { copy_plan(&pl, ptr(x(m))) as usize as V }) as E,
                     None => x,
@@ -2606,7 +2607,7 @@ impl<'a> C<'a> {
                     call_c(&x, addr, &v[..a.len()], ln, r.as_deref())
                 })
             }
-            EK::Call(n, _, args, Callee::User(f)) if late_change(n, args) => self.vector_call(n, *f, args, ln),
+            EK::Call(n, _, args, Callee::User(f)) if late_change(self.p, *f, args) => self.vector_call(n, *f, args, ln),
             EK::Call(_, _, args, Callee::User(f)) if crate::trace() => {
                 // the same, with the line of the call for traces
                 let f = *f;

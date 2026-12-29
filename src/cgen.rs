@@ -1912,7 +1912,7 @@ impl<'a> C<'a> {
 
     /// The place `e`, and the line that finds it again when one of `after` may have changed it, see `lval_again`.
     fn lval_for(&mut self, e: &Expr, after: &[Expr]) -> (String, Option<String>) {
-        if after.iter().all(|x| x.is_quiet()) { (self.lval(e), None) } else { self.lval_again(e) }
+        if after.iter().all(|x| x.is_quiet(self.p)) { (self.lval(e), None) } else { self.lval_again(e) }
     }
     /// `lval` for a store whose value may change what is there. A field of a value struct in an array or a map: also the
     /// line that looks for that item or key again.
@@ -1940,8 +1940,9 @@ impl<'a> C<'a> {
                 let av = self.expr(a);
                 let iv = self.index(i);
                 let check = |len: &str| format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t){len}, 0)) tn_panic(1, {ln}, {iv}, {len});");
-                let check = self.head(&av).map_or_else(|| check(&format!("{av}->len")), |h| check(&format!("l{h}")));
-                (self.item_at(&av, &iv, self.p.place(e), ln), Some(check))
+                // nothing in the loop changes the length of an array whose length is kept
+                let check = self.head(&av).is_none().then(|| check(&format!("{av}->len")));
+                (self.item_at(&av, &iv, self.p.place(e), ln), check)
             }
             _ => (self.lval(e), None),
         }

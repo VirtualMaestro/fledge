@@ -135,4 +135,49 @@ test "parts of a vector" {
 	assert sum.x==3.0&&w.at.x==6.0
 }
 
+// Whether a function changes something is seen from what it does, not from its name.
+fn shader_new(w: W) -> int = new(w)
+
+fn deep(w: W, n: int) -> int = n==0 ? new(w) : deep(w, n-1)
+
+fn half(v: vec3) -> vec3 {
+	var h = v
+	h.x *= 0.5
+	h.yz *= 0.5
+	return h
+}
+
+test "functions that only seem to compute" {
+	let w = full()
+	w.m["a"].a = shader_new(w)
+	assert w.m["a"].a==1&&w.m["a"].b==0.5
+	let v = full()
+	v.m["a"].a = deep(v, 3)
+	assert v.m["a"].a==1&&v.m["a"].b==0.5
+	let f: fn(W) -> int = x => new(x)
+	let u = full()
+	u.m["a"].a = f(u)
+	assert u.m["a"].a==1&&u.m["a"].b==0.5
+	u.at = vec3(2.0, 4.0, 6.0)
+	u.at.xy = half(u.at).yz
+	assert u.at.x==2.0&&u.at.y==3.0&&u.at.z==6.0
+}
+
+struct Columns {
+	a, b: vec4
+}
+
+fn bump(c: Columns) -> f32 {
+	c.a.x = 51.0
+	c.b.x = 52.0
+	return 2.0
+}
+
+test "every part of a matrix is read in its turn" {
+	let c = Columns { a: vec4(2.0), b: vec4(3.0) }
+	assert mat4(vec4(1.0), vec4(2.0), c.b, vec4(bump(c)))[2].x==3.0
+	c.a = vec4(2.0)
+	assert mat4(vec4(1.0), c.a, vec4(2.0), vec4(bump(c)))[1].x==2.0
+}
+
 fn main() {}
