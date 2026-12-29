@@ -1,0 +1,111 @@
+// The questions of moves_model.py, each a line; the answers of packages/spatial (cells.swept, motion, voxels, bricks) and
+// of packages/geometry (distance).
+use bricks
+use bvh
+use cells
+use distance
+use motion
+use rays
+use spatial
+use voxels
+
+fn need[T](x: T?) -> T {
+	assert x!=none
+	while true {
+		if let v = x { return v }
+	}
+}
+
+fn show(name: str, ids: [long]) {
+	print(name+" "+join(map(ids, i => str(i)), " "))
+}
+
+fn box(n: [str], at: int) -> spatial.Box {
+	return spatial.box(long(n[at]), long(n[at+1]), long(n[at+2]), long(n[at+3]), long(n[at+4]), long(n[at+5]))
+}
+
+fn point(n: [str], at: int) -> spatial.Point {
+	return spatial.Point { x: long(n[at]), y: long(n[at+1]), z: long(n[at+2]) }
+}
+
+fn told(out: [str], x: str) -> bool {
+	push(out, x)
+	return false
+}
+
+fn main() {
+	var c = need(cells.cells(1))
+	var movers: [motion.Mover] = []
+	var m = need(motion.motion([]))
+	var t = need(voxels.tree(1, []))
+	var b = bricks.bricks[int](-1)
+	var s = need(distance.surface([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], [0, 1, 2]))
+	for line in split(trim(read_file(args()[0])), "\n") {
+		let n = split(line, " ")
+		let k = n[0]
+		if k=="cells" {
+			c = need(cells.cells(long(n[1])))
+		} else if k=="put" {
+			assert cells.put(c, long(n[1]), box(n, 2))
+		} else if k=="swept" {
+			show("swept", cells.swept(c, point(n, 1), point(n, 4), point(n, 7)))
+		} else if k=="movers" {
+			movers = []
+		} else if k=="mover" {
+			push(movers, motion.Mover { id: long(n[1]), from: box(n, 2), to: box(n, 8) })
+		} else if k=="motion" {
+			m = need(motion.motion(movers))
+		} else if k=="at" {
+			show("at", motion.at(m, box(n, 3), int(n[1]), int(n[2])))
+		} else if k=="during" {
+			show("during", motion.during(m, box(n, 1)))
+			show("near", motion.near(m, box(n, 1)))
+		} else if k=="mray" {
+			let r = rays.Ray { x: f64(n[3]), y: f64(n[4]), z: f64(n[5]), dx: f64(n[6]), dy: f64(n[7]), dz: f64(n[8]), least: f64(n[9]), most: f64(n[10]) }
+			if let h = motion.ray(m, r, int(n[1]), int(n[2])) { print($"mray {h.id} {h.distance}") } else { print("mray none") }
+		} else if k=="voxels" {
+			let list: [voxels.Voxel] = []
+			for i in 0..(len(n)-2)/4 { push(list, voxels.Voxel { x: int(n[2+i*4]), y: int(n[3+i*4]), z: int(n[4+i*4]), value: int(n[5+i*4]) }) }
+			t = need(voxels.tree(int(n[1]), list))
+			let out: [str] = []
+			let count = voxels.each(t, (x, y, z, v) => push(out, $"{x},{y},{z},{v}"))
+			print($"voxels {count} {join(out, " ")}")
+		} else if k=="voxel" {
+			let v = voxels.value(t, int(n[1]), int(n[2]), int(n[3]))
+			if let x = v { print($"voxel {x}") } else {
+				print($"voxel none {voxels.place(t, int(n[1]), int(n[2]), int(n[3]))}")
+			}
+		} else if k=="vray" {
+			let f = map(n[1..], x => f32(f64(x)))
+			let r = voxels.Ray { x: f[0], y: f[1], z: f[2], along_x: f[3], along_y: f[4], along_z: f[5], from: f[6], to: f[7] }
+			if let h = voxels.ray(t, r) { print($"vray {h.x} {h.y} {h.z} {h.value} {h.t}") } else { print("vray none") }
+		} else if k=="bricks" {
+			b = bricks.bricks[int](-1)
+		} else if k=="set" {
+			print($"set {bricks.set(b, bricks.cell(int(n[1]), int(n[2]), int(n[3])), int(n[4]))} {b.count}")
+		} else if k=="erase" {
+			print($"erase {bricks.erase(b, bricks.cell(int(n[1]), int(n[2]), int(n[3])))} {b.count}")
+		} else if k=="value" {
+			let q = bricks.cell(int(n[1]), int(n[2]), int(n[3]))
+			print($"value {bricks.value(b, q)} {bricks.filled(b, q)}")
+		} else if k=="inside" {
+			let out: [str] = []
+			let count = bricks.within(b, bricks.cell(int(n[1]), int(n[2]), int(n[3])), bricks.cell(int(n[4]), int(n[5]), int(n[6])), (q, v) => push(out, $"{q.x},{q.y},{q.z},{v}"))
+			print($"inside {count} {join(out, " ")}")
+		} else if k=="bray" {
+			let f = map(n[1..], x => f64(x))
+			let out: [str] = []
+			let end = bricks.ray(b, bricks.Ray { x: f[0], y: f[1], z: f[2], along_x: f[3], along_y: f[4], along_z: f[5], from: f[6], to: f[7] }, 100000, (q, v, near, far) => told(out, $"{q.x},{q.y},{q.z},{v},{near},{far}"))
+			let name = match end { Done => "done", Stopped => "stopped", TooLong => "long", Wrong => "wrong" }
+			print($"bray {name} {join(out, " ")}")
+		} else if k=="surface" {
+			let count = int(n[1])
+			s = need(distance.surface(map(n[2..2+count*3], x => f64(x)), map(n[2+count*3..], x => int(x))))
+		} else if k=="signed" {
+			if let d = distance.signed(s, f64(n[1]), f64(n[2]), f64(n[3])) { print($"signed {d}") } else { print("signed none") }
+		} else if k=="grid" {
+			let g = distance.Grid { x: f64(n[1]), y: f64(n[2]), z: f64(n[3]), step: f64(n[4]), nx: int(n[5]), ny: int(n[6]), nz: int(n[7]), near: 0.0, most: 1000000000 }
+			if let v = distance.grid(s, g) { print("grid "+join(map(v, x => str(x)), " ")) } else { print("grid none") }
+		}
+	}
+}
