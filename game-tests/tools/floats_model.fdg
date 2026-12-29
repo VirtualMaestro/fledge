@@ -1,0 +1,27 @@
+use encoding
+
+fn main() {
+	for l in split(read_file(args()[0]), "\n") {
+		if l=="" { continue }
+		let p = split(l, " ")
+		let x = encoding.f64_from_bits(u64(long(p[1])))
+		match p[0] {
+			"s" => {
+				let y = f32(x)
+				print($"{x} {y} {f64(y)} {int(x)} {long(x)} {u64(x)} {i128(x)} {u128(x)}")
+			}
+			"p" => print($"{long(encoding.f64_bits(f64(p[2])))} {f64(f32(p[2]))}")
+			"i" => {
+				let k = i128(p[2])
+				let n = long(p[3])
+				print($"{f64(k)} {f32(k)} {f64(n)} {f32(n)} {f64(u64(n))} {f32(u64(n))} {f32(int(n>>32))}")
+			}
+			_ => {
+				let y = encoding.f64_from_bits(u64(long(p[2])))
+				let a = f32(x)
+				let b = f32(y)
+				print($"{x+y} {x-y} {x*y} {x/y} {a+b} {a-b} {a*b} {a/b} {sqrt(abs(x))} {sqrt(abs(a))} {floor(x)} {floor(a)} {min(x, y)} {max(a, b)} {x<y} {a>=b} {x==y}")
+			}
+		}
+	}
+}

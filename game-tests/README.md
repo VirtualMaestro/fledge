@@ -195,6 +195,9 @@ and `tools/time_model.fdg` with `time_model.py` (dates in eight time zones).
 `collections_model.py`, `simd_fuzz.py`, `vector_model.py` and `audio_model.py` (numpy) found nothing either; `image_model.py` (Pillow) found
 that `paste` and `resize` darken the edges of transparent pictures (branch `fix-image-alpha`).
 
+`numbers_model.py` (all integer types, `checked`, `unchecked`, `--release` for UBSan) is right for 22,000 expressions. `floats_model.py`
+(numpy) found that some powers of two do not print as the shortest text (branch `fix-shortest-text`). `fmt_fuzz.py` found nothing.
+
 `tools/setter_fuzz.py` calls many functions that only store into their parameter; `tools/growth_fuzz.sh COMPILER SEED` prints how many
 bytes a round such a program keeps while its live data stays as large, and `tools/reduce_growth.py` makes the program smaller.
 `tools/contracts_fuzz.py FLEDGE SEED COUNT`: stores that break invariants through names, items, calls and loops, against a model: 10,000
