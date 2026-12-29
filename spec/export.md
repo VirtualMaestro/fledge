@@ -105,9 +105,10 @@ value that a call gives stays valid during the next call on the same thread, so 
 freed when the call after that one starts. The header says so above each function that gives one. Copy what you
 keep longer, or use `keep` below.
 
-A call that gives a number, bool or nothing frees what it made when it returns, and what earlier calls gave stays valid.
+A call that gives a number, bool, struct without `ptr` or nothing frees what it made when it returns, and what earlier
+calls gave stays valid.
 Such calls are cheap: about 8 ns, 13 ns with an array parameter, of which 3 ns are the `setjmp` of the C library
-(x86-64, Linux, gcc).
+(x86-64, Linux, gcc). A function of only arithmetic on `long` and `f64`, which cannot stop, takes about 1 ns.
 
 - `physics_keep()`: everything calls on this thread gave so far stays, until `physics_thread_end()`.
   For a function value that C stores, as a callback of an engine: make it, then keep.
