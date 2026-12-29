@@ -9700,9 +9700,11 @@ static int tn_foreign(const void *p) {
 #ifndef __wasi__ // the playground has no embed.rs: no signals, no second stack
 // Machine code of an embedded program stops with an illegal instruction at the places in its trap table; the
 // handler turns them into runtime errors as tn_init's does, and leaves other ones to the handler of the host.
+// A call catches them, or on its own thread the handler of a server that the program started.
+#define TN_CAUGHT (tn_catching || tn_guard)
 #ifdef _WIN32
 static LONG CALLBACK tn_embed_exception(EXCEPTION_POINTERS *e) {
-    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && tn_catching) tn_trap_at((char *)TN_WIN_PC(e), 0);
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && TN_CAUGHT) tn_trap_at((char *)TN_WIN_PC(e), 0);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 TN void tn_embed_traps(void) {
@@ -9723,7 +9725,7 @@ static void tn_embed_ill(int s, siginfo_t *i, void *u) {
 #else
     char *pc = i->si_addr;
 #endif
-    if (tn_catching && tn_trap_at(pc, u)) return;
+    if (TN_CAUGHT && tn_trap_at(pc, u)) return;
     // not ours: as the host would have it
     if (tn_host_ill.sa_flags & SA_SIGINFO) { if (tn_host_ill.sa_sigaction) { tn_host_ill.sa_sigaction(s, i, u); return; } }
     else if (tn_host_ill.sa_handler != SIG_DFL && tn_host_ill.sa_handler != SIG_IGN) { tn_host_ill.sa_handler(s); return; }
@@ -9738,6 +9740,15 @@ TN void tn_embed_traps(void) {
     sigaction(SIGILL, &sa, &tn_host_ill);
 }
 #endif
+// The program that runs now starts a server, whose threads run its code after the call too: its table stays. Without room
+// for one more table every program counts as kept. Both run inside a call or in fledge_free, see ONE in embed.rs.
+TN int32_t tn_embed_kept(const char *t) {
+    int n = __atomic_load_n(&tn_n_more_traps, __ATOMIC_ACQUIRE);
+    if (n == TN_MORE_TRAPS) return 1;
+    while (n--) if (tn_more_traps[n] == t) return 1;
+    return 0;
+}
+TN void tn_embed_keep_traps(void) { if (!tn_embed_kept(tn_traps)) tn_add_traps(tn_traps); }
 TN const char *tn_embed_set_traps(const char *t) { const char *old = tn_traps; tn_traps = t; return old; }
 
 #endif // __wasi__
