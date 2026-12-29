@@ -2489,8 +2489,9 @@ impl<'a> Walk<'a> {
         self.regions.contains(&l) && self.new_result(e) && movable(self.p, self.facts.values(), &e.ty)
     }
     fn keeps_as_is(&self, e: &Expr, l: *const Stmt) -> bool {
-        // a str is copied, an objc.id and a handle get a reference of the older arena (tn_keep_obj, tn_keep_handle)
-        if scalar(&e.ty) || e.ty == Ty::Str || e.ty == Ty::Obj || e.ty.counted() {
+        // a str and a value struct are copied, an objc.id and a handle get a reference of the older arena (tn_keep_obj,
+        // tn_keep_handle)
+        if scalar(&e.ty) || plain(&e.ty, self.facts.values()) || e.ty == Ty::Str || e.ty == Ty::Obj || e.ty.counted() {
             return true;
         }
         match &e.k {
