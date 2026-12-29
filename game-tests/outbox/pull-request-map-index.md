@@ -19,4 +19,6 @@ gives `FDG0006 only arrays, maps and strings can be indexed, found mat4`. With `
 
 `tests/ok/lanes_in_items.fdg` has these forms. For the other 1,133 `.fdg` files of the repository `check` says the same as before.
 
+The branch contains the commit of `fix-lane-writes` (#131): stores like `cs[z].view[i].y = x`, which compile now, need it.
+
 Cheers
