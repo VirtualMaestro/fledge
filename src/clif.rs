@@ -702,13 +702,14 @@ fn field_leaves(p: &Prog, s: usize, f: usize) -> std::ops::Range<usize> {
 }
 
 /// Where a value struct is: in variables, or in memory that may move (an item of an array, found again with its
-/// checked index; offset in the item, type of the item), or in memory that stays (a field of a shared struct, a
-/// value in a map).
+/// checked index; offset in the item, type of the item), or in memory that stays (a field of a shared struct), or in a
+/// map (map, key, type of the key, the value found; offset in the value).
 #[derive(Clone)]
 enum Place {
     Vars(Vec<Variable>),
     Item(Value, Value, i32, Ty),
     Mem(Mem, Value, i32),
+    Entry(Value, Value, Ty, Value, i32),
 }
 
 /// Kinds of memory that never overlap, so that writing an item does not make Cranelift reload a length.
@@ -1766,7 +1767,7 @@ impl<'a> G<'_, 'a> {
                 let kv = self.expr(k);
                 let p = self.map_at(m, kv, &k.ty, e.sp.line);
                 let b = self.load(Mem::Item, I, p, 0);
-                Place::Mem(Mem::Item, b, 0)
+                Place::Entry(m, kv, k.ty.clone(), b, 0)
             }
             EK::Index(a, i) => {
                 let t = self.p.place(e).clone();
@@ -1785,6 +1786,22 @@ impl<'a> G<'_, 'a> {
             Place::Vars(v) => Place::Vars(v[field_leaves(self.p, s, f)].to_vec()),
             Place::Item(a, i, o, t) => Place::Item(a, i, o + off, t),
             Place::Mem(m, p, o) => Place::Mem(m, p, o + off),
+            Place::Entry(m, k, t, b, o) => Place::Entry(m, k, t, b, o + off),
+        }
+    }
+    /// The place `pl` after `r` ran, which may have removed the item or the key or put another value there.
+    fn again(&mut self, pl: Place, r: &Expr, line: usize) -> Place {
+        match pl {
+            Place::Item(a, i, o, t) if !r.is_quiet() => {
+                let i = self.index(Mem::Header, a, i, line);
+                Place::Item(a, i, o, t)
+            }
+            Place::Entry(m, k, t, _, o) if !r.is_quiet() => {
+                let p = self.map_at(m, k, &t, line);
+                let b = self.load(Mem::Item, I, p, 0);
+                Place::Entry(m, k, t, b, o)
+            }
+            pl => pl,
         }
     }
     /// Memory of a place, found again for an item.
@@ -1795,6 +1812,7 @@ impl<'a> G<'_, 'a> {
                 (Mem::Item, p, *o)
             }
             Place::Mem(m, p, o) => (*m, *p, *o),
+            Place::Entry(_, _, _, b, o) => (Mem::Item, *b, *o),
             Place::Vars(_) => unreachable!(),
         }
     }
@@ -3092,6 +3110,7 @@ impl<'a> G<'_, 'a> {
                 _ => {
                     let pl = self.place(l);
                     let vs = self.vexpr(r);
+                    let pl = self.again(pl, r, ln);
                     self.put(&pl, &t, &vs);
                 }
             }
@@ -3106,6 +3125,7 @@ impl<'a> G<'_, 'a> {
             }
             None => self.stored(r, &t),
         };
+        let pl = self.again(pl, r, ln);
         self.put(&pl, &t, &[v]);
     }
     /// The prelude functions that change a vector or matrix in place (shader/lower.rs): code here changes the
@@ -3122,11 +3142,13 @@ impl<'a> G<'_, 'a> {
         if rest.starts_with("assign_") {
             let pl = self.place(&args[0]);
             let vs = self.vexpr(&args[1]);
+            let pl = self.again(pl, &args[1], args[0].sp.line);
             self.put(&pl, &args[0].ty, &vs);
         } else if rest.starts_with("set_") {
             let lanes: Vec<usize> = rest.rsplit('_').next().unwrap().chars().map(lane).collect();
             let pl = self.place(&args[0]);
             let vs = self.ev(&args[1]);
+            let pl = self.again(pl, &args[1], args[0].sp.line);
             for (k, f) in lanes.into_iter().enumerate() {
                 let x = pl.clone();
                 let p = self.sub(x, si, f);
@@ -3137,6 +3159,8 @@ impl<'a> G<'_, 'a> {
             let pl = self.place(&args[0]);
             let i = self.expr(&args[1]);
             let vs = self.ev(&args[2]);
+            let after = if args[1].is_quiet() { &args[2] } else { &args[1] };
+            let pl = self.again(pl, after, args[0].sp.line);
             let end = self.b.create_block();
             for (k, f) in fs.iter().enumerate() {
                 let last = k + 1 == fs.len();

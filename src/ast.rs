@@ -949,15 +949,22 @@ pub fn op_range(op: Op, ty: &Ty, l: Rg, r: Rg) -> Rg {
 impl Expr {
     /// True when evaluating this cannot call user code or change the size of an array or map.
     pub fn is_simple(&self) -> bool {
+        self.simple(false)
+    }
+    /// The same, but the functions of vectors in the prelude of shaders, which only compute, count as harmless too.
+    pub fn is_quiet(&self) -> bool {
+        self.simple(true)
+    }
+    fn simple(&self, vectors: bool) -> bool {
         match &self.k {
             EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
-            EK::Bin(_, l, r) | EK::Index(l, r) => l.is_simple() && r.is_simple(),
-            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => x.is_simple(),
+            EK::Bin(_, l, r) | EK::Index(l, r) => l.simple(vectors) && r.simple(vectors),
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => x.simple(vectors),
             EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Match(_) | EK::Known | EK::Generic(..) => false,
             EK::Closure(..) | EK::CallFn(..) | EK::Fmt(_) => false,
-            EK::Cap(x, _) => x.is_simple(),
-            EK::Variant(_, _, a) => a.iter().all(|x| x.is_simple()),
-            EK::Fun(_, body) => body.is_simple(),
+            EK::Cap(x, _) => x.simple(vectors),
+            EK::Variant(_, _, a) => a.iter().all(|x| x.simple(vectors)),
+            EK::Fun(_, body) => body.simple(vectors),
             // a whitelist: a new built-in counts as harmful until it is added here
             EK::Call(_, _, a, Callee::Builtin(b)) => {
                 matches!(
@@ -967,7 +974,11 @@ impl Expr {
                         | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
                         | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy | B::Hash
                         | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat | B::Wrap | B::Checked
-                ) && a.iter().all(|x| x.is_simple())
+                ) && a.iter().all(|x| x.simple(vectors))
+            }
+            EK::Call(n, _, a, Callee::User(_)) if vectors => {
+                let Some(f) = n.strip_prefix("shader_") else { return false };
+                !["set_", "put_", "assign_", "x_", "rq_", "at_"].iter().any(|x| f.starts_with(x)) && a.iter().all(|x| x.simple(vectors))
             }
             EK::Call(..) => false,
         }

@@ -1,0 +1,138 @@
+// The right side of a store writes the same place: `x += f()` keeps what was there before f, and a field of a value struct
+// or a part of a vector is stored into the value that is there after f, in every mode (spec/values.md, Order).
+value struct V {
+	a: int
+	b: f64
+}
+
+value struct N {
+	v: V
+	c: int
+}
+
+struct P {
+	n: N
+	x: f64
+}
+
+struct W {
+	v: V
+	vs: [V]
+	ps: [P]
+	xs: [f64]
+	x: f64
+	m: {str: V}
+	at: vec3
+	path: [vec3]
+	named: {str: vec3}
+}
+
+fn new(w: W) -> int {
+	w.v = V { a: 100, b: 0.5 }
+	w.vs[1] = V { a: 200, b: 0.5 }
+	w.ps[1].n = N { v: V { a: 300, b: 0.5 }, c: 7 }
+	w.m["a"] = V { a: 400, b: 0.5 }
+	return 1
+}
+
+fn move(w: W) -> f32 {
+	w.at = vec3(6.0)
+	w.path[0] = vec3(7.0)
+	w.named["a"] = vec3(8.0)
+	return 1.0
+}
+
+fn many(w: W) -> int {
+	for i in 0..1000 { w.m[str(i)] = V { a: i, b: 0.0 } }
+	return 1
+}
+
+fn add(w: W) -> f64 {
+	w.x += 4.0
+	w.xs[1] += 4.0
+	return 0.5
+}
+
+fn grow(w: W) -> int {
+	for i in 0..100 { push(w.vs, V { a: i, b: 0.0 }) }
+	return 2
+}
+
+fn make() -> W = W { v: V { a: 1, b: 2.5 }, vs: [V { a: 1, b: 1.0 }, V { a: 2, b: 2.0 }], ps: [], xs: [0.25, 1.25], x: 1.5, m: {"a": V { a: 4, b: 4.5 }}, at: vec3(1.0, 2.0, 3.0), path: [vec3(4.0), vec3(5.0)], named: {"a": vec3(3.0)} }
+
+fn full() -> W {
+	let w = make()
+	for i in 0..2 { push(w.ps, P { n: N { v: V { a: i, b: 1.5 }, c: i }, x: 0.0 }) }
+	return w
+}
+
+test "an f64 field and item" {
+	let w = full()
+	w.x += add(w)
+	assert w.x==2.0
+	w.x -= add(w)
+	assert w.x==1.5
+	w.xs[1] += add(w)
+	assert w.xs[1]==9.75
+	w.x = w.x+add(w)
+	assert w.x==6.0
+}
+
+test "a field of a value" {
+	let w = full()
+	w.v.a = new(w)+5
+	assert w.v.a==6&&w.v.b==0.5
+	w.v.a += new(w)
+	assert w.v.a==7&&w.v.b==0.5
+	w.v.b += f64(new(w))
+	assert w.v.a==100&&w.v.b==1.5
+}
+
+test "a value in an array" {
+	let w = full()
+	w.vs[1].a = new(w)
+	assert w.vs[1].a==1&&w.vs[1].b==0.5
+	w.vs[new(w)].a += new(w)
+	assert w.vs[1].a==201
+	w.vs[0].a += grow(w)
+	assert w.vs[0].a==3&&len(w.vs)==102
+}
+
+test "a value in a value" {
+	let w = full()
+	w.ps[1].n.v.a += new(w)
+	assert w.ps[1].n.v.a==2&&w.ps[1].n.v.b==0.5&&w.ps[1].n.c==7
+	w.ps[1].n.v = V { a: new(w), b: 7.5 }
+	assert w.ps[1].n.v.a==1&&w.ps[1].n.v.b==7.5&&w.ps[1].n.c==7
+	w.ps[1].n.c = new(w)
+	assert w.ps[1].n.c==1&&w.ps[1].n.v.a==300
+}
+
+test "a value in a map" {
+	let w = full()
+	w.m["a"].a = new(w)
+	assert w.m["a"].a==1&&w.m["a"].b==0.5
+	w.m["a"].a += new(w)
+	assert w.m["a"].a==2&&w.m["a"].b==0.5
+	w.m["a"].a += many(w)
+	assert w.m["a"].a==3&&len(w.m)==1001
+}
+
+test "parts of a vector" {
+	let w = full()
+	w.at.x = move(w)
+	assert w.at.x==1.0&&w.at.y==6.0
+	w.path[0].x += move(w)
+	assert w.path[0].x==8.0&&w.path[0].y==7.0
+	w.path[0].yz = vec2(move(w))
+	assert w.path[0].x==7.0&&w.path[0].y==1.0&&w.path[0].z==1.0
+	w.named["a"].x -= move(w)
+	assert w.named["a"].x==7.0&&w.named["a"].y==8.0
+	w.at = vec3(1.0, 2.0, 3.0)
+	w.at += vec3(move(w))
+	assert w.at.x==2.0&&w.at.z==4.0
+	let sum = w.at+vec3(move(w))
+	assert sum.x==3.0&&w.at.x==6.0
+}
+
+fn main() {}

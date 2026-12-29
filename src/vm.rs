@@ -703,6 +703,11 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.emit(if t == KU64 { I::LdX64(d, a, i) } else { I::LdX(d, a, i, t) });
                 d
             }
+            EK::Call(n, _, args, Callee::User(_)) if late_change(n, args) => {
+                let d = self.into(d);
+                self.fallback(e, d);
+                d
+            }
             EK::Call(_, _, args, Callee::User(f)) if self.c.p.funcs[*f].ext.is_none() => {
                 let f = *f;
                 let base = self.top as R;
@@ -1246,8 +1251,15 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let Ty::Struct(st) = x.ty else { unreachable!() };
                 let (off, t) = (self.c.p.structs[st].at.off[*i] as u32, self.c.p.structs[st].tys[*i].clone());
                 let k = kind(&t);
+                if let Some((root, path)) = self.c.value_place(x, std::slice::from_ref(r)) {
+                    if matches!(&root.k, EK::Index(a, _) if matches!(a.ty, Ty::Map(..)) && self.c.p.value(&root.ty).is_some()) {
+                        return self.tree(s);
+                    }
+                    return self.assign_value(root, &path, (off, &t), op, r, line);
+                }
                 let x = self.object(x);
-                if let (Some(op @ (Op::Add | Op::Sub)), Ty::Float, Ty::Float) = (op, &t, &r.ty) {
+                // what `r` writes there itself is lost: one step only when it cannot write
+                if let (Some(op @ (Op::Add | Op::Sub)), Ty::Float, Ty::Float, true) = (op, &t, &r.ty, r.is_simple()) {
                     let v = self.ex_as(r, None, true);
                     self.line = line;
                     self.emit(if op == Op::Add { I::AddFF(x, off, v) } else { I::SubFF(x, off, v) });
@@ -1271,7 +1283,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let t = self.c.p.place(l).clone();
                 let k = kind(&t);
                 let (a, i) = (self.ex(a, None), self.ex(i, None));
-                if let (Some(Op::Add), Ty::Float, Ty::Float) = (op, &t, &r.ty) {
+                if let (Some(Op::Add), Ty::Float, Ty::Float, true) = (op, &t, &r.ty, r.is_simple()) {
                     if !pure(r) {
                         // the index is checked before the value is made, as in machine code
                         let old = self.tmp();
@@ -1302,6 +1314,42 @@ impl<'c, 'a> Bc<'c, 'a> {
         }
     }
     /// `d = old op r`, all of type `ty`.
+    /// `root.path.field = r`, where the last struct is a value and `r` may put another one in its place, see `value_place`.
+    fn assign_value(&mut self, root: &Expr, path: &[usize], (off, t): (u32, &Ty), op: Option<Op>, r: &Expr, line: u32) {
+        let k = kind(t);
+        let (a, i) = match &root.k {
+            EK::Index(a, i) if self.c.p.value(&root.ty).is_some() => (self.ex(a, None), Some(self.ex(i, None))),
+            _ => (self.object(root), None),
+        };
+        let find = |s: &mut Self| {
+            s.line = line;
+            let mut at = a;
+            if let Some(i) = i {
+                at = s.tmp();
+                s.emit(I::LdX64(at, a, i));
+            }
+            for off in path {
+                let from = std::mem::replace(&mut at, s.tmp());
+                s.emit(I::LdF64(at, from, *off as u32));
+            }
+            at
+        };
+        let x = find(self);
+        let v = match op {
+            None => self.stored(r, t),
+            Some(op) => {
+                let old = self.tmp();
+                self.emit(if k == KU64 { I::LdF64(old, x, off) } else { I::LdF(old, x, off, k) });
+                let ty = if matches!(op, Op::Shl | Op::Shr) { t.val() } else { r.ty.clone() };
+                self.update(old, old, op, &ty, r, line);
+                self.fit(old, t, line);
+                old
+            }
+        };
+        let x = find(self);
+        self.emit(if k == KU64 { I::StF64(x, off, v) } else { I::StF(x, off, v, k) });
+    }
+
     fn update(&mut self, d: R, old: R, op: Op, ty: &Ty, r: &Expr, line: u32) {
         if matches!(ty, Ty::Int | Ty::Long) && matches!(op, Op::Add | Op::Sub) {
             if let Some(k) = self.small(r).and_then(|k| if op == Op::Add { Some(k) } else { k.checked_neg() }) {

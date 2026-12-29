@@ -1010,6 +1010,12 @@ unsafe fn at<K: Kd>(x: V, i: V, line: i64) -> P {
     }
     data(x).add(i as usize * K::SIZE)
 }
+/// `u.pos + step(u)`, `u.pos.xy = turn(u)`: a call of the prelude of shaders whose later arguments may change the vector
+/// that an earlier one names. Its arguments are not copied as those of other functions are.
+pub fn late_change(n: &str, args: &[Expr]) -> bool {
+    n.starts_with("shader_") && args.len() > 1 && matches!(args[0].k, EK::Field(..) | EK::Index(..)) && args[1..].iter().any(|x| !x.is_quiet())
+        || n.starts_with("shader_") && args.len() > 2 && matches!(args[1].k, EK::Field(..) | EK::Index(..)) && !args[2].is_quiet()
+}
 fn load_item<K: Kd>(a: O, i: O, ln: i64) -> E {
     pair!(a, i, |m, x, i| unsafe { K::ld(at::<K>(x, i, ln)) })
 }
@@ -1924,6 +1930,106 @@ impl<'a> C<'a> {
         }
     }
 
+    /// `x.field = r` for a value struct `x`: it lies in an object or an array, and `r` may put another value there. Then the
+    /// field of that one is meant, as in compiled code, so `x` is looked up again after `r`. Gives the object, or the item
+    /// of an array or a map, that holds `x`, and the offsets from there to `x`. None when `r` cannot do that.
+    pub fn value_place<'e>(&self, x: &'e Expr, r: &[Expr]) -> Option<(&'e Expr, Vec<usize>)> {
+        let (mut root, mut path) = (x, vec![]);
+        while let (EK::Field(y, _, _, i), Some(_)) = (&root.k, self.p.value(&root.ty)) {
+            let Ty::Struct(s) = y.ty else { break };
+            path.push(self.p.structs[s].at.off[*i] as usize);
+            root = y;
+        }
+        path.reverse();
+        let item = matches!(&root.k, EK::Index(..)) && self.p.value(&root.ty).is_some();
+        (r.iter().any(|x| !x.is_quiet()) && (item || !path.is_empty() && self.p.value(&root.ty).is_none())).then_some((root, path))
+    }
+
+    /// The place of `value_place`: first the two values that find it (an object, or an array or map and its key), then how
+    /// they find the value, before `r` and after it.
+    fn value_finder(&mut self, (root, path): (&Expr, Vec<usize>), ln: i64) -> (E, Option<E>, impl Fn(V, V) -> P + 'static) {
+        let (a, i) = match &root.k {
+            EK::Index(a, i) if self.p.value(&root.ty).is_some() => (self.expr(a), Some(self.expr(i))),
+            _ => (self.object(root), None),
+        };
+        let item = i.is_some();
+        let key = match &root.k {
+            EK::Index(a, k) if item && matches!(a.ty, Ty::Map(..)) => Some(key_str(&k.ty)),
+            _ => None,
+        };
+        let find = move |a: V, i: V| unsafe {
+            let mut p = match key {
+                Some(kind) => *(tn_map_at(ptr(a), bits(i), kind, ln) as *const P),
+                None if item => *(at::<KU64>(a, i, ln) as *const P),
+                None => ptr(a),
+            };
+            for off in &path {
+                p = *(p.add(*off) as *const P);
+            }
+            p
+        };
+        (a, i, find)
+    }
+
+    /// `root.path.field = r`, see `value_place`.
+    fn assign_value(&mut self, place: (&Expr, Vec<usize>), (off, t): (usize, Ty), op: Option<Op>, r: &Expr, ln: i64) -> S {
+        let left = matches!(r.k, EK::Match(_));
+        let (a, i, find) = self.value_finder(place, ln);
+        let new: Box<dyn Fn(&mut M, V) -> V> = match op {
+            Some(op) => self.update(op, &t, r, ln),
+            None => {
+                let v = self.stored(r, &t);
+                Box::new(move |m, _| v(m))
+            }
+        };
+        by_kind!(t, K => Box::new(move |m| {
+            let (a, i) = (a(m), i.as_ref().map_or(0, |i| i(m)));
+            let old = unsafe { K::ld(find(a, i).add(off)) };
+            let v = new(m, old);
+            if left && m.pend != Flow::Next {
+                return std::mem::replace(&mut m.pend, Flow::Next);
+            }
+            unsafe { K::st(find(a, i).add(off), v) };
+            Flow::Next
+        }))
+    }
+
+    /// A function of the prelude of shaders with an argument that may change what an earlier one reads or where the
+    /// first one stores, see `late_change`.
+    fn vector_call(&mut self, n: &str, f: usize, args: &[Expr], ln: i64) -> E {
+        let stores = ["shader_set_", "shader_put_", "shader_assign_"].iter().any(|x| n.starts_with(x));
+        let place = if stores { self.value_place(&args[0], &args[1..]) } else { None };
+        if let Some(place) = place {
+            let (a, i, find) = self.value_finder(place, ln);
+            let rest: Vec<E> = args[1..].iter().map(|x| self.expr(x)).collect();
+            return Box::new(move |m| {
+                let (a, i) = (a(m), i.as_ref().map_or(0, |i| i(m)));
+                find(a, i);
+                let mut v = vec![0];
+                v.extend(rest.iter().map(|x| x(m)));
+                v[0] = find(a, i) as usize as V;
+                m.call(f, &v)
+            });
+        }
+        let a: Vec<E> = (0..args.len())
+            .map(|k| {
+                let x = self.expr(&args[k]);
+                let late = args[k + 1..].iter().any(|x| !x.is_quiet());
+                match plan(self.p, &args[k].ty).filter(|_| late && !stores && matches!(args[k].k, EK::Field(..) | EK::Index(..))) {
+                    Some(pl) => Box::new(move |m: &mut M| unsafe { copy_plan(&pl, ptr(x(m))) as usize as V }) as E,
+                    None => x,
+                }
+            })
+            .collect();
+        Box::new(move |m| {
+            let v: Vec<V> = a.iter().map(|x| x(m)).collect();
+            if crate::trace() {
+                unsafe { tn_tr_line(ln) };
+            }
+            m.call(f, &v)
+        })
+    }
+
     fn assign(&mut self, l: &Expr, op: Option<Op>, r: &Expr) -> S {
         self.top = r;
         let ln = l.sp.line as i64;
@@ -1997,6 +2103,9 @@ impl<'a> C<'a> {
             EK::Field(x, _, _, i) => {
                 let Ty::Struct(s) = x.ty else { unreachable!() };
                 let (off, t) = (self.p.structs[s].at.off[*i] as usize, self.p.structs[s].tys[*i].clone());
+                if let Some(place) = self.value_place(x, std::slice::from_ref(r)) {
+                    return self.assign_value(place, (off, t), op, r, ln);
+                }
                 let x = self.object(x);
                 match op {
                     Some(op) => {
@@ -2497,6 +2606,7 @@ impl<'a> C<'a> {
                     call_c(&x, addr, &v[..a.len()], ln, r.as_deref())
                 })
             }
+            EK::Call(n, _, args, Callee::User(f)) if late_change(n, args) => self.vector_call(n, *f, args, ln),
             EK::Call(_, _, args, Callee::User(f)) if crate::trace() => {
                 // the same, with the line of the call for traces
                 let f = *f;
