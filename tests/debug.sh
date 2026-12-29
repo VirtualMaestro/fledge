@@ -2,7 +2,7 @@
 # Debugging (spec/debugging.md): stack traces of runtime errors with --trace in every mode; `fledge build -g`
 # gives the same results as `fledge run` for every program of tests/ok; lldb stops, steps and prints variables
 # of each kind (tests/debug/lldb.py); `fledge dap` over the Debug Adapter Protocol (tests/debug/dap.py).
-# Usage: tests/debug.sh [path to fledge [--first|--second]]
+# Usage: tests/debug.sh [path to fledge [--first|--second|--third]]
 repo=$(cd "$(dirname "$0")/.." && pwd)
 fledge=$(cd "$(dirname "${1:-$repo/target/release/fledge}")" && pwd)/$(basename "${1:-target/release/fledge}")
 dir=$(mktemp -d)
@@ -29,13 +29,14 @@ check_programs() {
     done
 }
 
-# One list, split at the same index in both calls. By default run everything.
+# One list, split at the same two places in each call. By default run everything.
 cd "$repo" || exit 1
 programs=(tests/ok/*.fdg)
-mid=$((${#programs[@]} / 2))
+third=$((${#programs[@]} / 3))
 case "$2" in
-    --first) programs=("${programs[@]:0:mid}") ;;
-    --second) check_programs "${programs[@]:mid}"; exit "$bad" ;;
+    --first) programs=("${programs[@]:0:third}") ;;
+    --second) check_programs "${programs[@]:third:third}"; exit "$bad" ;;
+    --third) check_programs "${programs[@]:2*third}"; exit "$bad" ;;
     "") ;;
     *) echo "unknown debug test group: $2" >&2; exit 2 ;;
 esac

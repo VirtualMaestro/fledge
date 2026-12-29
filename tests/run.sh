@@ -101,6 +101,7 @@ for s in $scripts; do
     if [ -n "$win" ] && [ "$s" = debug ]; then
         run_script debug --first
         run_script debug --second
+        run_script debug --third
     else
         run_script "$s"
     fi
