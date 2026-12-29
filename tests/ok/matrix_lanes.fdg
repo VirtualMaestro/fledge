@@ -81,3 +81,9 @@ test "a whole column, in a function" {
 	set_column(1, [2.0], out)
 	assert out[0]==2.0
 }
+
+fn main() {
+	let out: [float] = [0.0]
+	set_column(1, [2.0], out)
+	print(out[0])
+}
