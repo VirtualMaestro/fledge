@@ -6,6 +6,7 @@ use hulls
 use joints
 use maths
 use meshes
+use pairs
 use recordings
 use replays
 use shapes
@@ -144,6 +145,20 @@ test "a ray" {
 	let hit = worlds.world_cast_ray_closest(w, vec3(0.5, 3.0, 0.5), vec3(0.0, -6.0, 0.0), defs.default_query_filter())
 	assert hit.hit&&hit.fraction==0.5&&hit.normal.y==1.0
 	assert !worlds.world_cast_ray_closest(w, vec3(0.5, 3.0, 0.5), vec3(0.0, 6.0, 0.0), defs.default_query_filter()).hit
+}
+
+test "the obstacle of a mesh" {
+	let w = _pile(_GROUND_BOX, 0)
+	let d = defs.default_shape_def()
+	let still = _add(w, types.STATIC_BODY, vec3(0.0, 0.0, 0.0), maths.QUAT_IDENTITY)
+	let ground = shapes.create_mesh_shape(w, still, d, meshes.create_wave_mesh(4, 4, 1.0, 0.6, 0.1, 0.07), vec3(1.0, 1.0, 1.0))
+	let ball = shapes.create_sphere_shape(w, _add(w, types.DYNAMIC_BODY, vec3(0.0, 3.0, 0.0), maths.QUAT_IDENTITY), d, types.Sphere { center: vec3(0.0, 0.0, 0.0), radius: 0.25 })
+	let proxy = types.new_shape_proxy()
+	assert !pairs.shape_get_mesh_guard_proxy(w, ground, ball, proxy)
+	shapes.shape_enable_mesh_pairs(w, ground, true)
+	// An empty proxy is filled
+	assert pairs.shape_get_mesh_guard_proxy(w, ground, ball, proxy)
+	assert proxy.count==1&&proxy.radius==0.25
 }
 
 test "saved and loaded" {

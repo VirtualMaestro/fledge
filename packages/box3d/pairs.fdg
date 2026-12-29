@@ -162,7 +162,7 @@ fn shape_can_sweep_mesh_pair(world: types.World, a: types.ShapeId, b: types.Shap
 }
 
 fn shape_get_mesh_guard_proxy(world: types.World, mesh: types.ShapeId, obstacle: types.ShapeId, result: types.ShapeProxy) -> bool {
-	if !(result.count!=0)||mesh.world0!=obstacle.world0||!worlds.shape_is_valid(world, mesh)||!worlds.shape_is_valid(world, obstacle) {
+	if mesh.world0!=obstacle.world0||!worlds.shape_is_valid(world, mesh)||!worlds.shape_is_valid(world, obstacle) {
 		return false
 	}
 	let a = world.shapes[mesh.index1-1]
