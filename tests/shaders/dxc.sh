@@ -1,7 +1,7 @@
 #!/bin/bash
 # The HLSL of every shader sample, compiled by the real DXC of the Windows SDK with the options that
 # the HLSL names, which tests/shaders.sh cannot do elsewhere: glslang has no 16-bit buffers, ray queries,
-# mesh shaders or int64_t. A missing dxc is a failure, not a skip. Then the f16, ray query, mesh, logic, uniform array, rewrite, loop and name samples run on
+# mesh shaders or int64_t. A missing dxc is a failure, not a skip. Then the f16, ray query, mesh, logic, uniform array, rewrite, loop, name and part input samples run on
 # WARP and must agree with the CPU (tests/shaders/gpu.py); where WARP lacks a feature it says `compiled, not run`.
 # CI runs it on Windows as a step of its own, not from tests/run.sh. DXC=PATH gives another dxc.
 # Usage: tests/shaders/dxc.sh [path to fledge]
@@ -42,7 +42,7 @@ printf '@call "%s\\VC\\Auxiliary\\Build\\vcvarsall.bat" %s >nul\r\n@cd /d "%s"\r
     "$vs" "$arch" "$(cygpath -w "$dir")" "$(cygpath -wa tests/shaders/host/d3d12run.cpp)" >"$dir/build.bat"
 cmd //c "$(cygpath -w "$dir/build.bat")" >"$dir/log" 2>&1 || fail "d3d12run does not build: $(head -c 3000 "$dir/log")"
 if [ -f "$dir/d3d12run.exe" ]; then
-    for s in half rayquery mesh logic uniforms fixed bigbuffer culldraws loops samename tables tablefrag; do
+    for s in half rayquery mesh logic uniforms fixed bigbuffer culldraws loops samename tables tablefrag partvary; do
         python3 tests/shaders/gpu.py "$fledge" "$dir/d3d12run.exe" tests/shaders/$s.fdg "$dir" "$dxc" || fail "d3d12 $s"
     done
 fi
