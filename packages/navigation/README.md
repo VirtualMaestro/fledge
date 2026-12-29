@@ -81,7 +81,8 @@ fn main() {
 - `repair`: `search(grid, start, goal)`, then `cost` or `path` after any number of `set_cost`, `set_open` (links) and
   `move` (the start). The result is always as good as that of a new search. `search_from_start` is for a start that stays
 - `queue`: `ask` for ways, `run` once a tick with `Settings.work` as its limit gives the `Answer`s that are ready. After a change of
-  the grid call `changed` or `link_changed`. `take` and `found` are for searches on the GPU
+  the grid call `changed` or `link_changed`. `take` and `found` are for searches on the GPU;
+  the answer has `old` if the grid changed in between
 - `agents`: `in_turn` is fast and plans one agent after the other, `best` finds the least cost for all and is for a few
   agents. An agent waits, steps or takes a link in each tick; `meeting` checks tracks
 
