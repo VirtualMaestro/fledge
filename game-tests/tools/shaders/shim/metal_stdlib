@@ -1,0 +1,114 @@
+// Enough of the Metal Shading Language for compute kernels on scalars, vectors and 2x2 matrices, as C++ for clang.
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <type_traits>
+#define abs m_abs
+#define device
+#define thread
+#define constant const
+#define threadgroup
+#define kernel extern "C"
+typedef unsigned int uint;
+#define VECS(T) typedef T T##2 __attribute__((ext_vector_type(2))); typedef T T##3 __attribute__((ext_vector_type(3))); typedef T T##4 __attribute__((ext_vector_type(4)));
+VECS(float) VECS(int) VECS(uint)
+#undef VECS
+template<class V> struct Vt { static constexpr int n = 0; typedef V e; };
+#define V1(T) template<> struct Vt<T##2> { static constexpr int n = 2; typedef T e; }; template<> struct Vt<T##3> { static constexpr int n = 3; typedef T e; }; template<> struct Vt<T##4> { static constexpr int n = 4; typedef T e; };
+V1(float) V1(int) V1(uint)
+template<class T, class V> struct Pk3;
+template<class E, class X> static E cast_(X x) {
+	if constexpr (std::is_same_v<X, float> && std::is_integral_v<E> && !std::is_same_v<E, bool>) { // Metal saturates
+		if (x != x) return 0;
+		if (std::is_signed_v<E>) return x >= 2147483648.0f ? 2147483647 : x < -2147483648.0f ? -2147483647 - 1 : (E)(int)x;
+		return x >= 4294967296.0f ? 4294967295u : x < 0 ? 0 : (E)(unsigned)x;
+	}
+	return (E)x;
+}
+template<class V, class T, class U> static void put_(V &v, int &i, Pk3<T, U> a);
+template<class V, class A> static void put_(V &v, int &i, A a) {
+	typedef typename Vt<V>::e E;
+	if constexpr (Vt<A>::n == 0) v[i++] = cast_<E>(a); else for (int k = 0; k < Vt<A>::n; k++) v[i++] = cast_<E>((typename Vt<A>::e)a[k]);
+}
+template<class V, class... A> static V mk_(A... a) {
+	V v = V{}; int i = 0;
+	(put_(v, i, a), ...);
+	if (i == 1) for (int k = 1; k < Vt<V>::n; k++) v[k] = v[0];
+	else if (i != Vt<V>::n) __builtin_trap();
+	return v;
+}
+#define ONE_ static inline
+#define EACH1(F, X) template<class V> requires(Vt<V>::n > 0) ONE_ V F(V x) { for (int i = 0; i < Vt<V>::n; i++) x[i] = F(x[i]); return x; }
+#define EACH2(F) template<class V> requires(Vt<V>::n > 0) ONE_ V F(V x, V y) { for (int i = 0; i < Vt<V>::n; i++) x[i] = F(x[i], y[i]); return x; }
+#define EACH3(F) template<class V> requires(Vt<V>::n > 0) ONE_ V F(V x, V y, V z) { for (int i = 0; i < Vt<V>::n; i++) x[i] = F(x[i], y[i], z[i]); return x; }
+namespace metal {
+ONE_ float abs(float x) { return fabsf(x); } ONE_ int abs(int x) { return x < 0 ? (int)(0u - (uint)x) : x; } ONE_ uint abs(uint x) { return x; } EACH1(abs,)
+ONE_ float floor(float x) { return floorf(x); } EACH1(floor,)
+ONE_ float ceil(float x) { return ceilf(x); } EACH1(ceil,)
+ONE_ float trunc(float x) { return truncf(x); } EACH1(trunc,)
+ONE_ float fract(float x) { return fminf(x - floorf(x), 0x1.fffffep-1f); } EACH1(fract,)
+ONE_ float sign(float x) { return x > 0 ? 1.0f : x < 0 ? -1.0f : 0.0f; } EACH1(sign,)
+#ifdef ISIGN // not in Metal: it has sign only for floats
+ONE_ int sign(int x) { return (x > 0) - (x < 0); }
+#endif
+ONE_ float saturate(float x) { return fminf(fmaxf(x, 0.0f), 1.0f); } EACH1(saturate,)
+#define MM(T) ONE_ T min(T a, T b) { return b < a ? b : a; } ONE_ T max(T a, T b) { return a < b ? b : a; } ONE_ T clamp(T x, T a, T b) { return min(max(x, a), b); }
+MM(int) MM(uint) MM(float)
+EACH2(min) EACH2(max) EACH3(clamp)
+ONE_ float mix(float a, float b, float t) { return a + (b - a) * t; } EACH3(mix)
+template<class V> requires(Vt<V>::n > 0) ONE_ V mix(V a, V b, float t) { return a + (b - a) * t; }
+ONE_ float step(float e, float x) { return x < e ? 0.0f : 1.0f; } EACH2(step)
+ONE_ float smoothstep(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); } EACH3(smoothstep)
+#define FF(F, G) ONE_ float F(float x) { return G; } EACH1(F,)
+FF(sin, sinf(x)) FF(cos, cosf(x)) FF(tan, tanf(x)) FF(asin, asinf(x)) FF(acos, acosf(x)) FF(atan, atanf(x)) FF(sinh, sinhf(x)) FF(cosh, coshf(x)) FF(tanh, tanhf(x))
+FF(exp, expf(x)) FF(exp2, exp2f(x)) FF(log, logf(x)) FF(log2, log2f(x)) FF(sqrt, sqrtf(x)) FF(rsqrt, 1.0f / sqrtf(x)) FF(round, roundf(x)) FF(rint, rintf(x))
+ONE_ float powr(float x, float y) { return powf(x, y); } EACH2(powr)
+ONE_ float atan2(float x, float y) { return atan2f(x, y); } EACH2(atan2)
+ONE_ float fma(float a, float b, float c) { return fmaf(a, b, c); } EACH3(fma)
+template<class T> ONE_ T select(T a, T b, bool c) { return c ? b : a; }
+template<class V> requires(Vt<V>::n > 0) ONE_ float dot(V a, V b) { float s = 0; for (int i = 0; i < Vt<V>::n; i++) s += a[i] * b[i]; return s; }
+ONE_ float3 cross(float3 a, float3 b) { return a.yzx * b.zxy - a.zxy * b.yzx; }
+template<class V> requires(Vt<V>::n > 0) ONE_ float length(V a) { return sqrtf(dot(a, a)); }
+template<class V> requires(Vt<V>::n > 0) ONE_ float distance(V a, V b) { return length(a - b); }
+template<class V> requires(Vt<V>::n > 0) ONE_ V normalize(V a) { return a * (1.0f / sqrtf(dot(a, a))); }
+template<class V> requires(Vt<V>::n > 0) ONE_ V reflect(V i, V n) { return i - n * (2.0f * dot(n, i)); }
+template<class V> requires(Vt<V>::n > 0) ONE_ V refract(V i, V n, float e) { float d = dot(n, i), k = 1.0f - e * e * (1.0f - d * d); if (k < 0) return V{}; return i * e - n * (e * d + sqrtf(k)); }
+template<class V> requires(Vt<V>::n > 0) ONE_ V faceforward(V n, V i, V r) { return dot(r, i) < 0 ? n : -n; }
+template<class T> ONE_ T popcount(T x) { return __builtin_popcount(x); }
+template<class T> ONE_ T clz(T x) { return x ? __builtin_clz(x) : 32; }
+template<class T> ONE_ T ctz(T x) { return x ? __builtin_ctz(x) : 32; }
+template<class T> ONE_ T reverse_bits(T x) { return __builtin_bitreverse32(x); }
+}
+template<class T, class F> ONE_ T as_type(F x) { static_assert(sizeof(T) == sizeof(F)); T y; memcpy(&y, &x, sizeof y); return y; }
+template<int N> struct Vf; template<> struct Vf<2> { typedef float2 t; }; template<> struct Vf<3> { typedef float3 t; }; template<> struct Vf<4> { typedef float4 t; };
+template<int N> struct Mat {
+	typedef typename Vf<N>::t V; V c[N];
+	Mat() {}
+	template<class... A> requires(sizeof...(A) == N) Mat(A... a) : c{a...} {}
+	explicit Mat(float d) { for (int i = 0; i < N; i++) { c[i] = V{}; c[i][i] = d; } }
+	V &operator[](int i) { return c[i]; } const V &operator[](int i) const { return c[i]; }
+};
+typedef Mat<2> float2x2; typedef Mat<3> float3x3; typedef Mat<4> float4x4;
+template<int N> ONE_ typename Mat<N>::V operator*(const Mat<N> &m, typename Mat<N>::V v) { typename Mat<N>::V r{}; for (int i = 0; i < N; i++) r += m.c[i] * v[i]; return r; }
+template<int N> ONE_ typename Mat<N>::V operator*(typename Mat<N>::V v, const Mat<N> &m) { typename Mat<N>::V r{}; for (int i = 0; i < N; i++) r[i] = metal::dot(v, m.c[i]); return r; }
+template<int N> ONE_ Mat<N> operator*(const Mat<N> &a, const Mat<N> &b) { Mat<N> r; for (int i = 0; i < N; i++) r.c[i] = a * b.c[i]; return r; }
+namespace metal {
+template<int N> ONE_ Mat<N> transpose(const Mat<N> &m) { Mat<N> r; for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) r.c[i][j] = m.c[j][i]; return r; }
+template<int N> ONE_ float determinant(Mat<N> m) { double a[N][N], d = 1; for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) a[i][j] = m.c[i][j];
+	for (int i = 0; i < N; i++) { int p = i; for (int k = i; k < N; k++) if (::fabs(a[k][i]) > ::fabs(a[p][i])) p = k; if (a[p][i] == 0) return 0; if (p != i) { d = -d; for (int j = 0; j < N; j++) { double t = a[i][j]; a[i][j] = a[p][j]; a[p][j] = t; } } d *= a[i][i]; for (int k = i + 1; k < N; k++) for (int j = N - 1; j >= i; j--) a[k][j] -= a[i][j] * a[k][i] / a[i][i]; }
+	return (float)d; }
+}
+template<class T, class V> struct Pk3 { T x, y, z; Pk3() {} Pk3(V v) : x(v[0]), y(v[1]), z(v[2]) {} operator V() const { V v = {x, y, z}; return v; } T operator[](int i) const { return (&x)[i]; } T &operator[](int i) { return (&x)[i]; } };
+typedef Pk3<float, float3> packed_float3; typedef Pk3<int, int3> packed_int3; typedef Pk3<uint, uint3> packed_uint3;
+template<class V, class T, class U> static void put_(V &v, int &i, Pk3<T, U> a) { v[i++] = a.x; v[i++] = a.y; v[i++] = a.z; }
+// a type name with a parenthesis behind it makes a value
+#define float2(...) mk_<float2>(__VA_ARGS__)
+#define float3(...) mk_<float3>(__VA_ARGS__)
+#define float4(...) mk_<float4>(__VA_ARGS__)
+#define int2(...) mk_<int2>(__VA_ARGS__)
+#define int3(...) mk_<int3>(__VA_ARGS__)
+#define int4(...) mk_<int4>(__VA_ARGS__)
+#define uint2(...) mk_<uint2>(__VA_ARGS__)
+#define uint3(...) mk_<uint3>(__VA_ARGS__)
+#define uint4(...) mk_<uint4>(__VA_ARGS__)
