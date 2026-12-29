@@ -1,0 +1,37 @@
+use vector
+
+fn v(p: [str], i: int) -> vec3 = vec3(float(f64(p[i])), float(f64(p[i+1])), float(f64(p[i+2])))
+
+fn m(a: mat4) -> str = join(map(range(0, 16), i => str(a[i/4][i%4])), " ")
+
+fn q(a: vec4) -> str = join(map(range(0, 4), i => str(a[i])), " ")
+
+fn w(a: vec3) -> str = join(map(range(0, 3), i => str(a[i])), " ")
+
+fn main() {
+	for l in split(read_file(args()[0]), "\n") {
+		if l=="" { continue }
+		let p = split(l, " ")
+		let a = v(p, 0)
+		let b = v(p, 3)
+		let c = v(p, 6)
+		let s = float(f64(p[9]))
+		let t = float(f64(p[10]))
+		let qa = vector.quat_axis_angle(a, s)
+		let qb = vector.quat_axis_angle(b, t)
+		print(q(qa))
+		print(q(vector.quat_mul(qa, qb)))
+		print(q(vector.quat_inverse(qa)))
+		print(w(vector.rotate(qa, c)))
+		print(q(vector.slerp(qa, qb, abs(t)/7.0)))
+		print(m(vector.rotation(qa)))
+		print(m(vector.perspective(abs(s)/3.0+0.1, abs(t)+0.1, 0.1, 100.0)))
+		print(m(vector.ortho(a.x, a.x+abs(s)+0.5, b.y, b.y+abs(t)+0.5, 0.1, 50.0)))
+		print(m(vector.look_at(a, b, normalize(c))))
+		let k = vector.translation(a)*vector.rotation(qb)*vector.scaling(vec3(1.5, abs(s)+0.2, 2.0))
+		print(m(k))
+		print(m(vector.inverse(k)))
+		print(w(vector.transform_point(k, c)))
+		print(w(vector.transform_dir(k, c)))
+	}
+}

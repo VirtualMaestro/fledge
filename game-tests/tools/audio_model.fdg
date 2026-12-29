@@ -1,0 +1,38 @@
+use audio
+use encoding
+
+fn hex(a: [f32]) -> str {
+	let b = array(len(a)*4, 0)
+	let z: [u8] = map(b, x => 0)
+	for i in 0..len(a) {
+		encoding.put_le(z, i*4, encoding.f32_bits(f64(a[i])), 4)
+	}
+	return encoding.hex(str(z))
+}
+
+fn main() {
+	let d = args()[0]+"/"
+	for l in split(read_file(d+"in"), "\n") {
+		if l=="" { continue }
+		let p = split(l, " ")
+		match audio.read(d+p[0]) {
+			ok(a) => {
+				print("ok", a.rate, a.channels, hex(a.samples))
+				let b = audio.read(d+p[1])?
+				let c = audio.Sound { rate: a.rate, channels: a.channels, samples: copy(a.samples) }
+				audio.mix(c, b, f64(p[2]), f64(p[3]))
+				print(hex(c.samples))
+				audio.gain(c, f64(p[3]))
+				print(hex(c.samples))
+				audio.write(d+"out.wav", a)?
+				let e = audio.read(d+"out.wav")?
+				print(hex(e.samples), audio.frames(a), audio.seconds(a))
+			}
+			err(e) => print("err "+e)
+		}
+	}
+	for s in ["sine", "square", "saw", "triangle"] {
+		let t = audio.tone(441.0, 0.02, s)
+		print(hex(t.samples))
+	}
+}

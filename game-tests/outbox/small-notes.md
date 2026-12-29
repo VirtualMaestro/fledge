@@ -18,3 +18,4 @@ Small things, to be sent together later:
 - `fixed.parse32`: `spec/modules/fixed.md` says "the value nearest to a text", but digits after the 28th of the fraction do not count (a
   comment in the source says so), so a text just above a tie can go to the lower neighbour. It also takes `+1`, `1.` and `.5`.
 - `regex`: a repeat of an assertion (`$?`, `^*`) is an error here and allowed in RE2 and Rust; the spec does not say so.
+- `audio.read` of an 8-bit WAV gives `v/127.5-1` (miniaudio), so its silence (128) is 0.004 and not 0.

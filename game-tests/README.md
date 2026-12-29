@@ -192,6 +192,8 @@ Standard modules against another implementation, no wrong answer found (the smal
 zip and hashes against Python), `tools/regex_fuzz.py` with `tools/regex_ref` (against the regex crate of Rust) and
 `tools/fixed_model.py` (exact arithmetic, needs mpmath), `tools/unicode_url.fdg` with `unicode_url.js` (Node with Unicode 17, all code points)
 and `tools/time_model.fdg` with `time_model.py` (dates in eight time zones).
+`collections_model.py`, `simd_fuzz.py`, `vector_model.py` and `audio_model.py` (numpy) found nothing either; `image_model.py` (Pillow) found
+that `paste` and `resize` darken the edges of transparent pictures (branch `fix-image-alpha`).
 
 `tools/setter_fuzz.py` calls many functions that only store into their parameter; `tools/growth_fuzz.sh COMPILER SEED` prints how many
 bytes a round such a program keeps while its live data stays as large, and `tools/reduce_growth.py` makes the program smaller.
