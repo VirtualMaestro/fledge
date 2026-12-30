@@ -1451,6 +1451,11 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         _ => "-O3",
     };
     let mut flags: Vec<String> = [opt, "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-c"].map(String::from).to_vec();
+    let clang = cc.to_string_lossy().contains("clang") || String::from_utf8_lossy(&version).contains("clang");
+    if clang {
+        // the parser allows 200 levels of nested code (`deeper`), and a level can be several of C
+        flags.push("-fbracket-depth=8192".into());
+    }
     if !cfg!(target_os = "macos") {
         // one section per function, so that the linker can drop unused ones (macOS does this by itself)
         flags.extend(["-ffunction-sections", "-fdata-sections"].map(String::from));
@@ -1458,7 +1463,7 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
     if dbg.is_some() {
         // line tables, variables, and all types for tools/lldb/fledge.py; frames that debuggers can walk
         flags.extend(["-g", "-fno-omit-frame-pointer"].map(String::from));
-        if cc.to_string_lossy().contains("clang") || String::from_utf8_lossy(&version).contains("clang") {
+        if clang {
             flags.push("-fno-eliminate-unused-debug-types".into());
         }
     } else if !(cfg!(windows) && lib.is_some()) {
