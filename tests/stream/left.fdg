@@ -39,14 +39,30 @@ fn begin(db: sqlite.Db, c: chan[sqlite.Rows], go: chan[int], bad: int) -> int! {
 	return [1, 2][bad]
 }
 
+fn fails(db: sqlite.Db) -> int! {
+	var n = 0
+	for r in sqlite.query(db, "select 1 union select 2", [])? { n += row(n, true) }
+	return n
+}
+
+fn later(db: sqlite.Db, times: int) {
+	for i in 0..times {
+		let t = spawn fails(db)
+		time.sleep(20)
+	}
+}
+
 fn read(db: sqlite.Db, first, bad: int) -> int! {
 	let c: chan[sqlite.Rows] = channel(1)
 	let go: chan[int] = channel(1)
 	let t = spawn begin(db, c, go, bad)
 	var n = 0
 	if let q = receive(c) {
-		if first==0 { send(go, 1) }
-		time.sleep(first==0 ? 200 : 0)
+		if first==0 {
+			send(go, 1)
+			time.sleep(200)
+			later(db, 3) // others that fail meanwhile
+		}
 		for r in q {
 			n++
 			if n==first {

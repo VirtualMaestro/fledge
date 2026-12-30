@@ -226,6 +226,7 @@ fn next(q: Rows) -> [Value]? {
 		return none
 	}
 	let st = core.rows_st(q.r, q.gen, false) // another thread may have ended it meanwhile
+	if core.is_null(st)&&core.rows_left(q.r, q.gen) { q.bad = LEFT }
 	let r = match core.is_null(st) { true => core.DONE, _ => core.sqlite3_step(st) }
 	if r==core.ROW {
 		// made here and not in a function between enter and leave: such a row would be copied once more

@@ -301,6 +301,11 @@ static sq_use *sq_used(sq_db *d, int64_t gen, int make) {
 // work: who began it; shared: other work has read rows of it; left: the gen of the last one that sq_rows_left ended
 typedef struct sq_rows { void *st; int64_t gen; struct sq_rows *next; sq_db *db; int64_t db_gen, left; void *work; int shared; } sq_rows;
 static sq_rows *sq_ended;
+// Those that sq_rows_left ended, in order: used again only after so many others, so that `left` still says what became
+// of the query to a reader that begins late.
+#define SQ_LEFT 1024
+static sq_rows *sq_left, **sq_left_end = &sq_left;
+static int sq_left_n;
 int32_t fdg_sqlite_enter(void *p, int64_t gen, int64_t ms);
 void *fdg_sqlite_cache_pop(void *p);
 void fdg_sqlite_db_free(void *p);
@@ -315,8 +320,16 @@ static void sq_finalize(sq_rows *r, int closed) {
         if (finalize) finalize(r->st);
         pthread_mutex_lock(&sq_mu);
         __atomic_store_n(&r->st, 0, __ATOMIC_RELEASE);
-        r->next = sq_ended;
-        sq_ended = r;
+        r->next = 0;
+        *sq_left_end = r;
+        sq_left_end = &r->next;
+        if (++sq_left_n > SQ_LEFT) {
+            sq_rows *first = sq_left;
+            sq_left = first->next;
+            sq_left_n--;
+            first->next = sq_ended;
+            sq_ended = first;
+        }
         pthread_mutex_unlock(&sq_mu);
     }
     if (closed) fdg_sqlite_late(0);
