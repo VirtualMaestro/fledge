@@ -161,6 +161,7 @@ entries in one store.
 | `name_fuzz.py` | a program with every kind of named thing, renamed to words that C, the runtime or the compiler use |
 | `rename_fuzz.py` | `fledge rename` of any name to a new or a used one: the program must still do the same |
 | `impact_fuzz.py` | a change of one place: every test that now fails must be named by `fledge impact` |
+| `nesting_time.py` | time of check, run and build for a form that stands in itself 6 to 18 times deep |
 | `cmp.sh`, `okall.sh` | all modes of some programs side by side; the tests of tests/ok and packages in three modes |
 | `bytes_fuzz.py`, `wide_fuzz.py` | numbers read from bytes; loops that become vector code |
 | `export_short_fuzz.py` | exported functions with values at the edges, called from C |
