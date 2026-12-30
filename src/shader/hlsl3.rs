@@ -30,8 +30,8 @@ enum Place {
     Local(String),
     /// `at` bytes into the registers of the uniform `name`; `index`: numbers of registers to add
     Uniform { name: String, at: u32, index: Vec<String> },
-    /// lane `lane` of the vector at the place
-    Lane(Box<Place>, Handle<Type>, String),
+    /// a lane of the vector at the place, which the pointer points to
+    Lane(Box<Place>, H, String),
 }
 
 /// A function being written.
@@ -47,8 +47,15 @@ struct Fun<'a> {
     names: HashSet<String>,
     /// the stage output of an entry point
     ret: Option<String>,
-    /// the `continuing` blocks of the loops around, None where the `for` itself has it
-    loops: Vec<Option<&'a naga::Block>>,
+    /// the flags of the loops around
+    loops: Vec<Flags>,
+}
+
+/// The flags of a loop: `break` clears `run`, `continue` clears `turn`. None: the loop has no such statement.
+#[derive(Clone)]
+struct Flags {
+    run: Option<String>,
+    turn: Option<String>,
 }
 
 struct W<'a> {
@@ -523,7 +530,10 @@ impl<'a> W<'a> {
                 Some(i) => self.constant_in(&fun.f.expressions, i)?,
                 None => self.zero(l.ty)?,
             };
-            let _ = writeln!(s, "    {} = {init};", self.declare(l.ty, &n)?);
+            let _ = match self.inner(l.ty) {
+                TypeInner::Scalar(naga::Scalar::BOOL) => writeln!(s, "    float {n} = {};", number(&init)),
+                _ => writeln!(s, "    {} = {init};", self.declare(l.ty, &n)?),
+            };
             fun.locals.insert(h, n);
         }
         self.block(fun, &fun.f.body, 1, &mut s)?;
@@ -562,7 +572,7 @@ impl<'a> W<'a> {
 
     fn block(&mut self, fun: &mut Fun<'a>, b: &'a [Statement], depth: usize, s: &mut String) -> R<()> {
         let pad = "    ".repeat(depth);
-        for x in b {
+        for (i, x) in b.iter().enumerate() {
             match x {
                 Statement::Emit(range) => {
                     for h in range.clone() {
@@ -585,14 +595,11 @@ impl<'a> W<'a> {
                     let _ = writeln!(s, "{pad}}}");
                 }
                 Statement::Loop { body, continuing, break_if: None } => self.looped(fun, body, continuing, depth, s)?,
-                Statement::Break => {
-                    let _ = writeln!(s, "{pad}break;");
-                }
-                Statement::Continue => {
-                    if let Some(Some(c)) = fun.loops.last().copied() {
-                        self.block(fun, c, depth, s)?;
-                    }
-                    let _ = writeln!(s, "{pad}continue;");
+                Statement::Break | Statement::Continue => {
+                    let flags = fun.loops.last().ok_or("internal error: a break outside of a loop")?;
+                    let flag = if matches!(x, Statement::Break) { &flags.run } else { &flags.turn };
+                    let _ = writeln!(s, "{pad}{} = 0.0;", flag.as_ref().ok_or("internal error: a loop without a flag")?);
+                    return Ok(());
                 }
                 Statement::Return { value: Some(v) } => {
                     let v = self.expr(fun, *v)?;
@@ -619,7 +626,10 @@ impl<'a> W<'a> {
                     let _ = writeln!(s, "{pad}discard;");
                 }
                 Statement::Store { pointer, value } => {
-                    let v = self.expr(fun, *value)?;
+                    let mut v = self.expr(fun, *value)?;
+                    if self.flag(fun, *pointer) {
+                        v = number(&v);
+                    }
                     // an index that is not a constant cannot be written there: one store for each item
                     for (k, (cond, to)) in self.stores(fun, *pointer)?.into_iter().enumerate() {
                         let _ = match cond.is_empty() {
@@ -658,12 +668,25 @@ impl<'a> W<'a> {
                     return no(&format!("such a statement ({})", x.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("")));
                 }
             }
+            // the rest of the turn runs if this statement did not end it
+            let ended = match fun.loops.last() {
+                Some(l) if i + 1 < b.len() => [leaves(x, true).then(|| l.run.clone()), leaves(x, false).then(|| l.turn.clone())].into_iter().flatten().flatten().collect(),
+                _ => vec![],
+            };
+            if !ended.is_empty() {
+                let _ = writeln!(s, "{pad}if ({} > 0.5) {{", ended.join(" > 0.5 && "));
+                self.block(fun, &b[i + 1..], depth + 1, s)?;
+                let _ = writeln!(s, "{pad}}}");
+                return Ok(());
+            }
         }
         Ok(())
     }
 
     /// A loop. A `for` or `while` of WGSL starts with `if c {} else { break }`: written as it was, FXC unrolls a
     /// `for` with a known number of turns, which the indices of arrays in a pixel shader need.
+    /// `break` and `continue` clear flags instead: for shader model 3.0 FXC makes a turn too few of some loops with a
+    /// `break`, and leaves some `continue` out.
     fn looped(&mut self, fun: &mut Fun<'a>, body: &'a naga::Block, continuing: &'a naga::Block, depth: usize, s: &mut String) -> R<()> {
         let pad = "    ".repeat(depth);
         let empty = |b: &naga::Block| b.iter().all(|x| matches!(x, Statement::Emit(_)));
@@ -687,17 +710,41 @@ impl<'a> W<'a> {
             },
             _ => None,
         };
+        let skip = cond.map_or(0, |c| c.0 + 1);
+        let mut flag = |name: &str, run: bool| {
+            let n = body[skip..].iter().any(|x| leaves(x, run)).then(|| fresh(name, &[&self.names, &fun.names]))?;
+            fun.names.insert(n.clone());
+            Some(n)
+        };
+        let run = flag("run", true);
+        let turn = flag("turn", false);
+        let head = match &run {
+            Some(run) => {
+                let _ = writeln!(s, "{pad}float {run} = 1.0;");
+                if head == "true" { format!("{run} > 0.5") } else { format!("{run} > 0.5 && {head}") }
+            }
+            None => head,
+        };
         let _ = match &step {
             Some(x) if !x.is_empty() => writeln!(s, "{pad}for (; {head}; {x}) {{"),
             _ => writeln!(s, "{pad}while ({head}) {{"),
         };
-        fun.loops.push(if step.is_some() { None } else { Some(continuing) });
-        let skip = cond.map_or(0, |c| c.0 + 1);
+        if let Some(turn) = &turn {
+            let _ = writeln!(s, "{pad}    float {turn} = 1.0;");
+        }
+        fun.loops.push(Flags { run: run.clone(), turn });
         self.block(fun, &body[skip..], depth + 1, s)?;
         if step.is_none() {
+            if let Some(run) = &run {
+                let _ = writeln!(s, "{pad}    if ({run} > 0.5) {{");
+            }
             self.block(fun, continuing, depth + 1, s)?;
+            if run.is_some() {
+                let _ = writeln!(s, "{pad}    }}");
+            }
         }
         fun.loops.pop();
+
         let _ = writeln!(s, "{pad}}}");
         Ok(())
     }
@@ -764,6 +811,21 @@ impl<'a> W<'a> {
         }
     }
 
+    /// What the pointer `h` points to. A pointer to a column of a matrix has no handle.
+    fn target(&self, fun: &Fun<'a>, h: H) -> R<TypeInner> {
+        match fun.info[h].ty.inner_with(&self.m.types) {
+            TypeInner::Pointer { base, .. } => Ok(self.inner(*base).clone()),
+            TypeInner::ValuePointer { size: Some(size), scalar, .. } => Ok(TypeInner::Vector { size: *size, scalar: *scalar }),
+            _ => Err("internal error: a place without a type".into()),
+        }
+    }
+
+    /// The members of the struct that the pointer `h` points to
+    fn members(&mut self, fun: &Fun<'a>, h: H) -> R<Vec<String>> {
+        let t = self.pointee(fun, h).ok_or("internal error: a place without a type")?;
+        Ok(self.strukt(t)?.1.to_vec())
+    }
+
     /// The variables that a store through the pointer `h` writes, each with the conditions on the indices.
     fn stores(&mut self, fun: &Fun<'a>, h: H) -> R<Vec<(Vec<String>, String)>> {
         let (base, at) = match &fun.f.expressions[h] {
@@ -774,8 +836,8 @@ impl<'a> W<'a> {
                 _ => return Err("internal error: a store to a uniform".into()),
             },
         };
-        let t = self.pointee(fun, base).ok_or("internal error: a place without a type")?;
-        let n = match self.inner(t) {
+        let t = self.target(fun, base)?;
+        let n = match &t {
             TypeInner::Array { size: naga::ArraySize::Constant(n), .. } => n.get(),
             TypeInner::Vector { size, .. } | TypeInner::Matrix { columns: size, .. } => lanes(*size) as u32,
             _ => 0,
@@ -783,12 +845,23 @@ impl<'a> W<'a> {
         let mut out = vec![];
         for (cond, p) in self.stores(fun, base)? {
             match &at {
-                Err(k) if matches!(self.inner(t), TypeInner::Struct { .. }) => out.push((cond, format!("{p}.{}", self.strukt(t)?.1[*k as usize]))),
+                Err(k) if matches!(t, TypeInner::Struct { .. }) => out.push((cond, format!("{p}.{}", self.members(fun, base)?[*k as usize]))),
                 Err(k) => out.push((cond, format!("{p}[{k}]"))),
                 Ok(i) => out.extend((0..n).map(|k| ([&cond[..], &[format!("{i} == {k}")]].concat(), format!("{p}[{k}]")))),
             }
         }
         Ok(out)
+    }
+
+    fn local(&self, fun: &Fun<'a>, h: H) -> Option<Handle<naga::LocalVariable>> {
+        match &fun.f.expressions[h] {
+            Ex::LocalVariable(l) => Some(*l),
+            _ => None,
+        }
+    }
+    /// Is `h` a variable of type bool? It is a float there, 0 or 1: FXC refuses some loops that set a bool (X3548).
+    fn flag(&self, fun: &Fun<'a>, h: H) -> bool {
+        self.local(fun, h).is_some_and(|l| matches!(self.inner(fun.f.local_variables[l].ty), TypeInner::Scalar(naga::Scalar::BOOL)))
     }
 
     fn place(&mut self, fun: &Fun<'a>, h: H) -> R<Place> {
@@ -799,15 +872,15 @@ impl<'a> W<'a> {
                 None => return no("such a variable"),
             },
             Ex::AccessIndex { base, index } => {
-                let t = self.pointee(fun, *base).ok_or("internal error: a place without a type")?;
+                let t = self.target(fun, *base)?;
                 match self.place(fun, *base)? {
-                    Place::Local(p) => Place::Local(match self.inner(t) {
-                        TypeInner::Struct { .. } => format!("{p}.{}", self.strukt(t)?.1[*index as usize]),
+                    Place::Local(p) => Place::Local(match &t {
+                        TypeInner::Struct { .. } => format!("{p}.{}", self.members(fun, *base)?[*index as usize]),
                         TypeInner::Vector { .. } => format!("{p}.{}", ["x", "y", "z", "w"][*index as usize]),
                         _ => format!("{p}[{index}]"),
                     }),
                     Place::Uniform { name, at, index: i } => {
-                        let step = match self.inner(t) {
+                        let step = match &t {
                             TypeInner::Struct { members, .. } => members[*index as usize].offset,
                             TypeInner::Array { stride, .. } => stride * index,
                             TypeInner::Matrix { rows, .. } => column(*rows) * index,
@@ -820,9 +893,9 @@ impl<'a> W<'a> {
             }
             Ex::Access { base, index } => {
                 let i = self.expr(fun, *index)?;
-                let t = self.pointee(fun, *base).ok_or("internal error: a place without a type")?;
-                match (self.place(fun, *base)?, self.inner(t)) {
-                    (p, TypeInner::Vector { .. }) => Place::Lane(Box::new(p), t, i),
+                let t = self.target(fun, *base)?;
+                match (self.place(fun, *base)?, &t) {
+                    (p, TypeInner::Vector { .. }) => Place::Lane(Box::new(p), *base, i),
                     (Place::Local(p), _) => Place::Local(format!("{p}[{i}]")),
                     (Place::Uniform { name, at, index: mut all }, inner) => {
                         let stride = match inner {
@@ -899,12 +972,8 @@ impl<'a> W<'a> {
                 }
                 _ => return no("integers or bools in uniforms: its registers are floats (use float)"),
             },
-            Place::Lane(p, t, i) => {
-                let v = match *p {
-                    Place::Uniform { name, at, index } => self.read(&name, at, &index, t)?,
-                    Place::Local(p) => p,
-                    Place::Lane(..) => return Err("internal error: a lane of a lane".into()),
-                };
+            Place::Lane(p, vector, i) => {
+                let v = self.load(fun, *p, vector)?;
                 format!("{v}[{i}]")
             }
         })
@@ -931,6 +1000,7 @@ impl<'a> W<'a> {
                 let lanes: String = pattern[..lanes(*size)].iter().map(|c| ['x', 'y', 'z', 'w'][*c as usize]).collect();
                 format!("{v}.{lanes}")
             }
+            Ex::Load { pointer } if self.flag(fun, *pointer) => format!("({} > 0.5)", fun.locals[&self.local(fun, *pointer).unwrap()]),
             Ex::Load { pointer } => {
                 let p = self.place(fun, *pointer)?;
                 self.load(fun, p, *pointer)?
@@ -1139,6 +1209,26 @@ fn math(f: MathFunction, a: &[String]) -> R<String> {
         }
     };
     Ok(format!("{name}({})", a.join(", ")))
+}
+
+/// The bool `v` as the float 0 or 1.
+fn number(v: &str) -> String {
+    match v {
+        "true" => "1.0".into(),
+        "false" => "0.0".into(),
+        _ => format!("({v} ? 1.0 : 0.0)"),
+    }
+}
+
+/// Can the statement `break` (`run`) or `continue` the loop around it?
+fn leaves(x: &Statement, run: bool) -> bool {
+    match x {
+        Statement::Break => run,
+        Statement::Continue => !run,
+        Statement::Block(b) => b.iter().any(|x| leaves(x, run)),
+        Statement::If { accept, reject, .. } => accept.iter().chain(reject.iter()).any(|x| leaves(x, run)),
+        _ => false,
+    }
 }
 
 /// How often the statements and expressions of `f` use `v`.
