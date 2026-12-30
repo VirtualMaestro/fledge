@@ -2587,6 +2587,7 @@ impl E<'_> {
         };
         let (v, over) = match &e.k {
             EK::Int(v) => (*v, false),
+            EK::Call(_, _, a, _) if a.len() == 1 && matches!(a[0].k, EK::Bool(_)) => (matches!(a[0].k, EK::Bool(true)) as i128, false),
             EK::Neg(x) => self.whole(x).map(|(v, o)| (-v, o))?,
             EK::Inv(x) => {
                 let (v, o) = self.whole(x)?;
