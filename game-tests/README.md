@@ -178,6 +178,7 @@ entries in one store.
 | `compile_time.py` | time of `check`, `run` and `build --release` as a program grows, one kind of code at a time |
 | `tall_time.py` | long expressions, one operator at a time: from which length the compiler crashes |
 | `deep_forms.py` | nested code and calls up to the limit of the parser, all ways to run and build |
+| `odd_limits.py` | programs at odd limits: types without end, hundreds of parameters, very long names and numbers |
 | `width_fuzz.py` | int, long and small integer expressions with `checked` and `unchecked`, for `with_vector.py` |
 | `with_features.py`, `with_features_memory.py` | adds a feature that the program does not use (interface, stream, global, vector, ...): results and memory must stay |
 | `u32_fuzz.py` | numbers of every size in CPU code, with and without a vec2 |
