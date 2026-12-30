@@ -179,6 +179,8 @@ entries in one store.
 | `same_choice.py`, `rounds_of_tests.py` | the tests of the repository with `x` written as `(c ? x : x)`, or run five times in a loop |
 | `literal_growth.py` | which new values keep memory in which places |
 | `kept.sh`, `hook.c` | which functions made the memory that a program still holds at its end |
+| `live.sh`, `mtrack.c` | the large blocks that are still there at the end, by call stack |
+| `shuffle_items.py` | the functions, structs and constants of a file in another order: the same output (`PEAK=1`: and the same memory) |
 
 `packages/*_model.py` check the packages (geometry, spatial, navigation, grid and others) against plain search with exact numbers;
 `box3d/` has scenes for the physics engine and a program that repeats them in the C library. `embed/memory` watches a host in C. `embed/objects` gives random operations
