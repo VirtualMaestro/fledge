@@ -818,9 +818,16 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 	let hull_upper_y = simd.f32x4_splat(hull_bounds.upper_bound.y)
 	let hull_upper_z = simd.f32x4_splat(hull_bounds.upper_bound.z)
 	var base_index = 0
+	// Each round fills these anew
+	let lanes_: [[vec3]] = map(range(0, 3), _i => array(4, vec3(0.0, 0.0, 0.0)))
+	let vx: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
+	let vy: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
+	let vz: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
+	let x: [[f32]] = array(3, array(4, 0.0))
+	let y: [[f32]] = array(3, array(4, 0.0))
+	let z: [[f32]] = array(3, array(4, 0.0))
 	while base_index<triangle_count {
 		let lane_count = maths.min_int(4, triangle_count-base_index)
-		let lanes_: [[vec3]] = map(range(0, 3), _i => array(4, vec3(0.0, 0.0, 0.0)))
 		for lane in 0..4 {
 			let index = base_index+maths.min_int(lane, lane_count-1)
 			let triangle_index = triangle_caches[index].triangle_index
@@ -846,9 +853,6 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 			}
 		}
 		// Transform triangle into the shape frame
-		let vx: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
-		let vy: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
-		let vz: [simd.f32x4] = array(3, simd.f32x4_splat(0.0))
 		for k in 0..3 {
 			let ax = lanes.set_w4(lanes_[k][0].x, lanes_[k][1].x, lanes_[k][2].x, lanes_[k][3].x)
 			let ay = lanes.set_w4(lanes_[k][0].y, lanes_[k][1].y, lanes_[k][2].y, lanes_[k][3].y)
@@ -880,9 +884,6 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 			base_index += 4
 			continue
 		}
-		let x: [[f32]] = array(3, array(4, 0.0))
-		let y: [[f32]] = array(3, array(4, 0.0))
-		let z: [[f32]] = array(3, array(4, 0.0))
 		for k in 0..3 {
 			lanes.store_w4(x[k], 0, vx[k])
 			lanes.store_w4(y[k], 0, vy[k])
@@ -906,7 +907,7 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 	// Make room for clip points. Additional capacity for a heavy clip.
 	let point_buffer_capacity = 32*survivor_count+2*types.MAX_CLIP_POINTS
 	// The points of one triangle; a manifold that stays takes a copy of its own
-	let point_buffer: [types.LocalManifoldPoint] = array(2*types.MAX_CLIP_POINTS, types.new_local_manifold_point())
+	let point_buffer = context.clip.triangle_points
 	var total_point_count = 0
 	let manifold_buffer: [types.LocalManifold] = map(range(0, survivor_count), _i => types.new_local_manifold())
 	var manifold_count = 0
@@ -932,7 +933,7 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 				if is_fast&&cache.sat_cache.type==types.EDGE_PAIR_AXIS {
 					types.set_sat_cache(cache.sat_cache, types.new_sat_cache())
 				}
-				triangle_manifolds.collide_triangle_and_hull(manifold, point_capacity, survivor_vertices[vertices], survivor_vertices[vertices+1], survivor_vertices[vertices+2], hull_b, cache.sat_cache, enable_speculative)
+				triangle_manifolds.collide_triangle_and_hull(manifold, point_capacity, survivor_vertices[vertices], survivor_vertices[vertices+1], survivor_vertices[vertices+2], hull_b, cache.sat_cache, enable_speculative, context.clip)
 				context.sat_call_count += 1
 				context.sat_cache_hit_count += int(cache.sat_cache.hit)
 			}
@@ -999,7 +1000,7 @@ fn collide_mesh_triangles(clusters_out: [[types.Cluster]], shape_a: types.Shape,
 				let plane = maths.make_plane_from_points(survivor_vertices[vertices], survivor_vertices[vertices+1], survivor_vertices[vertices+2])
 				triangle_manifolds.build_triangle_and_capsule_face_contact(manifold, survivor_vertices, vertices, plane, shape_b.capsule)
 			} else if result==types.NEIGHBOR_SNAP&&shape_b.type==types.HULL_SHAPE {
-				triangle_manifolds.build_triangle_and_hull_face_contact(manifold, point_capacity, survivor_vertices, vertices, hull_b, cache.sat_cache, enable_speculative)
+				triangle_manifolds.build_triangle_and_hull_face_contact(manifold, point_capacity, survivor_vertices, vertices, hull_b, cache.sat_cache, enable_speculative, context.clip)
 				if raw_separation>0.0 {
 					collide_boundary_edge(manifold, shape_a, triangle_index, survivor_vertices, vertices, relative_matrix, hull_b, hull_speculative_distance)
 				}
