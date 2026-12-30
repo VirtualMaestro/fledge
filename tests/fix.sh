@@ -479,6 +479,11 @@ bad_file 'struct P {\n    x: int\n}\nfn m[T: ord](a: T, b: T) -> T {\n    return
 bad_file 'fn first[T](a: [T]) -> T? {\n    return none\n}\nfn main() {\n    let a: [int?] = []\n    let x = first(a)\n}' FDG0006 'int? cannot be wrapped again; use an enum of your own, in the types of first[int?]'
 bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
 bad_file 'struct N[T] {\n    x: N[[T]]?\n}\nfn main() {\n    let n: N[int] = N { x: none }\n}' FDG0016 'holds itself with ever larger types'
+# a generic function as a value, with a wrong type in it
+bad_file 'fn same[T](x: T) -> Itm {\n    return x\n}\nfn main() {\n    let f: fn(int) -> int = same\n}' FDG0005 'unknown type `Itm`'
+# no lanes of a matrix column whose number is computed
+bad_file 'fn main() {\n    var m = mat3(vec3(1.0), vec3(2.0), vec3(3.0))\n    let i = len(args())\n    m[i].x2 += 2.0\n    print(m[0].x)\n}' FDG0005 'a vec3 has no `x2`; its lanes are x, y, z'
+bad_file 'fn main() {\n    var m = mat3(vec3(1.0), vec3(2.0), vec3(3.0))\n    let i = len(args())\n    m[i].zw += vec2(1.0, 2.0)\n    print(m[0].x)\n}' FDG0005 'a vec3 has no `zw`; its lanes are x, y, z'
 # also when each of them makes two, or types of twice the size: the first one ends it
 bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1) + f({1: x}, n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
 bad_file 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f[A, B](x: A, y: B, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f(P { a: x, b: y }, P { a: y, b: x }, n - 1)\n}\nfn main() {\n    print(f(1, "a", 3))\n}' FDG0016 'calls itself with ever larger types'

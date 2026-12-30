@@ -994,6 +994,7 @@ impl Lower<'_> {
         }
         let lanes = match (at, &place.k) {
             (Place::Swz(_, l), _) => l.clone(),
+            (_, EK::Field(_, f, ..)) if f.len() > 1 => return false, // no lanes: `place` has reported it
             (_, EK::Field(_, f, ..)) => f.clone(),
             _ => String::new(),
         };

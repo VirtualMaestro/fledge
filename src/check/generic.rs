@@ -654,8 +654,10 @@ impl<'a> Checker<'a> {
         if !self.fits(tps, &b, n, sp) || !self.errors_fit(tps, &b, f.params.iter().map(|p| &p.2).chain(&f.ret), n, sp) {
             return Some((usize::MAX, vec![], Ty::Err));
         }
-        let i = self.inst_func(t, b, sp)?;
-        Some((i.idx, i.ps, i.ret))
+        Some(match self.inst_func(t, b, sp) {
+            Some(i) => (i.idx, i.ps, i.ret),
+            None => (usize::MAX, vec![], Ty::Err), // its error is there
+        })
     }
 
     /// After the functions of the program: check each generic for itself, then the instances, which may make
