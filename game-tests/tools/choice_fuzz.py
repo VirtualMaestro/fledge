@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 NEW,OLD=sys.argv[1:3]; A,B=map(int,sys.argv[3:5])
 def expr(r,d):
     k=r.random()
-    if d<=0 or k<.3: return r.choice(['n','k','3','num(n)?','nums(n)?[1]','num(k)?-1','nums(k)?[0]','(n)','[7,8][0]','-1','num(-1+n)?'])
+    if d<=0 or k<.3: return r.choice(['n','k','3','num(n)?','nums(n)?[1]','num(k)?-1','num(k)? - 1','nums(k)?[0]','(n)','[7,8][0]','-1','num(-1+n)?'])
     if k<.75:
         c=r.choice(['n>1','nums(n)?[0]==3','k<n','num(n)?-1==k','n==k','(b(n)?)','nums(n)?[2]<k'])
         q,co=r.choice(['?',' ? ','? ',' ?']),r.choice([':',' : ',': ',' :'])
