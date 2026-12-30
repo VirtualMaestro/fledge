@@ -31,8 +31,9 @@ test "folders and files" {
 		assert refused(fs.copy(kept, p))&&refused(fs.copy(p, d+"/new"))&&refused(fs.copy(d, p))
 		assert refused(fs.rename(kept, p))&&refused(fs.rename(p, d+"/new"))
 		assert refused(fs.link(kept, p))&&refused(fs.link(p, d+"/new"))
+		assert refused(fs.set_mode(p, 256))&&failed(fs.lock(p))
 	}
-	assert join(fs.list(d)?, ",")=="kept"&&fs.read(kept, 0, 9)?=="text"
+	assert join(fs.list(d)?, ",")=="kept"&&fs.read(kept, 0, 9)?=="text"&&(target.os=="wasi"||fs.info(kept)?.mode&128!=0)
 	fs.remove(d)?
 }
 
