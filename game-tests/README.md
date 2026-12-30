@@ -157,6 +157,7 @@ entries in one store.
 | `order_fuzz.py`, `quiet_fuzz.py` | the order in which parts of an expression run, and stores whose right side changes the place |
 | `stream_fuzz.py` | `any`, `all`, `sum`, `map` and others of a stream in the middle of other expressions; `arrays` as a fourth argument: of arrays too |
 | `stream_rows.py` | writes programs with streams of arrays that a function keeps, in every place of an expression |
+| `text_fuzz.py` | texts that are built, measured and changed, also where the last use may work in the text's own buffer |
 | `cmp.sh`, `okall.sh` | all modes of some programs side by side; the tests of tests/ok and packages in three modes |
 | `bytes_fuzz.py`, `wide_fuzz.py` | numbers read from bytes; loops that become vector code |
 | `export_short_fuzz.py` | exported functions with values at the edges, called from C |
