@@ -842,14 +842,21 @@ struct ClipWork {
 	buffer2: [ClipVertex]
 	points: [LocalManifoldPoint]
 	triangle_points: [LocalManifoldPoint]
+	// Triangles near a shape, and those of them that it may touch
+	triangles: [int]
+	survivors: [int]
+	survivor_vertices: [vec3]
+	survivor_manifolds: [int]
 }
 
 fn new_clip_work() -> ClipWork {
-	return ClipWork { buffer1: array(2*MAX_CLIP_POINTS, new_clip_vertex()), buffer2: array(2*MAX_CLIP_POINTS, new_clip_vertex()), points: array(MAX_CLIP_POINTS, new_local_manifold_point()), triangle_points: array(2*MAX_CLIP_POINTS, new_local_manifold_point()) }
+	return ClipWork { buffer1: array(2*MAX_CLIP_POINTS, new_clip_vertex()), buffer2: array(2*MAX_CLIP_POINTS, new_clip_vertex()), points: array(MAX_CLIP_POINTS, new_local_manifold_point()), triangle_points: array(2*MAX_CLIP_POINTS, new_local_manifold_point()), triangles: [], survivors: [], survivor_vertices: [], survivor_manifolds: [] }
 }
 
 struct TaskContext {
 	clip: ClipWork
+	// Of the last body that `solve_continuous` looked at, or none
+	continuous: [ContinuousContext]
 	sensor_hits: [SensorHit]
 	pair_keys: [u64]
 	contact_state_bit_set: BitSet
@@ -873,7 +880,7 @@ struct TaskContext {
 }
 
 fn new_task_context() -> TaskContext {
-	return TaskContext { clip: new_clip_work(), sensor_hits: [], pair_keys: [], contact_state_bit_set: new_bit_set(), joint_state_bit_set: new_bit_set(), hit_event_bit_set: new_bit_set(), has_hit_events: false, awake_island_bit_set: new_bit_set(), split_sleep_time: 0.0, split_island_id: 0, sat_call_count: 0, sat_cache_hit_count: 0, distance_iterations: 0, push_back_iterations: 0, root_iterations: 0, recycled_contact_count: 0, points: [], point_count: 0, lines: [], line_count: 0, manifold_counts: array(CONTACT_MANIFOLD_COUNT_BUCKETS, 0) }
+	return TaskContext { clip: new_clip_work(), continuous: [], sensor_hits: [], pair_keys: [], contact_state_bit_set: new_bit_set(), joint_state_bit_set: new_bit_set(), hit_event_bit_set: new_bit_set(), has_hit_events: false, awake_island_bit_set: new_bit_set(), split_sleep_time: 0.0, split_island_id: 0, sat_call_count: 0, sat_cache_hit_count: 0, distance_iterations: 0, push_back_iterations: 0, root_iterations: 0, recycled_contact_count: 0, points: [], point_count: 0, lines: [], line_count: 0, manifold_counts: array(CONTACT_MANIFOLD_COUNT_BUCKETS, 0) }
 }
 
 value struct DebugPoint {
