@@ -492,6 +492,15 @@ pub fn resources(p: &Prog, t: Target, entry: Option<&str>) -> Result<String, Str
 fn no_addresses(name: &str) -> String {
     format!("FDG0023: {name} has no buffer addresses (load_u32 and load_float of a buffer_address); use --target msl or spirv, or put the arrays into one buffer and keep offsets into it")
 }
+/// What to say when naga refuses an index that `check` lets pass, as in `atomic_add(xs[-1], 1)`.
+pub fn bad_index(e: &str) -> Option<String> {
+    if !["via a negative index", "Accessing index ", " is out of bounds for expression"].iter().any(|x| e.contains(x)) {
+        return None;
+    }
+    // the line of the WGSL, in naga's picture of it: `6 │     cs_out[4] = 1;`
+    let line = e.lines().filter_map(|l| l.split_once('│')).find(|(n, _)| n.trim().parse::<u32>().is_ok())?.1;
+    Some(format!("an index in `{}` is always out of range, and WGSL, from which SPIR-V, HLSL and GLSL are made too, has no such code, also where it never runs", line.trim().trim_start_matches("╭ ").trim_end_matches(';')))
+}
 /// FDG0023 if a shader of the WGSL `w` loads and stores one image of a format that the target `name` can only do one of with.
 fn one_lane(w: &str, name: &str) -> Result<(), String> {
     for x in w.split("texture_storage_2d<").skip(1) {

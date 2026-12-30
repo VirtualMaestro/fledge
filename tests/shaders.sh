@@ -654,6 +654,10 @@ wrong 1 'vs[0].x = vs[0][3]' FDG0030 "the vector has 3 lanes, 0 to 2"
 wrong 1 'vs[0][-1] = 1.0' FDG0030 "the vector has 3 lanes, 0 to 2"
 wrong 1 'ms[0][4] = vs[0]' FDG0030 "the matrix has 3 columns, 0 to 2"
 wrong 100000 'xs[0] = 1' FDG0015 "a workgroup of 100000"
+# where check does not look
+printf '@compute(1)\nfn cs(xs: [int]) {\n\tif atomic_exchange(xs[-1], 1)==0 {\n\t\txs[0] = 1\n\t}\n}\n\nfn main() {}\n' >"$dir/wrong.fdg"
+out=$("$fledge" shader "$dir/wrong.fdg" --target hlsl)
+case $out in *'"FDG0030"'*"always out of range"*) ;; *) fail "atomic_exchange(xs[-1], 1): $out" ;; esac
 # a mistake in a struct of a shader: an error, no panic
 printf 'struct Found {\n\tif x>1 {\n\tat: ivec3\n}\n\nfn f(a: Found) -> Found {\n\treturn a\n}\n\n@compute(1)\nfn cs(out: [int]) {\n\tlet a = f(Found { at: ivec3(1) })\n\tout[0] = a.at.x\n}\n' >"$dir/half.fdg"
 out=$("$fledge" check "$dir/half.fdg" 2>&1)

@@ -676,7 +676,10 @@ fn main() {
                         println!("{}", diag::report(&files, &errs));
                         exit(1)
                     }
-                    fail("FDG0000", e)
+                    match fledge::shader::bad_index(&e) {
+                        Some(m) => fail("FDG0030", m),
+                        None => fail("FDG0000", e),
+                    }
                 }
             });
             tick("shader", t0);
