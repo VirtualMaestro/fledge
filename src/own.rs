@@ -10,7 +10,7 @@
 //! The backends ask `Keep` at three places: the loop (enter, reset per round, exit), each store, each push.
 use crate::ast::*;
 use crate::names::Quickly;
-use crate::fast::{match_of, Ids, blocks, chain, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
+use crate::fast::{match_of, Ids, blocks, chain, declared, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Expose a leading text update to the usual loop analysis. The helper
@@ -1653,7 +1653,10 @@ impl<'a> Origins<'a> {
         fn expr<'a>(e: &'a Expr, w: &mut Origins<'a>) {
             match &e.k {
                 EK::Fun(v, _) => w.hidden.extend(v.iter().map(|v| v.2)),
-                EK::Match(m) => w.hidden.extend(m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1)),
+                EK::Match(m) => {
+                    w.hidden.extend(m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1));
+                    w.hidden.extend(declared(m));
+                }
                 _ => {}
             }
             parts(e, &mut |x| expr(x, w));
@@ -2534,12 +2537,16 @@ impl<'a> Walk<'a> {
     }
     /// Does a round replace a value in older data that it may free (see `frees`)? Then it needs the side arena
     /// even when it makes nothing else.
-    /// Notes each `pop` and `remove` of the expression, but not those of an inline function, whose variables are its own
+    /// Notes each `pop` and `remove` of the expression, but not those of an inline function
+    /// or of a block in a match, whose variables are their own
     fn take(&mut self, e: &'a Expr, s: &'a Stmt, around: &[*const Stmt]) {
         if let (Some(_), EK::Call(_, _, a, _)) = (taken(e), &e.k) {
             self.takes.push(Site { stmt: s, once: None, push: None, call: None, args: vec![], lent: vec![], around: around.to_vec(), root: var(&a[0]), whole: false, into: Some(&a[0]), value: e, key: None, boxed: false, text: false, place: None });
         }
-        if !matches!(e.k, EK::Fun(..)) {
+        if let EK::Match(m) = &e.k {
+            self.take(&m.on, s, around);
+            m.arms.iter().filter_map(|a| a.value.as_ref()).for_each(|x| self.take(x, s, around));
+        } else if !matches!(e.k, EK::Fun(..)) {
             let mut v = vec![];
             parts(e, &mut |x| v.push(x));
             v.into_iter().for_each(|x| self.take(x, s, around));

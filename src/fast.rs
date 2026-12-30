@@ -39,7 +39,8 @@ impl Info {
     }
 }
 
-/// Calls `f` for every direct part of an expression.
+/// Calls `f` for every direct part of an expression, also in the statements of a match inside it: `any(q, x => ..)` of a stream
+/// is a loop there. A match that is the whole value of a statement does not come here, see `exprs` and `blocks`.
 pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
     match &e.k {
         EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known | EK::Generic(..) => {}
@@ -62,9 +63,31 @@ pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
         }),
         EK::Match(m) => {
             f(&m.on);
-            m.arms.iter().filter_map(|a| a.value.as_ref()).for_each(f);
+            for a in &m.arms {
+                all_exprs(&a.body, f);
+                a.value.iter().for_each(&mut *f);
+            }
         }
     }
+}
+/// Calls `f` for the expressions of all statements in `b`, also in their blocks
+fn all_exprs<'a>(b: &'a [Stmt], f: &mut dyn FnMut(&'a Expr)) {
+    for s in b {
+        exprs(s).into_iter().for_each(|(e, _)| f(e));
+        blocks(s).into_iter().for_each(|b| all_exprs(b, f));
+    }
+}
+/// The variables that the statements in the arms of a match declare, not the names of its patterns
+pub(crate) fn declared(m: &Match) -> Vec<usize> {
+    fn block(b: &[Stmt], out: &mut Vec<usize>) {
+        for s in b {
+            out.extend(declares(s));
+            blocks(s).into_iter().for_each(|b| block(b, out));
+        }
+    }
+    let mut out = vec![];
+    m.arms.iter().for_each(|a| block(&a.body, &mut out));
+    out
 }
 /// The match in a statement; as an expression it is always the whole value.
 pub(crate) fn match_of(s: &Stmt) -> Option<&Match> {
@@ -1087,9 +1110,16 @@ impl Steady {
     }
     fn expr(&mut self, e: &Expr) {
         self.size += 1;
-        if let EK::Fun(ps, _) = &e.k {
-            self.inner = false;
-            self.changed.extend(ps.iter().map(|p| p.2));
+        match &e.k {
+            EK::Fun(ps, _) => {
+                self.inner = false;
+                self.changed.extend(ps.iter().map(|p| p.2));
+            }
+            EK::Match(m) if m.arms.iter().any(|a| !a.body.is_empty()) => {
+                self.inner = false;
+                self.changed.extend(declared(m));
+            }
+            _ => {}
         }
         parts(e, &mut |x| self.expr(x));
     }
@@ -1101,6 +1131,14 @@ fn items<'e>(b: &'e [Stmt], always: bool, f: &mut dyn FnMut(&'e Expr, bool)) {
         if let EK::Bin(Op::And | Op::Or, l, r) = &e.k {
             expr(l, always, f);
             return expr(r, false, f);
+        }
+        if let EK::Match(m) = &e.k {
+            expr(&m.on, always, f);
+            for a in &m.arms {
+                items(&a.body, false, f);
+                a.value.iter().for_each(|x| expr(x, false, f));
+            }
+            return;
         }
         parts(e, &mut |x| expr(x, always, f));
         if matches!(&e.k, EK::Index(a, _) if matches!(a.ty, Ty::Arr(_))) {
@@ -1796,16 +1834,20 @@ fn free_vars(e: &Expr, bound: &mut Vec<usize>, out: &mut Vec<usize>) {
         }
     }
     let n = bound.len();
-    if let EK::Fun(ps, _) = &e.k {
-        bound.extend(ps.iter().map(|p| p.2));
+    match &e.k {
+        EK::Fun(ps, _) => bound.extend(ps.iter().map(|p| p.2)),
+        EK::Match(m) => bound.extend(declared(m)),
+        _ => {}
     }
     parts(e, &mut |x| free_vars(x, bound, out));
     bound.truncate(n);
 }
-/// Parameters of inline functions inside `e`
+/// Parameters of inline functions and variables of blocks inside `e`
 fn bound_vars(e: &Expr, out: &mut Vec<usize>) {
-    if let EK::Fun(ps, _) = &e.k {
-        out.extend(ps.iter().map(|p| p.2));
+    match &e.k {
+        EK::Fun(ps, _) => out.extend(ps.iter().map(|p| p.2)),
+        EK::Match(m) => out.extend(declared(m)),
+        _ => {}
     }
     parts(e, &mut |x| bound_vars(x, out));
 }
