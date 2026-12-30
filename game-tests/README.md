@@ -171,6 +171,7 @@ entries in one store.
 | `large_growth.py` | built-ins on 300,000 items, so that they run on several threads: memory with 5 and with 20 rounds; `SAME=1`: the same output in all modes |
 | `time_growth.py` | how the processor time of a loop over n things grows: 4 times the things may not take 7 times the time |
 | `with_vector.py` | a program must not change when an unused function with a vector (or an operator and an interface) is added |
+| `shuffled.py`, `shuffled_memory.py` | the functions and types of a program in another order: same results, same memory |
 | `width_fuzz.py` | int, long and small integer expressions with `checked` and `unchecked`, for `with_vector.py` |
 | `with_features.py`, `with_features_memory.py` | adds a feature that the program does not use (interface, stream, global, vector, ...): results and memory must stay |
 | `u32_fuzz.py` | numbers of every size in CPU code, with and without a vec2 |
