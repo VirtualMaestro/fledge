@@ -21,6 +21,10 @@ fn found(k: int) -> vec3? {
 	return none
 }
 
+fn touch(ps: [vec3]) {
+	for i in 0..len(ps) { ps[i].x = 60.0+float(i) }
+}
+
 fn far(ps: [vec3]) -> float {
 	var most: f32 = 0.0
 	for p in ps {
@@ -87,6 +91,26 @@ fn main() {
 		print($"{b.pos.x} {b.speed.x}")
 	}
 	print($"{bs[0].pos.x} {bs[0].speed.x}")
+	// the block changes the array and only reads the variable
+	let qs = [vec3(1.0), vec3(2.0), vec3(3.0)]
+	for q in qs {
+		qs[0].x = 70.0
+		qs[1] = vec3(80.0)
+		print($"{q.x} {q.y}")
+	}
+	for q in qs {
+		touch(qs)
+		let later: fn() -> f32 = () => q.x
+		pop(qs)
+		push(qs, vec3(9.0))
+		print($"{q.x} {later()}")
+	}
+	let ms = [mat2(1.0), mat2(2.0)]
+	for m in ms {
+		ms[0][1].y = 5.0
+		ms[1] = mat2(6.0)
+		print(m[1].y)
+	}
 	let some: Body? = bs[0]
 	print(moved(some))
 	print(moved(some))

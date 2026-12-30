@@ -349,9 +349,13 @@ pub fn vector_copies(p: &Prog) -> Option<Prog> {
     if !bv.contains(&true) {
         return None;
     }
-    let mut p = p.clone();
+    let (mut p, from) = (p.clone(), p);
     let all: Vec<bool> = p.structs.iter().map(|s| s.by_value || is_vector(&s.name)).collect();
-    let c = Copies { bv: &bv, names: Some(&all) };
+    let quiet = |b: &[Stmt]| {
+        let mut called = vec![];
+        computes(b, &from, &mut called) && !called.iter().any(|f| from.funcs[*f].changes())
+    };
+    let c = Copies { bv: &bv, names: Some((&all, &quiet)) };
     for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
         c.block(&mut f.body);
     }
@@ -360,22 +364,27 @@ pub fn vector_copies(p: &Prog) -> Option<Prog> {
 
 struct Copies<'a> {
     bv: &'a [bool],
-    /// for the variables of `for x in xs` and of patterns: all structs that are values
-    names: Option<&'a [bool]>,
+    /// for the variables of `for x in xs` and of patterns: all structs that are values, and whether a block changes
+    /// nothing but its variables
+    names: Option<(&'a [bool], &'a dyn Fn(&[Stmt]) -> bool)>,
 }
 impl Copies<'_> {
     fn is(&self, t: &Ty) -> bool {
         matches!(t, Ty::Struct(i) if self.bv[*i])
     }
     /// `for p in ps { p.x = 1.0 }`, and the names of a pattern: such a variable stands for the item itself, so one
-    /// that the block changes gets a copy at its start.
-    fn name(&self, id: usize, b: &mut Vec<Stmt>) {
+    /// that the block changes gets a copy at its start. So does the item of an array when the block may change the array.
+    fn name(&self, id: usize, each: bool, b: &mut Vec<Stmt>) {
         fn root(e: &Expr) -> &Expr {
             if let EK::Field(x, ..) = &e.k { root(x) } else { e }
         }
-        let Some(all) = self.names else { return };
+        let Some((all, quiet)) = self.names else { return };
         let mut var: Option<Expr> = None;
+        let busy = each && !quiet(b);
         crate::conc::walk(b, &mut |e| {
+            if busy && matches!(e.k, EK::Var(_, i) if i == id) {
+                var = Some(e.clone());
+            }
             if let EK::Call(n, _, a, _) = &e.k {
                 if in_place(n) && matches!(root(&a[0]).k, EK::Var(_, i) if i == id) {
                     var = Some(root(&a[0]).clone());
@@ -431,7 +440,7 @@ impl Copies<'_> {
             SK::Each(_, _, c, b, id) => {
                 self.expr(c);
                 self.block(b);
-                self.name(*id, b);
+                self.name(*id, true, b);
             }
             SK::For(_, _, a, b, body, _) => {
                 self.expr(a);
@@ -459,7 +468,7 @@ impl Copies<'_> {
         for a in &mut m.arms {
             self.block(&mut a.body);
             for (_, id) in a.binds.clone() {
-                self.name(id, &mut a.body);
+                self.name(id, false, &mut a.body);
             }
             if let Some(v) = &mut a.value {
                 self.expr(v); // the match as a whole is copied where it is stored
