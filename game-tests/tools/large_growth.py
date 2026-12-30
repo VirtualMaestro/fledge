@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """large_growth.py COMPILER PEAK [part of a name]: the built-ins on arrays and texts so large that they run on several threads or take other ways:
-the peak memory after 5 and after 20 rounds must be the same, with 4 threads and with one, in release, run and interpret. N=items (300000)."""
+the peak memory after 5 and after 20 rounds must be the same, with 4 threads and with one, in release, run and interpret. N=items (300000).
+SAME=1 compares instead what the modes and 1, 3, 4 and 16 threads print after 7 rounds."""
 import os, subprocess, sys, tempfile, concurrent.futures as cf
 C, PEAK = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]); part = sys.argv[3] if len(sys.argv) > 3 else ''; N = int(os.environ.get('N', '300000'))
 E = {k: v for k, v in os.environ.items() if not k.endswith('_BASE_URL')}
@@ -100,6 +101,19 @@ def one(x):
             if 0 in v: out.append(f'{th} threads: stopped {q}')
             elif v[1]-v[0] > 6000: out.append(f'{th} threads: {(v[1]-v[0])//15} KB a round ({v[0]//1024} -> {v[1]//1024} MB)')
         return name, mode, 'grows' if out else 'flat', '; '.join(out)
+def same(name):
+    with tempfile.TemporaryDirectory() as t:
+        f = t+'/p.fdg'; open(f, 'w').write(prog(U[name])); out = {}
+        r = subprocess.run([C, 'build', '--release', f, '-o', t+'/p'], capture_output=True, text=True, env=E)
+        if r.returncode: return name, 'refused'
+        for k, c, th in [(f'release {x}', [t+'/p'], x) for x in ('1', '3', '4', '16')]+[('run', [C, 'run', f], '4'), ('interpret', [C, 'run', '--interpret', f], '4')]:
+            q = subprocess.run(c+['7'], capture_output=True, text=True, env={**E, 'FLEDGE_THREADS': th}, timeout=200); out[k] = (q.stdout+q.stderr)[-200:]
+        return name, '' if len(set(out.values())) == 1 else str(out)
+if __name__ == '__main__' and os.environ.get('SAME'):
+    with cf.ThreadPoolExecutor(3) as px:
+        b = [x for x in px.map(same, [u for u in U if part in u]) if x[1]]
+    for x in b: print(*x)
+    print(len(b), 'of', len(U), 'differ'); sys.exit()
 if __name__ == '__main__':
     n = {}
     with cf.ThreadPoolExecutor(int(os.environ.get('J', '3'))) as px:
