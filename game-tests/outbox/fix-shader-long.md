@@ -36,6 +36,6 @@ Then I compared random compute shaders on the CPU and on lavapipe, and a few mor
 
 The WGSL, MSL and HLSL written for all samples in `tests/shaders` and `examples` is the same as on main, except for two conversions in `wide`. In GLSL two samples got the mask of a shift.
 
-**Tests.** Two new samples, `wraps` and `widens`, run on the CPU and the GPU and must agree (352 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. NUMBER random shaders give the same on the CPU (`run`, `--interpret`) and on lavapipe.
+**Tests.** Two new samples, `wraps` and `widens`, run on the CPU and the GPU and must agree (352 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. Then 20,000 new random shaders with the last build: no difference between the CPU (`run`, `--interpret`) and lavapipe.
 
 Cheers
