@@ -33,6 +33,7 @@ def one(f):
         k = s.count('const int64_t worth = 400000;')+s.count('if (!tn_pool.helpers && rest < worth * 5) return 0;')+s.count('int64_t n, int64_t cost, int64_t mode) {\n')
         if k != 3: return f, 'the runtime changed', ''
         s = s.replace('const int64_t worth = 400000;', 'const int64_t worth = 0; if (!(mode & TN_PAR_FIRST)) mode |= TN_PAR_AWAY; if (!cost) cost = 100;').replace('if (!tn_pool.helpers && rest < worth * 5) return 0;', '')
+        s = s.replace('int keep = __atomic_load_n(&tn_gspare_n[k], __ATOMIC_RELAXED) < most;', 'int keep = 0; (void)most;') # else ASan does not see that a chunk is free
         s = s.replace('rest < 1e15 ? (int64_t)(rest / 200000) : INT64_MAX', 'INT64_MAX')
         open(t+'/r.c', 'w', errors='surrogateescape').write(s)
         p = subprocess.run(['clang', '-w', '-O1', '-g', '-fwrapv', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', t+'/r.c', '-o', t+'/x', '-lm', '-ldl', '-lpthread']+os.environ.get('LIBS', '').split(), capture_output=True, text=True)
