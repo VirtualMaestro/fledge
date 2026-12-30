@@ -1017,6 +1017,7 @@ pub fn struct_map(p: &Prog, lowered: bool) -> HashMap<String, Vec<(String, G)>> 
             }
         }
     }
+    layout::no_loops(&mut m);
     m
 }
 
