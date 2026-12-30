@@ -10,6 +10,8 @@ import concurrent.futures as cf, math, os, random, re, struct, subprocess, sys, 
 
 INTS = [0, 1, -1, 2, 3, 7, -7, 31, 32, 33, 64, 255, 1000, -1000, 65535, 65536, 2147483647, -2147483647]
 UINTS = [0, 1, 2, 5, 31, 32, 255, 65535, 65536, 2147483647, 2147483648, 4294967295, 4294967292, 3000000000]
+# without a type: they take the one of the other side, or are a long when they are large
+BARE = [9000000000, -9000000000, 4294967296, 8000000000, -4611686018427387904, 1000000007, -100, -1, 5, 100]
 N = 8  # invocations
 W = 12  # values of each kind for one invocation
 
@@ -49,6 +51,27 @@ class Gen:
             return r.choice(["0.0", "1.0", "-1.0", "0.5", "2.0", "-0.25", "3.75", "10.0"])
         if t == "bool":
             return r.choice(["true", "false"])
+
+    def bare(self, x):
+        """A long from operands without a type."""
+        r = self.r
+        n = lambda: f"({r.choice(BARE)})"
+        o = lambda: r.choice([n, n, lambda: f"({x(self.pick('int', 'int', 'long'))})"])()
+        big = lambda: f"({r.choice(BARE[:5])})"
+        k = r.randrange(7)
+        if k == 0:
+            return f"long({n()}>>({x('u32')}))"
+        if k == 1:
+            return f"{self.pick('min', 'max')}({big()}{self.pick('+', '-', '*', '&', '|', '^')}{o()}, {x('long')})"
+        if k == 2:
+            return f"{self.pick('min', 'max')}({x('long')}, {big()}{self.pick('<<', '>>')}{self.pick(str(r.randrange(70)), '(' + x('int') + ')')})"
+        if k == 3:
+            return f"select({x('long')}, {n()}, {o()}{self.pick('<', '<=', '>', '>=', '==', '!=')}{n()})"
+        if k == 4:
+            return f"({big()}{self.pick('+', '-', '*')}{o()}){self.pick('+', '-', '&', '^')}({x('long')})"
+        if k == 5:
+            return f"long({n()}{self.pick('/', '%')}(({x('u32')})|1))"
+        return f"{self.pick('min', 'max')}({n()}, {x('long')})"
 
     def leaf(self, t):
         """A vector, matrix or struct of literals."""
@@ -132,6 +155,11 @@ class Gen:
                 lambda x: f"({x('u32')}){self.pick('/', '%')}(({x('u32')})|1)",
                 lambda x: f"({x('u32')}){self.pick('<<', '>>')}({x(self.pick('int', 'u32'))})",
                 lambda x: f"({x('u32')}){self.pick('<<', '>>')}{r.choice([0, 3, 31, 32, 35, -1])}",
+                lambda x: f"({x('u32')}){self.pick('+', '-', '*', '&', '|', '^')}({r.choice([-100, -1, -7, 5])})",
+                lambda x: f"({r.choice([-100, -1, -7, 5])}){self.pick('/', '%')}(({x('u32')})|1)",
+                lambda x: f"{self.pick('min', 'max')}({x('u32')}, {r.choice([-100, 5, 3000000000])})",
+                lambda x: "({}){}({})".format(*(lambda a, b: (a, self.pick('+', '-', '*', '&', '|', '^'), b))(*r.sample([x('int'), x('u32')], 2))),
+                lambda x: f"({x('int')}){self.pick('/', '%')}(({x('u32')})|1)",
                 lambda x: f"~({x('u32')})",
                 lambda x: f"-({x('u32')})",
                 lambda x: f"{self.pick('min', 'max')}({x('u32')}, {x('u32')})",
@@ -159,6 +187,8 @@ class Gen:
                 lambda x: f"-({x('long')})",
                 lambda x: f"~({x('long')})",
                 lambda x: f"long({x(self.pick('int', 'u32', 'u64'))})",
+                self.bare,
+                self.bare,
                 lambda x: f"{self.pick('min', 'max')}({x('long')}, {x('long')})",
             ]
         if t == "u64":
@@ -169,6 +199,7 @@ class Gen:
                 lambda x: f"({x('u64')}){self.pick('<<', '>>')}({x('int')})",
                 lambda x: f"({x('u64')}){self.pick('<<', '>>')}{r.choice([1, 31, 32, 63, 64, 70])}",
                 lambda x: f"~({x('u64')})",
+                lambda x: f"({r.choice([1, 7, 9000000000])}){self.pick('+', '-', '*')}({x('u64')})",
                 lambda x: f"u64({x(self.pick('int', 'u32', 'long'))})",
                 lambda x: f"{self.pick('min', 'max')}({x('u64')}, {x('u64')})",
             ]
@@ -176,6 +207,8 @@ class Gen:
             k = ["int", "u32", "int"] + (["long", "u64"] if self.wide else [])
             return [
                 lambda x: (lambda q: f"({x(q)}){self.pick('<', '<=', '>', '>=', '==', '!=')}({x(q)})")(r.choice(k)),
+                lambda x: f"({x(r.choice(['int', 'u32'] + (['long'] if self.wide else [])))}){self.pick('<', '<=', '>', '>=', '==', '!=')}({r.choice(BARE if self.wide else BARE[5:])})",
+                lambda x: f"({x('int')}){self.pick('<', '<=', '>', '>=', '==', '!=')}({x('u32')})",
                 lambda x: f"({x('bool')}){self.pick('&&', '||')}({x('bool')})",
                 lambda x: f"!({x('bool')})",
                 lambda x: f"({x('bool')}){self.pick('==', '!=')}({x('bool')})",

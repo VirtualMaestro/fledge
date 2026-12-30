@@ -30,12 +30,20 @@ Then I compared random compute shaders on the CPU and on lavapipe, and a few mor
 - in `let a: long = (k<<33)*(k<<33)` only the end was cut to 64 bits, or the program stopped. Each step wraps now;
 - `let a: long = k<<n` with an `n` of 64 or more stopped, or gave 0 inside a longer expression. It takes the low 6 bits now.
 
+**Numbers without a type.** A few of these were wrong without any error in MSL:
+
+- `k<9000000000` with an int `k` became `uint(k) < 9000000000u`, and `max(9000000000+k, q)` with a long `q` became `9000000000L + uint(k)`. In GPU code a number that does not fit into 32 bits is a long now, and the int next to it becomes one with its sign;
+- `-100>>u` with a u32 amount became `-100u >> u`, so the sign was lost. It is the shift of an int now, as `k>>u` is;
+- `-100/u` divided -100 on the CPU and 4294967196 on the GPU. It has the bits of a u32 in both now;
+- `q>>u` of a long with a u32 amount had the type u32: `(q>>u)+q` and `long(q<<u)` did not compile;
+- `max(q, (-4611686018427387904)<<49)`: the CPU did not wrap the constant.
+
 **Shifts by a variable.** SPIR-V and GLSL leave the result open when the amount is as large as the type or larger, and naga writes the amount as it is. SPEC.md promises the low bits, so these two targets get `n & 31` (or 63) now, unless the code says it already (`x<<(n&15)`). WGSL, HLSL and MSL define it themselves and stay as they were.
 
 **Infinity.** `1.0/0.0`, `sqrt(-1.0)` or `k/ZERO` with a constant have no value in WGSL, so they stay an error. But it is FDG0023 now and shows the line, not an internal error with the whole WGSL. MSL takes them as before.
 
 The WGSL, MSL and HLSL written for all samples in `tests/shaders` and `examples` is the same as on main, except for two conversions in `wide`. In GLSL two samples got the mask of a shift.
 
-**Tests.** Two new samples, `wraps` and `widens`, run on the CPU and the GPU and must agree (352 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. Then 20,000 new random shaders with the last build: no difference between the CPU (`run`, `--interpret`) and lavapipe.
+**Tests.** Three new samples, `wraps`, `widens` and `numbers`, run on the CPU and the GPU and must agree (512 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. Then new random shaders, with large and negative numbers as operands too: RESULT
 
 Cheers
