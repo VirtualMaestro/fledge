@@ -1,0 +1,145 @@
+// Objects that C holds, each in a memory of its own: random operations, see host.c
+struct Part {
+	name: str
+	at: [int]
+	next: Part?
+}
+
+struct World {
+	names: [str]
+	by_name: {str: Part}
+	rows: [[int]]
+	parts: [Part]
+	text: str
+	hooks: [fn(int) -> long]
+	log: [u8]
+	best: Part?
+	ask: fn(int, long) -> long
+	total: long
+	keep: [i128]
+}
+
+enum Move {
+	Go(int, str)
+	Stop
+	Many([int])
+}
+
+fn part(n: int) -> Part {
+	return Part { name: $"part {n}", at: array(n%7+1, n), next: n%3==0 ? Part { name: "tail"+str(n), at: [n, n+1], next: none } : none }
+}
+
+fn move(n: int) -> Move {
+	if n%3==0 { return Go(n, $"go {n}") }
+	if n%3==1 { return Stop }
+	return Many([n, n*2, n*3])
+}
+
+fn hash(h: long, s: str) -> long {
+	var r = h
+	for i in 0..len(s) { r = (r*31+s[i])%1000000007 }
+	return r
+}
+
+fn part_hash(h: long, p: Part) -> long {
+	var r = hash(h, p.name)
+	for x in p.at { r = (r*17+x)%1000000007 }
+	if let q = p.next { r = part_hash(r, q) }
+	return r
+}
+
+fn all(w: World) -> long {
+	var h = hash(w.total, w.text)
+	for n in w.names { h = hash(h, n) }
+	for k in sorted(keys(w.by_name)) { h = part_hash(hash(h, k), w.by_name[k]) }
+	for r in w.rows { for x in r { h = (h*13+x)%1000000007 } }
+	for p in w.parts { h = part_hash(h, p) }
+	for f in w.hooks { h = (h*7+f(3))%1000000007 }
+	for b in w.log { h = (h*3+b)%1000000007 }
+	for x in w.keep { h = (h*5+long(x%1000003))%1000000007 }
+	if let b = w.best { h = part_hash(h, b) }
+	return h
+}
+
+fn sorted(a: [str]) -> [str] {
+	sort(a)
+	return a
+}
+
+fn work(w: World, what: int, n: int) -> long {
+	match what {
+		0 => { push(w.names, $"name {n}") }
+		1 => { w.by_name[$"k{n%40}"] = part(n) }
+		2 => { push(w.rows, map(range(0, n%9), i => i*n)) }
+		3 => { if len(w.rows)>0 { w.rows[n%len(w.rows)] = array(n%5, n) } }
+		4 => { push(w.parts, part(n)) }
+		5 => {
+			let word = "w"+str(n%10)
+			push(w.hooks, x => long(x)*n+len(word))
+		}
+		6 => { w.text += $" {n}" }
+		7 => { w.text = trim(replace(w.text, "1", "")) }
+		8 => { if len(w.text)>2000 { w.text = slice(w.text, 1000, len(w.text)) } }
+		9 => { w.best = part(n) }
+		10 => { if let b = w.best { push(b.at, n) } }
+		11 => { w.total += w.ask(n, w.total) }
+		12 => { return long(w.rows[n%100000][0]) }
+		13 => { if len(w.names)>0 { return hash(1, pop(w.names)) } }
+		14 => { sort_by(w.parts, p => p.name) }
+		15 => { w.parts = filter(w.parts, p => len(p.at)!=n%7+1) }
+		16 => { for i in 0..n%400 { push(w.log, i%256) } }
+		17 => { if len(w.log)>3000 { w.log = slice(w.log, 2000, len(w.log)) } }
+		18 => {
+			let m = [move(n), move(n+1), move(n+2)]
+			for x in m {
+				match x {
+					Go(k, s) => { w.total += k+len(s) }
+					Stop => { w.total += 1 }
+					Many(v) => { push(w.rows, v) }
+				}
+			}
+		}
+		19 => { remove(w.by_name, $"k{n%40}") }
+		20 => { push(w.keep, i128(n)*i128(1000000007)*i128(1000000007)) }
+		21 => { w.names = map(w.names, s => upper(s)) }
+		22 => {
+			let old = w.rows
+			w.rows = []
+			for r in old { if len(r)>2 { push(w.rows, r) } }
+		}
+		23 => { fail_here(w, n) }
+		24 => { if len(w.names)>300 { w.names = slice(w.names, 200, len(w.names)) } }
+		25 => { w.total += sum(split(w.text, " "), s => len(s)) }
+		26 => { if len(w.hooks)>50 { w.hooks = slice(w.hooks, 40, len(w.hooks)) } }
+		27 => {
+			let out: [long] = array(4, long(0))
+			parallel for i in 0..4 { out[i] = long(len(range(0, n%50+i)))+sum(w.names, s => len(s)) }
+			w.total += sum(out)
+		}
+		_ => {}
+	}
+	return w.total
+}
+
+// changes something, then stops in the middle
+fn fail_here(w: World, n: int) {
+	push(w.names, $"before {n}")
+	let a = array(n%50, 1)
+	w.total += a[n%50+1]
+	push(w.names, "never")
+}
+
+fn step(w: World, what: int, n: int, loop: bool) -> long {
+	if what==100 { return all(w) }
+	if !loop { return work(w, what, n) }
+	var r: long = 0
+	for _ in 0..1 { r = work(w, what, n) }
+	return r
+}
+
+@export(world_open) fn open(ask: fn(int, long) -> long, loop: bool) -> fn(int, int) -> long {
+	let w = World { names: [], by_name: {}, rows: [], parts: [], text: "", hooks: [], log: [], best: none, ask: ask, total: 0, keep: [] }
+	return (what, n) => step(w, what, n, loop)
+}
+
+@export(world_text) fn text(n: int) -> str = $"text {n} "+join(map(range(0, n%20), i => str(i)), "-")

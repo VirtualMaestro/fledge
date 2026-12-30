@@ -168,7 +168,8 @@ entries in one store.
 | `kept.sh`, `hook.c` | which functions made the memory that a program still holds at its end |
 
 `packages/*_model.py` check the packages (geometry, spatial, navigation, grid and others) against plain search with exact numbers;
-`box3d/` has scenes for the physics engine and a program that repeats them in the C library. `embed/memory` watches a host in C.
+`box3d/` has scenes for the physics engine and a program that repeats them in the C library. `embed/memory` watches a host in C. `embed/objects` gives random operations
+to many objects, each in an exported memory of its own (`lib_memory_new`), with threads that change, calls in calls and errors.
 
 ## Mutation testing
 
