@@ -82,6 +82,17 @@ fn oba(o: Box?) -> [str] {
 	if let b = o { return keys(b.m) }
 	return ["no"]
 }
+fn hm(m: {str: int}) -> int = ha(keys(m))
+fn hb(b: Box) -> int = (hs(b.tag)+hm(b.m)+ha(b.tags))%1000003
+fn hn(n: Node) -> int {
+	var h = (hs(n.name)+hm(n.m))%1000003
+	if let x = n.next { h = (h*3+hn(x))%1000003 }
+	return h
+}
+fn he(e: E) -> int = (ha(evs(e))+hs(evt(e)))%1000003
+fn idb(b: Box) -> Box = b
+fn wrap(b: Box) -> [Box] = [b]
+fn tagged(b: Box, t: str) -> Box = Box { m: b.m, tag: t, tags: b.tags }
 fn far(n: Node) -> str {
 	if let x = n.next { return x.name }
 	return n.name
@@ -105,6 +116,15 @@ T = {
     'E': ('ev(R)', ['evs(X)'], ['evt(X)'], ['X = Names(mi(N, 2), wd(N, 1))', 'X = List(sa(N, 2))', 'X = One(bx(N))']),
     'Node': ('nd(R, 2)', ['keys(X.m)'], ['X.name', 'far(X)'], ['X.m = mi(N, 2)', 'X.next = nd(N, 0)', 'X.name = wd(N, 1)', 'X = Node { name: wd(N, 2), m: mi(N, 2), next: X }\nif let y = X.next { y.next = none }']),
     'str': ('wd(R, 44)', ['[X]', 'split(X, ".")'], ['X', 'X[0..2]'], ['X = X+"."\nif len(X)>20 { X = wd(N, 1) }']),
+}
+
+
+# whole objects of X, with what is seen of them
+O = {
+    '{str: int}': [('X', 'hm')], '{str: {str: int}}': [('X[keys(X)[0]]', 'hm'), ('X[keys(X)[1]]', 'hm')], '{str: Box}': [('X[keys(X)[0]]', 'hb'), ('X[keys(X)[1]].m', 'hm')],
+    '[str]': [('X', 'ha')], '{str: [str]}': [('X[keys(X)[0]]', 'ha')], '[{str: int}]': [('X[0]', 'hm'), ('X[1]', 'hm')], '[[str]]': [('X[0]', 'ha'), ('X[1]', 'ha')],
+    '[Box]': [('X[0]', 'hb'), ('X[1]', 'hb'), ('X[0].m', 'hm'), ('X[1].tags', 'ha')], 'Box': [('X', 'hb'), ('X.m', 'hm'), ('X.tags', 'ha')], 'E': [('X', 'he')],
+    'Node': [('X', 'hn'), ('X.m', 'hm')], 'Box?': [('(X ?? bx(3))', 'hb')],
 }
 
 
@@ -137,6 +157,19 @@ class P:
         # statements that name something, and what is seen of it later
         v = s.v()
         x = s.r.random()
+        own = [(n, t) for n, t in fs if t in O]
+        if own and s.r.random() < .3:
+            n, t = s.r.choice(own)
+            e, see = s.r.choice(O[t])
+            e = re.sub(r'\bX\b', n, e)
+            y = s.r.random()
+            if see == 'hb' and y < .4:
+                return s.c((f'let {v} = idb({e})', f'hb({v})', ''), (f'let {v} = wrap({e})', f'hb({v}[0])', ''), (f'let {v} = tagged({e}, {s.derive(fs, False)})', f'hb({v})', ''))
+            if y < .6:
+                return f'let {v} = [{e}]', f'{see}({v}[0])', ''
+            if y < .7:
+                return f'let {v}o = {e}\nlet {v}: fn() -> int = () => {see}({v}o)', f'{v}()', ''
+            return f'let {v} = {e}', f'{see}({v})', ''
         if x < .35:
             return f'let {v} = {s.derive(fs, True)}', f'ha({v})', ''
         if x < .6:
