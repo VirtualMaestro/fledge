@@ -876,6 +876,7 @@ impl Files {
         } else {
             crate::cache::grow_fields(&mut prog);
         }
+        crate::values::changes(&mut prog);
         phase("values and threads", &mut t);
         self.selector_refs(&mut prog);
         // `@export fn` needs the value structs: arrays of them are C arrays

@@ -66,6 +66,8 @@ Two names for the same data see each other's changes; nothing else is promised. 
   With `run --interpret` a store into a field of a value struct (`a[0].x = e`) is lost when `e` replaces the whole `a[0]`.
 - `a[i] += e` reads `a[i]` before `e` runs: what `e` writes there is lost.
 - `m[k] = e` looks for the key after `e` ran.
+- `a[i].f = e` and `m[k].f = e`, where the item is a value struct or a vector, store into the value that is there after
+  `e` ran. If `e` removed it, that is FDG1001 or FDG1011, as for `a[i] = e` and `m[k] += e`.
 
 ## Loops over data that changes
 
