@@ -2540,6 +2540,10 @@ impl E<'_> {
     /// int that becomes a u64 without its sign: both go through the 64-bit type of their own sign.
     fn cast(&self, to: &G, from: &G, x: &str) -> String {
         let x = strip(x);
+        // a number that is a long already
+        if *to == G::V(S::L, 1) && to == from && x.strip_suffix(if self.msl() { "L" } else { "li" }).is_some_and(|n| n.bytes().all(|c| c.is_ascii_digit())) {
+            return x.to_string();
+        }
         let via = match (to, from) {
             (G::V(S::L, 1), G::V(S::U, 1)) if !self.msl() => "u64",
             (G::V(S::Q, 1), G::V(S::I, 1)) if !self.msl() => "i64",

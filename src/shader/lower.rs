@@ -793,6 +793,18 @@ impl Lower<'_> {
         let x = take(e);
         *e = self.call(helper.into(), x.sp, vec![x]);
     }
+    /// Makes a literal of GPU code, or a choice of some, a long.
+    fn long_lit(&mut self, e: &mut Expr) {
+        let x = take(e);
+        *e = self.call("shader_cvt_i64_i64".into(), x.sp, vec![x]);
+    }
+    /// A negative literal next to a u32 of GPU code has the bits of one on the CPU too: `-100/u`.
+    fn u32_lit(&mut self, e: &mut Expr) {
+        if is_int(e) && !chosen(e, &|e| matches!(e.k, EK::Int(v) if v >= 0)) {
+            let x = take(e);
+            *e = self.call("shader_cvt_u32_int".into(), x.sp, vec![x]);
+        }
+    }
     /// The checker does an int expression that becomes a long in the long type, each step of it (`Checker::widen`): so
     /// each step wraps.
     fn wrap_wide(&mut self, e: &mut Expr) {
@@ -1538,10 +1550,36 @@ impl Lower<'_> {
             }
             _ => (ta, tb),
         };
+        // GPU code: 9000000000 is a long, and next to an int so is the result. Up to 2^32 it can be the bits of an int
+        // (`k*2654435761` of a hash), but not where its value counts: `k<3000000000`
+        let shift = matches!(op, Op::Shl | Op::Shr);
+        let long = |l: &mut Self, e: &mut Expr, t: G, other: &G| {
+            let out = |v: i128| match other {
+                G::V(S::U, 1) => !(i32::MIN as i128..=u32::MAX as i128).contains(&v),
+                G::V(S::I | S::L, 1) => v < i32::MIN as i128 || v > if op.is_cmp() { i32::MAX as i128 } else { u32::MAX as i128 },
+                _ => false,
+            };
+            if !l.gpu || t != I1 || !lit(e) || chosen(e, &|e| matches!(e.k, EK::Int(v) if !out(v))) {
+                return t;
+            }
+            l.long_lit(e);
+            G::V(S::L, 1)
+        };
+        let ta = long(self, &mut a, ta, if shift { &I1 } else { &tb });
+        let tb = if shift { tb } else { long(self, &mut b, tb, &ta) };
+        // -1>>u is the shift of an int
+        let minus = shift && lit(&a) && !chosen(&a, &|e| matches!(e.k, EK::Int(v) if v >= 0));
+        if self.gpu && !shift {
+            for (e, t, other) in [(&mut a, &ta, &tb), (&mut b, &tb, &ta)] {
+                if (t, other) == (&I1, &U1) {
+                    self.u32_lit(e);
+                }
+            }
+        }
         // an integer literal takes the integer kind of the other side
         let (ta, tb) = match (&ta, &tb) {
             (G::V(k @ (S::U | S::L | S::Q), _), G::V(S::I, 1)) if lit(&b) => (ta.clone(), G::V(*k, 1)),
-            (G::V(S::I, 1), G::V(k @ (S::U | S::L | S::Q), _)) if lit(&a) => (G::V(*k, 1), tb.clone()),
+            (G::V(S::I, 1), G::V(k @ (S::U | S::L | S::Q), _)) if lit(&a) && !(minus && *k != S::L) => (G::V(*k, 1), tb.clone()),
             _ => (ta, tb),
         };
         // in GPU code an int or u32 next to a 64-bit integer becomes one; the amount of a shift stays
@@ -1587,7 +1625,7 @@ impl Lower<'_> {
                 B1
             } else if ta == G::Other || tb == G::Other {
                 G::Other
-            } else if ta == U1 || tb == U1 {
+            } else if !shift && (ta == U1 || tb == U1) {
                 U1
             } else {
                 ta.clone()
@@ -2284,9 +2322,24 @@ impl Lower<'_> {
             return r;
         }
         if let Some(&(_, n, k)) = FUNCS.iter().find(|f| f.0 == name) {
+            let mut args = args;
+            if self.gpu && matches!(name.as_str(), "min" | "max") && ts.iter().all(|t| matches!(t, G::V(S::I | S::U | S::L, 1))) {
+                for (a, t) in args.iter_mut().zip(ts.iter_mut()) {
+                    if *t == I1 && is_int(a) && !chosen(a, &|e| matches!(e.k, EK::Int(v) if (i32::MIN as i128..=u32::MAX as i128).contains(&v))) {
+                        self.long_lit(a);
+                        *t = G::V(S::L, 1);
+                    }
+                }
+            }
             // 64-bit integers: Fledge's own min, max and abs, also in GPU code
             if ts.is_empty() || ts.iter().any(|t| !matches!(t, G::V(..) | G::M(_)) || t.kind().is_some_and(S::wide) && !(name == "select" && self.gpu)) {
                 // not shader types, as max(array): Fledge's built-in, or the checker reports it
+                let mut args = args;
+                if self.gpu && ts.iter().all(|t| matches!(t, G::V(S::L | S::I | S::U, 1))) {
+                    for (a, t) in args.iter_mut().zip(&ts) {
+                        self.keep_u32(a, t, &G::V(S::L, 1));
+                    }
+                }
                 if let EK::Call(_, _, a, _) = &mut e.k {
                     *a = args;
                 }
@@ -2312,6 +2365,9 @@ impl Lower<'_> {
             for (t, a) in ts.iter().zip(args.iter_mut()) {
                 if *t == H1 && is_float(a) {
                     self.fit_half(a, &F1, &H1);
+                }
+                if self.gpu && *t == U1 {
+                    self.u32_lit(a);
                 }
             }
             // Fledge's own built-ins do these
