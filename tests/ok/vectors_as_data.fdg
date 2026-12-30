@@ -43,6 +43,21 @@ test "bytes of vectors and matrices" {
 	}
 }
 
+struct Halves { a: half2, b: half3, c: half4, list: [half3], n: f16 }
+
+test "vectors of half floats" {
+	let h = Halves { a: half2(0.5, 1.5), b: half3(1.0, 2.0, 0.25), c: half4(1.0, 2.0, 3.0, 4.5), list: [half3(0.0, 0.5, 1.0)], n: f16(0.5) }
+	let text = json.write(h)
+	match json.read(Halves, text) {
+		ok(b) => assert json.write(b)==text
+		err(e) => assert e==""
+	}
+	match reflect.decode(Halves, reflect.encode(h)) {
+		ok(b) => assert json.write(b)==text
+		err(e) => assert e==""
+	}
+}
+
 test "drawn vectors" {
 	let b = prop.any(Body)
 	match reflect.decode(Body, reflect.encode(b)) {

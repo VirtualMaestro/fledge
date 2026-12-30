@@ -9,7 +9,7 @@ test "paths" {
 
 test "folders and files" {
 	let d = fs.temp_dir()?
-	assert fs.is_dir(d)&&len(fs.list(d)?)==0
+	assert fs.is_dir(d)&&!fs.is_link(d)&&!fs.is_link(fs.join(d, "no"))&&len(fs.list(d)?)==0
 	fs.make_dir(fs.join(d, "a/b/c"))?
 	fs.make_dir(fs.join(d, "a/b"))?
 	write_file(fs.join(d, "a/x.txt"), "hello")
@@ -169,6 +169,35 @@ test "on the disk" {
 	if let _ = fs.sync(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot sync ") }
 	if let _ = fs.free_space(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot read the free space of ") }
 	if let _ = fs.real(fs.join(d, "none")) { assert false } else e { assert starts_with(e, "fs: cannot resolve ") }
+	fs.remove(d)?
+}
+
+test "permissions" {
+	let d = fs.temp_dir()?
+	let f = fs.join(d, "a.txt")
+	fs.write(f, "one")?
+	if let _ = fs.set_mode(f, 256) { // 0o400
+		assert fs.info(f)?.mode&128==0
+		fs.set_mode(f, 384)? // 0o600
+		assert fs.info(f)?.mode&384==384
+		if target.os!="windows" { assert fs.info(f)?.mode==384 }
+		fs.write(f, "two")?
+	} else e { assert contains(e, "ot supported") } // WASI
+	if let _ = fs.set_mode(fs.join(d, "none"), 384) { assert false } else e { assert starts_with(e, "fs: cannot set the permissions of ") }
+	fs.remove(d)?
+}
+
+test "a lock" {
+	let d = fs.temp_dir()?
+	let f = fs.join(d, "a.lock")
+	if let l = fs.lock(f) {
+		if let _ = fs.lock(f) { assert false } else e { assert starts_with(e, "fs: cannot lock ") }
+		fs.unlock(l)
+		fs.unlock(l)
+		assert fs.exists(f)
+		fs.unlock(fs.lock(f)?)
+	} else e { assert contains(e, "ot supported") } // WASI
+	if let _ = fs.lock(fs.join(d, "none/a.lock")) { assert false } else e { assert starts_with(e, "fs: cannot lock ") }
 	fs.remove(d)?
 }
 

@@ -9,6 +9,7 @@ machine. The package requests no capabilities.
 | `navigation/regions` | the same faster on large grids |
 | `navigation/repair` | the way on a grid that changes, without a new search |
 | `navigation/agents` | ways for several agents that never meet |
+| `navigation/queue` | many ways a bit at a time, the urgent ones first, with ways that stay for the next one |
 | `navigation/mesh` | ways over floors of any shape, also one above another |
 | `navigation/ground` | makes such a mesh from triangles, with boxes that come and go |
 | `navigation/corridor` | follows a way on a mesh, also when the agent is pushed aside |
@@ -17,6 +18,7 @@ machine. The package requests no capabilities.
 | `navigation/volume_regions` | long ways through such a space |
 | `navigation/sphere` | ways over a planet |
 | `navigation/sphere_route` | smooth routes over a planet, and agents that follow them |
+| `navigation/circles` | the shortest ways between round obstacles, at any angle |
 | `navigation/crowd` | agents in the plane that follow ways, keep apart and go around each other, formations |
 | `navigation/flock` | groups that fly or swim in three dimensions |
 
@@ -39,6 +41,7 @@ fn main() {
 - `grid`, `grid_of`, `link`: a grid from costs (0 is blocked, up to 255) or from text, and links; `g.open[n] = false`
   closes a link, `g.cost[y*width+x] = 0` blocks a cell
 - `path`, `path_within`: the cheapest way (A*), also only through some cells; `cost_of` checks a way
+- `walk`, `go_on`: the same search in parts, to spread it over ticks
 - `jump_path`: the same cost, made for large open grids where all cells cost the same (jump point search)
 - `free_path`: turns at any angle (Theta*); `sight`, `pull`: straight lines, and a way with fewer turns
 - `distances`, `next`: the cost from every cell to the nearest goal and the next cell on the way, for many agents
@@ -77,6 +80,9 @@ fn main() {
   `route` only its doors. After a change of `cost` call `changed` and `refresh`. Links are not used
 - `repair`: `search(grid, start, goal)`, then `cost` or `path` after any number of `set_cost`, `set_open` (links) and
   `move` (the start). The result is always as good as that of a new search. `search_from_start` is for a start that stays
+- `queue`: `ask` for ways, `run` once a tick with `Settings.work` as its limit gives the `Answer`s that are ready. After a change of
+  the grid call `changed` or `link_changed`. `take` and `found` are for searches on the GPU;
+  the answer has `old` if the grid changed in between
 - `agents`: `in_turn` is fast and plans one agent after the other, `best` finds the least cost for all and is for a few
   agents. An agent waits, steps or takes a link in each tick; `meeting` checks tracks
 
@@ -195,10 +201,39 @@ fn main() {
 
 - `sphere(n)` has 10*n*n+2 cells, hexagons and twelve pentagons of nearly the same size. `s.grid.cost` has their costs,
   0 is blocked; links are added to `s.grid`
+- `cube(n)` has n*n square cells on each of six sides, for a world that is made of square pieces. All below works on it too. A
+  diagonal step needs both cells beside it open
 - `path`, `distances`, `next`, `sight`, `pull`: as on a grid; `walk` gives the cells on the shortest arc. `levels` and
   `far_path` find long ways faster, call `refresh` after a change
 - `sphere_route`: `route` makes round turns of a radius where there is space, `at` gives a place on it, `follow` tells an
   agent where to go next and when it is lost, has arrived or can take a link
+
+## Round obstacles: `use navigation/circles`
+
+For a field of trees, pillars or units that stand still: no grid and no mesh, only circles.
+
+```fledge
+use navigation/circles
+use navigation/crowd
+
+fn main() {
+	let trees = [circles.Round { centre: crowd.vec(0.0, 0.0), radius: 2.0 }, circles.Round { centre: crowd.vec(6.0, 1.0), radius: 1.0 }]
+	let r = circles.rounds(trees, 0.5, []) // an agent with the radius 0.5
+	let from = crowd.vec(-6.0, 0.0)
+	if let way = circles.path(r, from, crowd.vec(12.0, 0.0)) {
+		print(len(way.steps), way.length)
+		print(circles.corners(r, way, from, 0.05)) // for crowd.follow
+	}
+}
+```
+
+- `rounds(circles, gap, links)`: prepares the ways once for all agents that keep `gap` away from the circles. It takes time with
+  the third power of the number of circles, so use it for up to a few hundred of them
+- `path(rounds, from, to)`: the shortest way. Its steps are straight lines, arcs around a circle and links; none if there is no
+  way or an end is inside of a circle. Circles that touch each other can be passed at the point where they touch
+- `corners(rounds, path, from, error)`: the way as points, which go around each arc outside of it by at most `error`
+- `clear(rounds, a, b)`: whether a straight line cuts no circle
+- a `Link` is a door, a jump or a teleport between two points; `rounds.links[i].open` may be changed at any time
 
 ## Crowds: `use navigation/crowd`
 

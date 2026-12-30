@@ -128,6 +128,45 @@ test "static" {
 }
 FLEDGE
 modes main.fdg 'main 1.5 shape 1.5, round 2.0 round 4.0, own 3 shape 3.0, other shape 7.0; 15.5 3.0 8.0'
+
+# files of one name in several folders: as much of the path as tells them apart, whatever the order of the `use` lines
+mkdir -p wood/old iron
+for d in wood wood/old iron; do
+    cat > $d/box.fdg <<FLEDGE
+use shapes
+
+struct Box {
+	n: int
+}
+
+impl shapes.Shape for Box {
+	fn area(b: Box) -> f64 {
+		return f64(b.n)
+	}
+}
+FLEDGE
+done
+cat > boxes.txt <<'FLEDGE'
+use shapes
+
+fn kind(s: shapes.Shape) -> str {
+	return match s {
+		wood_box_Box(b) => $"wood {b.n}"
+		old_box_Box(b) => $"old {b.n}"
+		iron_box_Box(b) => $"iron {b.n}"
+		_ => "other"
+	}
+}
+
+fn main() {
+	let all: [shapes.Shape] = [w.Box { n: 1 }, o.Box { n: 2 }, i.Box { n: 3 }]
+	print(join(map(all, kind), ", "))
+}
+FLEDGE
+{ printf 'use wood/box as w\nuse wood/old/box as o\nuse iron/box as i\n'; cat boxes.txt; } > boxes.fdg
+modes boxes.fdg 'wood 1, old 2, iron 3'
+{ printf 'use iron/box as i\nuse wood/old/box as o\nuse wood/box as w\n'; cat boxes.txt; } > boxes.fdg
+modes boxes.fdg 'wood 1, old 2, iron 3'
 for m in "test" "test --interpret"; do has "$("$fledge" $m main.fdg)" '"ok":true,"passed":2' "$m"; done
 
 # --- tools

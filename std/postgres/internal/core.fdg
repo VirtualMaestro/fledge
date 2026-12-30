@@ -91,6 +91,7 @@ fn ready(db: postgres.Db, i: int) -> ! {
 		if PQstatus(c)==OK { return }
 		fail("postgres: no connection to the server works: "+trim(PQerrorMessage(c)))
 	}
+	if contains(db.url, "\0") { fail("postgres: a zero byte in the URL") }
 	allow(db.url)
 	if can_wait() { c = nb_connect(db.url) } else { c = PQconnectdb(db.url) }
 	if late(c) { fail("postgres: the server did not answer within connect_timeout") }

@@ -230,16 +230,62 @@ fn path(g: Grid, start, goal: int) -> Path? {
 // The same, only through cells for which `allowed` is true.
 fn path_within(g: Grid, start, goal: int, allowed: fn(int) -> bool) -> Path? {
 	if !_ends(g, start, goal)||!allowed(start)||!allowed(goal) { return none }
-	let bound = _bound(g, goal, 1)
-	let s = _search(len(g.cost))
-	_reach(s, start, 0, -1, -1)
-	push(s.open, _entry(0, _DEEP, start))
-	while len(s.open)>0 {
+	let w = walk(g, start, goal)
+	_go_on(w, 2147483647, allowed)
+	return w._found ? _trace(g, w._search, goal) : none
+}
+
+// The same search in parts. It is for the grid as it is: after a change begin a new one.
+struct Walk {
+	path: Path? // when it is done; none if there is no way
+	work: int // the cells that it has looked at so far
+	done: bool
+	_grid: Grid
+	_goal: int
+	_found: bool // the goal is reached
+	_bound: _Bound
+	_search: _Search
+}
+
+fn walk(g: Grid, start, goal: int) -> Walk {
+	if !_ends(g, start, goal) {
+		let bound = _Bound { goal: goal, unit: 1, rest: [] }
+		return Walk { path: none, work: 0, done: true, _grid: g, _goal: goal, _found: false, _bound: bound, _search: _search(0) }
+	}
+	let w = Walk { path: none, work: 0, done: false, _grid: g, _goal: goal, _found: false, _bound: _bound(g, goal, 1), _search: _search(len(g.cost)) }
+	_reach(w._search, start, 0, -1, -1)
+	push(w._search.open, _entry(0, _DEEP, start))
+	return w
+}
+
+// Looks at up to `most` cells more; true when it is done.
+fn go_on(w: Walk, most: int) -> bool {
+	let done = _go_on(w, most, c => true)
+	if w._found&&w.path==none { w.path = _trace(w._grid, w._search, w._goal) }
+	return done
+}
+
+fn _go_on(w: Walk, most: int, allowed: fn(int) -> bool) -> bool {
+	let g = w._grid
+	let bound = w._bound
+	let s = w._search
+	var left = most
+	while !w.done {
+		if len(s.open)==0 {
+			w.done = true
+			break
+		}
+		if left<=0 { break }
 		let e = pop(s.open)??0
 		let u = _entry_cell(e)
 		let d = _DEEP-_second(e) // of two equal bounds the way that has come further goes first
 		if d!=s.cost[u] { continue }
-		if u==goal { return _trace(g, s, goal) }
+		left -= 1
+		if u==w._goal {
+			w._found = true
+			w.done = true
+			break
+		}
 		for k in 0..8 {
 			let v = step(g, u, k)
 			if v<0 { continue }
@@ -256,7 +302,8 @@ fn path_within(g: Grid, start, goal: int, allowed: fn(int) -> bool) -> Path? {
 			push(s.open, _entry(next+_left(g, bound, v), _DEEP-next, v))
 		}
 	}
-	return none
+	w.work += most-left
+	return w.done
 }
 
 // What a way costs, by steps and open links; none if a step is not allowed. `links` as in Path, or empty.
@@ -563,6 +610,15 @@ test "path and jump_path" {
 	g.cost[10] = 9
 	assert (path(g, 0, 18)??Path { cells: [], cost: 0, links: [] }).cost==80
 	assert _text(jump_path(g, 0, 18))=="none"
+}
+
+test "a search in parts" {
+	let g = _sample()
+	let w = walk(g, 0, 18)
+	var parts = 0
+	while !go_on(w, 2) { parts += 1 }
+	assert _text(w.path)==_text(path(g, 0, 18))&&w.work==2*parts+1
+	assert walk(g, 0, 6).done&&walk(g, 0, 6).path==none&&walk(g, -1, 6).done
 }
 
 test "links" {

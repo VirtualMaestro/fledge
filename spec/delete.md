@@ -36,6 +36,7 @@ fn drop_first(head: Entry) -> Entry? {
 ## After delete
 
 Every use of a deleted struct stops the program with FDG1035: reading a field, setting one, and deleting it again.
+In `foe.hp -= hit(foe)` the field is set after `hit` ran: if `hit` deletes foe, the program stops there.
 This holds in every mode, also in `--release`, until a new struct takes its place (see below). Copying the reference
 around is not a use.
 
@@ -107,6 +108,7 @@ fn main() {
 
 A field that you delete still holds the empty array. Give it a new one (`n.kids = []`) before you add to it. As with
 structs, a new array or map of the same type may take the place of a deleted one, and an old reference then leads to it.
+Literals, `array(n, x)`, slices and arrays that grow take such places; what other built-ins give (`map`, `split`) does not.
 
 ## Items of a list, and loops
 

@@ -210,7 +210,8 @@ fn blocks_mut(s: &mut Stmt) -> Vec<&mut Vec<Stmt>> {
 pub const LAST: char = '\u{1}';
 
 /// `var csv = ""`, then only `csv += x` and `len(csv)`, then one `trim(csv)` (or `upper`, `lower`, `replace`) in a later
-/// statement of the same block, and no other use: that call gets the text's own buffer. The value starts as a short
+/// statement of the same block, not in a loop, and no other use, also no `len(csv)` that may come after it: that call
+/// gets the text's own buffer. The value starts as a short
 /// literal, so a text that the program has elsewhere is never the variable's value, and `+=` gives it a buffer of its
 /// own (a short literal is copied by `tn_strip_own` and the others).
 fn last_texts(b: &mut [Stmt]) {
@@ -225,7 +226,7 @@ fn last_texts(b: &mut [Stmt]) {
         for (j, s) in b.iter().enumerate().skip(i + 1) {
             let mut u = TextUses::default();
             text_stmt(s, id, &mut u);
-            if u.other || u.calls > 1 || u.calls == 1 && (u.appends > 0 || last.is_some()) || u.appends > 0 && last.is_some() {
+            if u.other || u.lens > 0 && last.is_some() || u.calls > 1 || u.calls == 1 && (u.appends > 0 || last.is_some()) || u.appends > 0 && last.is_some() {
                 ok = false;
                 break;
             }
@@ -250,6 +251,7 @@ fn last_texts(b: &mut [Stmt]) {
 struct TextUses {
     appends: usize,
     calls: usize,
+    lens: usize,
     other: bool,
 }
 
@@ -273,28 +275,47 @@ fn text_stmt(s: &Stmt, id: usize, u: &mut TextUses) {
             }
         }
         u.other |= t.appends + t.calls > 0 || t.other;
+        u.lens += t.lens;
         return;
     }
     if let SK::Let(.., v) | SK::For(.., v) | SK::Each(.., v) = &s.k {
         u.other |= *v == id;
     }
+    let (calls, lens) = (u.calls, u.lens);
     for (e, _) in exprs(s) {
         text_expr(e, id, u);
     }
+    // `len(csv)-len(trim(csv))`, or a length after the call
+    u.other |= u.calls > 0 && u.lens > lens;
+    let first = if matches!(s.k, SK::While(..)) { calls } else { u.calls }; // the value of a `for` is computed once
     for inner in blocks(s) {
         for s in inner {
             text_stmt(s, id, u);
         }
     }
+    // the next round would read the text again
+    u.other |= matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..)) && u.calls > first;
 }
 
 fn text_expr(e: &Expr, id: usize, u: &mut TextUses) {
     match &e.k {
         EK::Var(_, v) if *v == id => u.other = true,
-        EK::Call(_, _, a, Callee::Builtin(B::Len)) if is(&a[0], id) => {}
+        // an inline function runs for each item
+        EK::Fun(_, x) => {
+            let calls = u.calls;
+            text_expr(x, id, u);
+            u.other |= u.calls > calls;
+        }
+        EK::Call(_, _, a, Callee::Builtin(B::Len)) if is(&a[0], id) => u.lens += 1,
         EK::Call(_, _, a, Callee::Builtin(B::Trim | B::Replace | B::Upper | B::Lower)) if is(&a[0], id) => {
             u.calls += 1;
             a[1..].iter().for_each(|x| text_expr(x, id, u));
+        }
+        // `any(q, x => ..)` of a stream is a loop: a call in it is not the last one
+        EK::Match(m) if m.arms.iter().any(|a| !a.body.is_empty()) => {
+            let before = u.calls;
+            parts(e, &mut |x| text_expr(x, id, u));
+            u.other |= u.calls > before;
         }
         _ => parts(e, &mut |x| text_expr(x, id, u)),
     }

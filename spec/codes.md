@@ -88,7 +88,7 @@ fledge fix: yes
 
 ## FDG0004 defined twice
 
-Two functions, types, constants, fields or variables with one name in the same scope. An inner block may reuse a name.
+Two functions, types, constants, fields or variables with one name in the same scope. An inner block may reuse a name, and `_` may stand any number of times.
 
 ```wrong
 fn f() -> int {

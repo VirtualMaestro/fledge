@@ -27,11 +27,18 @@ world leave z at 0. Ids are any `long`. Answers are ids in ascending order; `nea
 
 | Module | For | Functions |
 |---|---|---|
-| `spatial/cells` | many boxes of similar size that come and go | `cells(size)`, `put`, `erase`, `query`, `within`, `nearest`, `segment` |
+| `spatial/cells` | many boxes of similar size that come and go | `cells(size)`, `put`, `erase`, `query`, `within`, `nearest`, `segment`, `swept` |
 | `spatial/moving` | boxes of any size that move all the time | `tree(margin)`, `put`, `erase`, `query` |
 | `spatial/rtree` | boxes that come and go, up to 2^31 | `tree()`, `tree_of(items)`, `put`, `erase`, `query` |
-| `spatial/bvh` | all boxes known at once | `tree(items)`, `query`, `nearest`, `pairs`, `pairs_between`, `visible`, `refit`, `rebuild` |
+| `spatial/bvh` | all boxes known at once | `tree(items)`, `query`, `nearest`, `pairs`, `pairs_between`, `visible`, `moved`, `refit`, `rebuild` |
 | `spatial/sweep` | all pairs that meet, again and again | `sweep()`, `update`, `pairs` |
+| `spatial/contacts` | boxes that move in a straight line: what touches when, as exact fractions | `contacts(movers, still)`, `touch(box, by, other)` |
+| `spatial/motion` | boxes that move for one step: what meets a box at a moment or during it | `motion(movers)`, `at`, `during`, `near`, `ray` |
+| `spatial/rays` | the first thing that a ray meets in a `bvh` tree | `first(tree, ray, meet)`, `enter` |
+| `spatial/neighbors` | who is near whom in a crowd that moves | `neighbors(radius, skin)`, `update`, `of` |
+| `spatial/voxels` | voxels in a cube, only what is full takes room | `tree(levels, voxels)`, `value`, `each`, `ray` |
+| `spatial/bricks` | values in the cells of a very large space | `bricks(empty)`, `set`, `value`, `within`, `ray` |
+| `spatial/changes` | what began and ended between two answers; who is near enough to hear of what | `changes`, `of_ids`, `heard` |
 | `spatial/kd` | points with f64 coordinates that stay | `tree(points)`, `within`, `nearest` |
 | `spatial/curve` | cells in an order that keeps neighbours together | `morton`, `morton3` (three axes, faster), `hilbert`, `morton_cell`, `hilbert_cell` |
 

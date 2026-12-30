@@ -167,7 +167,9 @@ impl<'a> Gen<'a> {
     /// A value of the struct `t` from its fields and their values; vectors and matrices are made by a call.
     fn make(&mut self, t: &Ty, fields: &[(String, String)]) -> String {
         if let Some(v) = self.vector(t) {
-            let vals: Vec<&str> = fields.iter().map(|f| f.1.as_str()).collect();
+            // the parts of a half3 come as floats, its call takes f16
+            let half = v.starts_with("half");
+            let vals: Vec<String> = fields.iter().map(|f| if half { format!("f16(float({}))", f.1) } else { f.1.clone() }).collect();
             return format!("{v}({})", vals.join(", "));
         }
         let inits: Vec<String> = fields.iter().map(|(n, v)| format!("{n}: {v}")).collect();

@@ -2,7 +2,8 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-`use fs`. Whole files: built-ins `read_file`, `write_file` (a failure stops the program), `file_exists`.
+`use fs`. Whole files: built-ins `read_file`, `write_file` (a failure stops the program), `file_exists`. A path
+with a zero byte in it is an error (`false` for `exists` and the like): C would read it up to that byte.
 
 | Call | Result |
 |---|---|
@@ -16,7 +17,9 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 | `fs.real(path)` | `str!`: the whole path of what is there, from the root, without links, `.` and `..`; an error on WASI |
 | `fs.link(from, to)` | `!`: gives a file a second name (a hard link); an error when `to` is taken, so of two programs only one gets it; an error on Android |
 | `fs.free_space(path)` | `long!`: bytes that this program can still write to the disk with this file or folder; an error on WASI |
-| `fs.sync(path)` | `!`: waits until the file is on the disk, for data that has to survive a power cut; after a new name or `rename` also `fs.sync` of the folder |
+| `fs.sync(path)` | `!`: waits until the file is on the disk, for data that has to survive a power cut; after a new name or `rename` also `fs.sync` of the folder, which is an error on WASI |
+| `fs.lock(path)`, `fs.unlock(l)` | `fs.Lock!`: a file (made if missing) that only one program at a time can have, for work that two must not do at once; an error at once when another one has it, or this program itself; the end of the program gives it back; an error on WASI |
+| `fs.set_mode(path, mode)` | `!`: the permission bits of a file or folder, such as 384 (0o600), as `mode` of `fs.info` gives them; follows links; on Windows only whether its owner may write counts; an error on WASI |
 | `fs.make_dir(path)` | `!`: makes the folder and those above it; one that exists is fine |
 | `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |
 | `fs.copy(from, to)` | `!`: copies a file, or a folder with everything in it (on macOS a new folder of plain files is an APFS clone, as `cp -c`); onto or into itself is an error |

@@ -5,6 +5,10 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 Fledge has no garbage collector and no pauses. The compiler decides when memory is freed; the program never
 waits for a collector, and freeing costs the same at every point of the run.
 
+A map that is full moves all its entries into a table of twice the size, within one `m[k] = v`: with a million entries that
+takes milliseconds. Removed keys leave their room, so a program that needs even times can put as many keys in at the
+start as it will need and remove them again.
+
 ## Regions
 
 Each thread allocates from a bump allocator: a stack of chunks, where making a value only moves a pointer.
@@ -65,6 +69,8 @@ Memory is given back by regions, never one value at a time:
   or C code. Its result is then new data, like what such a function gives: `all.cur = f(i)` with
   `f = i => [i, i*2]` frees the array it replaced, also in a function that the loop calls. One function of the type
   that gives back what it got or captured (`a => a`) makes the whole type unknown. See tests/memory/fn_value.fdg.
+  A type that the program calls but never makes a value of keeps nothing either: `tell: fn(Note)?` of a library function
+  that nobody gives a function. What a `test` does counts only in `fledge test`. See tests/memory/no_callback.fdg.
 - **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
   one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
   read into pages of their own, which go back to the system when they are freed. `split` gives them back while it
@@ -178,7 +184,9 @@ Memory is given back by regions, never one value at a time:
   - `map` and `filter` of a stream (spec/streams.md): they count as the loop that pushes each value into a new array. See
     tests/memory/stream_values.fdg;
   - a variable that nothing uses after the store, also when the store stands in an `if`: `let near = find(u)`, then
-    `if len(near)>0 { u.near = near }`. Only new values may have gone into it;
+    `if len(near)>0 { u.near = near }`. Only new values may have gone into it. Each branch may have a store of its own. It
+    may be a part of a literal, and the statement may also read a number or text of it: `Room { size: len(tiles), tiles:
+    tiles }`. With `let r = Room { tiles: tiles }`, then a store of r, both move;
   - a function of the program whose every `return` gives a new value or a variable of that kind;
   - else a function of the program that cannot give back something older: no parameter, no module-level variable that it or
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
@@ -354,6 +362,11 @@ A node that is in an array or map when the whole array or map is replaced stays 
   A function with keep loops of its own frees nothing that it replaces outside of them.
 - The box of a `T` stored into a place of type `T?` stays until the program ends or its arena goes, when the loop also
   stores a whole `T?` that exists already. After `let top = p.free`, store `top` and not the `n` of `if let n = top`.
+- What `remove` takes out of a map stays in memory when a function that stores nothing does it (`fn kill(w: World, id: int) {
+  remove(w.all, id) }`), and when the values are structs of numbers only and the loop makes nothing else. In the first case
+  write the `remove` in the loop itself.
+- A node that functions move from list to list as `Node?` (`fn take(l: List) -> Node?`) leaves its box of 16 bytes each time. An
+  object that is in two places for a moment, such as in a list and in an event, is not freed when the loop replaces it.
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed

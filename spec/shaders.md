@@ -75,7 +75,7 @@ On a cache miss the graphics driver still has to prepare the pipeline.
 
 | Type | Meaning |
 |---|---|
-| `float`, `int`, `u32`, `bool` | 32 bits; `float` is f32 on the GPU and the CPU; on the CPU a u32 is a long kept below 2^32. `x << n` and `x >> n` have the type of x, n is an int or u32 |
+| `float`, `int`, `u32`, `bool` | 32 bits; `float` is f32 on the GPU and the CPU; on the CPU a u32 is a long kept below 2^32; outside of GPU code a u32 item or field is read as a plain long, so `p.n*2` does not wrap until it goes into a u32. `x << n` and `x >> n` have the type of x, n is an int or u32 |
 | `vec2`, `vec3`, `vec4` | float vectors; `ivec2..4` of int, `uvec2..4` of u32, `bvec2..4` of bool |
 | `mat2`, `mat3`, `mat4` | float matrices, column by column; `m[0]` is the first column |
 | `texture2d`, `image2d`, `sampler` | a texture to read, an rgba32float image to write, a sampler |
@@ -384,9 +384,13 @@ profile of each entry point and its registers: `// ps_main: fxc /T ps_3_0 /E ps_
 `--target hlsl50`, Direct3D 11:
 
 - `@location(n)` of a vertex attribute and of what goes to the fragment shader has the semantic `TEXCOORDn`.
+- Direct3D 11 and 12 (`hlsl` too) match the two stages by registers. A fragment shader may take only some of the values if
+  its vertex or mesh shader is in the same file: the text has the others as well. Otherwise give both the same struct.
 - Registers count for each letter in the order of the parameters: uniforms b0, b1; textures and buffers that are only
   read t0, t1; samplers s0; written buffers and images u0. Buffers are raw (ByteAddressBuffer).
 - Vertex and fragment shaders with uniforms and textures compile with the profiles vs_4_0 and ps_4_0 too.
+- A store into a buffer that does not come after the earlier ones in memory is in a `[loop]` of one round: FXC joins stores
+  and would lose some (tests/shaders/stores.fdg). To write a whole struct once is the shortest.
 - FDG0023: ray queries, mesh shaders, tables of textures, 64-bit integers, subgroups, buffer addresses. An f16 is a
   float, and cannot be in a buffer.
 
@@ -401,6 +405,7 @@ profile of each entry point and its registers: `// ps_main: fxc /T ps_3_0 /E ps_
   (-1/width, 1/height, 0, 0) of the target, and the image is the same; without it nothing moves.
 - Integers are floats: exact up to 16777216, and they do not wrap. Compile without D3DCOMPILE_ENABLE_STRICTNESS.
 - A loop whose turns FXC cannot count when it compiles ends after 255 turns, as the hardware does.
+- `break`, `continue` and a `return` in a loop are flags in the text, as FXC gets some of them wrong for shader model 3.0.
 - FDG0023: storage buffers, compute shaders, `vertex_index` and `instance_index`, integers in uniforms, operators on bits,
   `load`, `size` and `gather`, depth textures and arrays of textures, z and w of the `position` of a fragment.
 
@@ -411,8 +416,8 @@ tests/shaders/fxc.sh compiles the samples with FXC on Windows and draws with bot
 Functions that run on the GPU are the entry points and all functions they call. They cannot use `str`, maps,
 arrays other than the buffers of entry points and `array(N, x)`, `T?`, `T!`, enums, `match`, `if let`,
 inline functions, `for x in items`, `assert`, `print` or other built-ins with effects, `extern fn`, or recursion
-(FDG0013). Parameters, also their fields, are read-only there (FDG0007). Integers wrap on the GPU but stop the
-program on the CPU (FDG1017); `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.
+(FDG0013). Parameters, also their fields, are read-only there (FDG0007). An int wraps on the GPU but stops the
+program on the CPU (FDG1017); a u32 wraps on both, and `int(x)` of a u32 keeps its bits; `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.
 
 Not every target has pointers in buffers or draws encoded on the GPU ("Addresses of buffers" and "Draws encoded on the GPU"
 above). Two ways to write them work on all targets:
@@ -434,9 +439,9 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 |---|---|---|
 | `float`, `int`, `u32` | 4 | 4 |
 | `long`, `u64`, `buffer_address` | 8 | 8 |
-| `vec2` | 8 | 8 |
-| `vec3` | 12 | 16 |
-| `vec4` | 16 | 16 |
+| `vec2`, `ivec2`, `uvec2` | 8 | 8 |
+| `vec3`, `ivec3`, `uvec3` | 12 | 16 |
+| `vec4`, `ivec4`, `uvec4` | 16 | 16 |
 | `mat3`, `mat4` | 48, 64 | 16 |
 | `f16`, `half2` | 2, 4 | 2, 4 |
 | `half3`, `half4` | 6, 8 | 8 |
@@ -444,7 +449,7 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 
 `bool` and `mat2` cannot be in a buffer. The error's fix adds padding fields `_pad0: float`, ... where they are
 needed: `{ a: float, v: vec3 }` becomes `{ a: float, _pad0: float, _pad1: float, _pad2: float, v: vec3 }`.
-In MSL a vec3 field of such a struct is a `packed_float3` (a half3 a `packed_half3`), so all targets agree.
+In MSL a vec3 field of such a struct is a `packed_float3` (a half3 a `packed_half3`, an ivec3 a `packed_int3`), so all targets agree.
 A gap of 2 bytes gets `_padN: f16`.
 
 An array in a struct has a fixed length (EXPERIMENTAL), N a number or a constant of the file:
@@ -503,8 +508,8 @@ A program may keep some shaders in Metal's language beside those of Fledge, such
   In a single library the two texts must not define the same name twice.
 - Indices: in the order of the parameters, counted from 0 for buffers (also uniforms), textures and samplers apart,
   and anew for each entry point. `@builtin` and `@location` parameters and `@workgroup` arrays take none of these.
-- Structs in buffers: "Buffer layout" above, with the fields in the same order. A `vec3` field is a `packed_float3`, but an item
-  of a `[vec3]` a `float3` (16 bytes); the others are `float2`, `float4`, `int`, `uint`, `long`, `float4x4` and so on.
+- Structs in buffers: "Buffer layout" above, with the fields in the same order. A `vec3` field is a `packed_float3`, an
+  `ivec3` a `packed_int3`, but an item of a `[vec3]` a `float3` (16 bytes); the others are `float2`, `float4`, `int`, `uint`, `long`, `float4x4` and so on.
 - From the vertex to the fragment shader: `@location(n)` is `[[user(locnN)]]`, with the number for N (`[[user(locn0)]]`), and
   `@builtin(position)` is `[[position]]`.
 - The workgroup size is not in the MSL code but in the comment above a kernel, `// workgroup size 64 1 1`: the host passes it.

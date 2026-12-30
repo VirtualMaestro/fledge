@@ -39,7 +39,8 @@ impl Info {
     }
 }
 
-/// Calls `f` for every direct part of an expression.
+/// Calls `f` for every direct part of an expression, also in the statements of a match inside it: `any(q, x => ..)` of a stream
+/// is a loop there. A match that is the whole value of a statement does not come here, see `exprs` and `blocks`.
 pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
     match &e.k {
         EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known | EK::Generic(..) => {}
@@ -62,9 +63,31 @@ pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
         }),
         EK::Match(m) => {
             f(&m.on);
-            m.arms.iter().filter_map(|a| a.value.as_ref()).for_each(f);
+            for a in &m.arms {
+                all_exprs(&a.body, f);
+                a.value.iter().for_each(&mut *f);
+            }
         }
     }
+}
+/// Calls `f` for the expressions of all statements in `b`, also in their blocks
+fn all_exprs<'a>(b: &'a [Stmt], f: &mut dyn FnMut(&'a Expr)) {
+    for s in b {
+        exprs(s).into_iter().for_each(|(e, _)| f(e));
+        blocks(s).into_iter().for_each(|b| all_exprs(b, f));
+    }
+}
+/// The variables that the statements in the arms of a match declare, not the names of its patterns
+pub(crate) fn declared(m: &Match) -> Vec<usize> {
+    fn block(b: &[Stmt], out: &mut Vec<usize>) {
+        for s in b {
+            out.extend(declares(s));
+            blocks(s).into_iter().for_each(|b| block(b, out));
+        }
+    }
+    let mut out = vec![];
+    m.arms.iter().for_each(|a| block(&a.body, &mut out));
+    out
 }
 /// The match in a statement; as an expression it is always the whole value.
 pub(crate) fn match_of(s: &Stmt) -> Option<&Match> {
@@ -178,10 +201,10 @@ pub fn scalar(t: &Ty) -> bool {
 /// Which structs and which enums are values (spec/values.md), and for each type of function value the functions that a value
 /// of it may run, with the types that they capture (`own::makers`).
 #[derive(Clone)]
-pub struct Vals(pub Vec<bool>, pub Vec<bool>, pub crate::own::Makers, pub Vec<bool>);
+pub struct Vals(pub Vec<bool>, pub Vec<bool>, pub crate::own::Makers, pub Vec<bool>, pub crate::own::Known);
 impl Vals {
     fn of(p: &Prog) -> Vals {
-        Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect(), crate::own::makers(p), p.structs.iter().map(|s| s.del).collect())
+        Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect(), crate::own::makers(p), p.structs.iter().map(|s| s.del).collect(), Default::default())
     }
 }
 
@@ -568,7 +591,7 @@ impl Facts {
     /// For the interpreter and the VM, which keep every struct and enum with data on the heap (spec/values.md):
     /// there a struct made in a call or a round of a loop is in memory that the call or the round frees.
     pub fn heap(p: &Prog) -> Facts {
-        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()], crate::own::makers(p), p.structs.iter().map(|s| s.del).collect()), true)
+        Facts::with(p, Vals(vec![false; p.structs.len()], vec![false; p.enums.len()], crate::own::makers(p), p.structs.iter().map(|s| s.del).collect(), Default::default()), true)
     }
     /// Native code can turn a final call into a jump if no cleanup follows.
     pub fn closed_calls(self, p: &Prog, fixed: bool) -> Self {
@@ -642,6 +665,14 @@ impl Facts {
                 .all(|field| number(field) || *field == Ty::Str && !changed[*i]));
         for (i, f) in p.funcs.iter().enumerate() {
             let info = &mut self.funcs[i];
+            // a function that keeps nothing and ends in a call: the interpreters make no jump of that call, so it can
+            // free its work after it
+            if !info.keeps && info.makes && !tail_jumps && plain(&f.ret_ty, &self.values) && self.stores[i].is_empty()
+                && f.name != "main" && !f.is_test && f.ext.is_none() {
+                self.tidy[i] = true;
+                info.makes = false;
+                continue;
+            }
             if !info.keeps || !f.env.off.is_empty() || !number(&f.ret_ty)
                 || !f.locals[..f.nparams].iter().all(input) {
                 continue;
@@ -670,10 +701,21 @@ impl Facts {
             p.funcs[i].locals[..p.funcs[i].nparams].iter().for_each(|t| fn_types(t, &mut foreign));
         }
         p.funcs.iter().filter(|f| f.ext.is_some()).for_each(|f| fn_types(&f.ret_ty, &mut foreign));
-        let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| matches!(t, Ty::Fn(_, r) if scalar(r) || crate::own::fresh_fn(p, &values, t)) && called.contains(t) && !foreign.contains(t)).collect();
+        let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| called.contains(t) && !foreign.contains(t)).collect();
+        // by type, as `fn(int) -> Unit`, or by what the function does, as `fn(Board, Move) -> Board` that makes a new board
+        let fresh = |f: &Facts, t: &Ty, g: usize| matches!(t, Ty::Fn(_, r) if scalar(r)) || crate::own::fresh_fn(p, &values, t) || f.links.sums[g].new_result();
+        // a type that the program calls and makes no value of: `tell: fn(Note)?` of a library that nobody gives a function.
+        // Such a call never runs
+        let mut outside = HashSet::new();
+        let mut seen = HashSet::new();
+        let exported = crate::export::exports(p).into_iter().map(|(i, _)| &p.funcs[i]);
+        p.funcs.iter().filter(|f| f.ext.is_some()).chain(exported).for_each(|f| {
+            f.locals[..f.nparams].iter().chain([&f.ret_ty]).for_each(|t| fn_types_deep(p, t, &mut seen, &mut outside));
+        });
+        quiet.extend(called.iter().filter(|t| !made.iter().any(|(m, _)| m == *t) && !foreign.contains(t) && !outside.contains(t)).cloned());
         loop {
             let f = Facts::with_quiet(p, values.clone(), quiet.clone(), lend);
-            let loud: HashSet<Ty> = made.iter().filter(|(_, g)| f.funcs[*g].keeps || !f.stores[*g].is_empty()).map(|(t, _)| t.clone()).collect();
+            let loud: HashSet<Ty> = made.iter().filter(|(t, g)| f.funcs[*g].keeps || !f.stores[*g].is_empty() || !fresh(&f, t, *g)).map(|(t, _)| t.clone()).collect();
             if loud.iter().all(|t| !quiet.contains(t)) {
                 return f;
             }
@@ -962,6 +1004,24 @@ fn fn_types(t: &Ty, out: &mut HashSet<Ty>) {
     }
 }
 
+/// All types of function values that a value of type `t` can hold, also through structs and enums
+fn fn_types_deep(p: &Prog, t: &Ty, seen: &mut HashSet<Ty>, out: &mut HashSet<Ty>) {
+    if !seen.insert(t.clone()) {
+        return;
+    }
+    match t {
+        Ty::Fn(ps, r) => {
+            out.insert(t.clone());
+            ps.iter().chain([&**r]).for_each(|x| fn_types_deep(p, x, seen, out));
+        }
+        Ty::Arr(x) | Ty::Handle(_, x) => fn_types_deep(p, x, seen, out),
+        Ty::Map(k, v) => [k, v].into_iter().for_each(|x| fn_types_deep(p, x, seen, out)),
+        Ty::Struct(i) => p.structs[*i].tys.iter().for_each(|x| fn_types_deep(p, x, seen, out)),
+        Ty::Enum(i, _) => p.enums[*i].variants.iter().flat_map(|v| &v.tys).for_each(|x| fn_types_deep(p, x, seen, out)),
+        _ => {}
+    }
+}
+
 /// The functions that the program makes function values, with the type of the value (a call of a function value
 /// can only reach one of them), and the types of the function values that it calls.
 fn made_values(p: &Prog) -> (Vec<(Ty, usize)>, HashSet<Ty>) {
@@ -1060,9 +1120,16 @@ impl Steady {
     }
     fn expr(&mut self, e: &Expr) {
         self.size += 1;
-        if let EK::Fun(ps, _) = &e.k {
-            self.inner = false;
-            self.changed.extend(ps.iter().map(|p| p.2));
+        match &e.k {
+            EK::Fun(ps, _) => {
+                self.inner = false;
+                self.changed.extend(ps.iter().map(|p| p.2));
+            }
+            EK::Match(m) if m.arms.iter().any(|a| !a.body.is_empty()) => {
+                self.inner = false;
+                self.changed.extend(declared(m));
+            }
+            _ => {}
         }
         parts(e, &mut |x| self.expr(x));
     }
@@ -1074,6 +1141,14 @@ fn items<'e>(b: &'e [Stmt], always: bool, f: &mut dyn FnMut(&'e Expr, bool)) {
         if let EK::Bin(Op::And | Op::Or, l, r) = &e.k {
             expr(l, always, f);
             return expr(r, false, f);
+        }
+        if let EK::Match(m) = &e.k {
+            expr(&m.on, always, f);
+            for a in &m.arms {
+                items(&a.body, false, f);
+                a.value.iter().for_each(|x| expr(x, false, f));
+            }
+            return;
         }
         parts(e, &mut |x| expr(x, always, f));
         if matches!(&e.k, EK::Index(a, _) if matches!(a.ty, Ty::Arr(_))) {
@@ -1115,11 +1190,23 @@ impl C<'_> {
                 vars.extend(var(a).filter(|v| !s.changed.contains(v)));
             }
         });
+        // loads and stores of vectors
+        crate::lint::walk(body, &mut |x| {
+            // bytes of a text: its length never changes, but behind a store clang would read it again
+            if let crate::lint::Node::Expr(Expr { k: EK::Index(a, _), .. }) = x {
+                vars.extend(var(a).filter(|v| self.locals[*v] == Ty::Str && !s.changed.contains(v)));
+            }
+            let crate::lint::Node::Expr(Expr { k: EK::Call(_, _, args, Callee::User(f)), .. }) = x else { return };
+            if self.p.std_at(self.p.funcs[*f].sp) == Some("simd") {
+                vars.extend(args.iter().filter(|a| matches!(a.ty, Ty::Arr(_))).filter_map(var).filter(|v| !s.changed.contains(v)));
+            }
+        });
         for v in vars {
             if self.head(&format!("v{v}")).is_none() {
                 self.n += 1;
                 let n = self.n;
-                self.line(format!("int64_t l{n} = v{v}->len; void *d{n} = v{v}->p;"));
+                let items = if self.locals[v] == Ty::Str { "d" } else { "p" };
+                self.line(format!("int64_t l{n} = v{v}->len; void *d{n} = (void *)v{v}->{items};"));
                 self.heads.push((format!("v{v}"), n));
             }
         }
@@ -1757,16 +1844,20 @@ fn free_vars(e: &Expr, bound: &mut Vec<usize>, out: &mut Vec<usize>) {
         }
     }
     let n = bound.len();
-    if let EK::Fun(ps, _) = &e.k {
-        bound.extend(ps.iter().map(|p| p.2));
+    match &e.k {
+        EK::Fun(ps, _) => bound.extend(ps.iter().map(|p| p.2)),
+        EK::Match(m) => bound.extend(declared(m)),
+        _ => {}
     }
     parts(e, &mut |x| free_vars(x, bound, out));
     bound.truncate(n);
 }
-/// Parameters of inline functions inside `e`
+/// Parameters of inline functions and variables of blocks inside `e`
 fn bound_vars(e: &Expr, out: &mut Vec<usize>) {
-    if let EK::Fun(ps, _) = &e.k {
-        out.extend(ps.iter().map(|p| p.2));
+    match &e.k {
+        EK::Fun(ps, _) => out.extend(ps.iter().map(|p| p.2)),
+        EK::Match(m) => out.extend(declared(m)),
+        _ => {}
     }
     parts(e, &mut |x| bound_vars(x, out));
 }

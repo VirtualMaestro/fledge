@@ -43,11 +43,11 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_fold", &[I, I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
     ("tn_unique", &[I, I, I], Some(I)), ("tn_index", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
-    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_map_own", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
+    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_map_own", &[I, I], Some(I)), ("tn_map_put_box", &[I, I, I, I, I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
     ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_at", &[I, I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
-    ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
+    ("tn_arr_slice", &[I, I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_side_drop", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None), ("tn_map_put_ks", &[I, I, I, I, I, I], Some(I)), ("tn_map_del_ks", &[I, I, I, I, I, I], None),
@@ -56,7 +56,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_ks_pass", &[I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_rest", &[I, I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
     ("tn_del", &[I, I, I, I], None), ("tn_del_all", &[I, I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
-    ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
+    ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_arr_fill", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
     ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
 ];
 
@@ -702,13 +702,14 @@ fn field_leaves(p: &Prog, s: usize, f: usize) -> std::ops::Range<usize> {
 }
 
 /// Where a value struct is: in variables, or in memory that may move (an item of an array, found again with its
-/// checked index; offset in the item, type of the item), or in memory that stays (a field of a shared struct, a
-/// value in a map).
+/// checked index; offset in the item, type of the item), or in memory that stays (a field of a shared struct), or in a
+/// map (map, key, type of the key, the value found; offset in the value).
 #[derive(Clone)]
 enum Place {
     Vars(Vec<Variable>),
     Item(Value, Value, i32, Ty),
     Mem(Mem, Value, i32),
+    Entry(Value, Value, Ty, Value, i32),
 }
 
 /// Kinds of memory that never overlap, so that writing an item does not make Cranelift reload a length.
@@ -1481,6 +1482,11 @@ impl<'a> G<'_, 'a> {
     /// A struct whose field is read or written: one that `delete` may have freed is checked first (src/delete.rs).
     fn object(&mut self, x: &'a Expr) -> Value {
         let v = self.expr(x);
+        self.alive(x, v);
+        v
+    }
+    /// Stops when the object `v`, the value of `x`, was deleted.
+    fn alive(&mut self, x: &Expr, v: Value) {
         if let Ty::Struct(s) = x.ty {
             if let Some(off) = self.p.mark_at(s, true) {
                 let mark = self.load(Mem::Field, types::I32, v, off as i32 + 4);
@@ -1488,7 +1494,6 @@ impl<'a> G<'_, 'a> {
                 self.guard(gone, 35, x.sp.line, None, None);
             }
         }
-        v
     }
     /// The arena that `to` stands for, or null: the current one
     fn side(&mut self, to: Option<Target>) -> Value {
@@ -1736,14 +1741,18 @@ impl<'a> G<'_, 'a> {
             false => {
                 // a leaf has the type that reading the field gives, which may be narrower than `e`
                 let v = self.stored(e, t);
-                let want = ct(&t.val());
-                let have = self.b.func.dfg.value_type(v);
-                vec![match (have.is_int() && want.is_int(), have.bits().cmp(&want.bits())) {
-                    (true, std::cmp::Ordering::Greater) => self.b.ins().ireduce(want, v),
-                    (true, std::cmp::Ordering::Less) => self.b.ins().uextend(want, v),
-                    _ => v,
-                }]
+                vec![self.narrowed(v, t)]
             }
+        }
+    }
+    /// `v` in the register type of a `t`, in which it fits: a long may be stored in a u16, for one.
+    fn narrowed(&mut self, v: Value, t: &Ty) -> Value {
+        let want = ct(&t.val());
+        let have = self.b.func.dfg.value_type(v);
+        match (have.is_int() && want.is_int(), have.bits().cmp(&want.bits())) {
+            (true, std::cmp::Ordering::Greater) => self.b.ins().ireduce(want, v),
+            (true, std::cmp::Ordering::Less) => self.b.ins().uextend(want, v),
+            _ => v,
         }
     }
     /// Find a place to assign to; see `Place`.
@@ -1766,7 +1775,7 @@ impl<'a> G<'_, 'a> {
                 let kv = self.expr(k);
                 let p = self.map_at(m, kv, &k.ty, e.sp.line);
                 let b = self.load(Mem::Item, I, p, 0);
-                Place::Mem(Mem::Item, b, 0)
+                Place::Entry(m, kv, k.ty.clone(), b, 0)
             }
             EK::Index(a, i) => {
                 let t = self.p.place(e).clone();
@@ -1785,6 +1794,34 @@ impl<'a> G<'_, 'a> {
             Place::Vars(v) => Place::Vars(v[field_leaves(self.p, s, f)].to_vec()),
             Place::Item(a, i, o, t) => Place::Item(a, i, o + off, t),
             Place::Mem(m, p, o) => Place::Mem(m, p, o + off),
+            Place::Entry(m, k, t, b, o) => Place::Entry(m, k, t, b, o + off),
+        }
+    }
+    /// The place `pl` of `l` after `r` ran, which may have removed the item or the key, put another value there, or
+    /// deleted the object.
+    fn again(&mut self, pl: Place, l: &Expr, r: &Expr, line: usize) -> Place {
+        match pl {
+            Place::Mem(m, p, o) if !r.is_quiet(self.p) => {
+                let mut l = l;
+                while let EK::Field(x, ..) = &l.k {
+                    if self.p.value(&x.ty).is_none() {
+                        self.alive(x, p);
+                        break;
+                    }
+                    l = x;
+                }
+                Place::Mem(m, p, o)
+            }
+            Place::Item(a, i, o, t) if !r.is_quiet(self.p) => {
+                let i = self.index(Mem::Header, a, i, line);
+                Place::Item(a, i, o, t)
+            }
+            Place::Entry(m, k, t, _, o) if !r.is_quiet(self.p) => {
+                let p = self.map_at(m, k, &t, line);
+                let b = self.load(Mem::Item, I, p, 0);
+                Place::Entry(m, k, t, b, o)
+            }
+            pl => pl,
         }
     }
     /// Memory of a place, found again for an item.
@@ -1795,6 +1832,7 @@ impl<'a> G<'_, 'a> {
                 (Mem::Item, p, *o)
             }
             Place::Mem(m, p, o) => (*m, *p, *o),
+            Place::Entry(_, _, _, b, o) => (Mem::Item, *b, *o),
             Place::Vars(_) => unreachable!(),
         }
     }
@@ -2105,8 +2143,8 @@ impl<'a> G<'_, 'a> {
                         }
                         self.b.def_var(self.vars[*id], v);
                     }
-                    EK::Field(x, _, _, i) => {
-                        let x = self.object(x);
+                    EK::Field(of, _, _, i) => {
+                        let x = self.object(of);
                         let (off, t) = self.field(l, *i);
                         let v = match op {
                             Some(op) => {
@@ -2116,6 +2154,9 @@ impl<'a> G<'_, 'a> {
                             }
                             None => self.value(r, t, keep),
                         };
+                        if !r.is_quiet(self.p) {
+                            self.alive(of, x);
+                        }
                         if self.keep.of_drop(s).is_some() {
                             let old = self.get(Mem::Field, t, x, off);
                             self.drop_rest(s, keep, old, v);
@@ -2974,6 +3015,7 @@ impl<'a> G<'_, 'a> {
                             let z = match ct(&l.val()) {
                                 types::F64 => self.b.ins().f64const(0.0),
                                 types::F32 => self.b.ins().f32const(0.0),
+                                W => self.zero_128(), // arm64 has no constant of this size
                                 c => self.b.ins().iconst(c, 0),
                             };
                             out.push(z);
@@ -3056,30 +3098,13 @@ impl<'a> G<'_, 'a> {
                     let vs = self.vexpr(r);
                     self.undeleted(&a.ty, m, ln);
                     let keep = self.keep.of_store(s);
-                    let b = self.boxed_in(&a.ty, &t, &vs, keep);
-                    let (sk, kb) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv));
-                    let p = match keep {
-                        Some(to) if self.keep.asks_leave(to) && self.keep.of_drop(s).is_some() => {
-                            let sv = self.sv(to);
-                            let d = self.literal(Lit::Shape(shape_lit(self.keep.of_drop(s).unwrap())));
-                            let ksd = self.leave(to);
-                            self.rt("tn_map_put_ks", &[m, kb, sk, sv, ksd, d]).unwrap()
-                        }
-                        Some(to) if self.keep.frees(to) && !self.keep.asks_leave(to) => {
-                            let sv = self.sv(to);
-                            let d = match self.keep.of_drop(s) {
-                                Some(d) => self.literal(Lit::Shape(shape_lit(d))),
-                                None => self.int(0),
-                            };
-                            self.rt("tn_map_put_drop", &[m, kb, sk, sv, d]).unwrap()
-                        }
-                        Some(to) => {
-                            let sv = self.sv(to);
-                            self.rt("tn_map_put_in", &[m, kb, sk, sv]).unwrap()
-                        }
-                        None => self.rt("tn_map_put", &[m, kb, sk]).unwrap(),
-                    };
-                    self.store(Mem::Item, b, p, 0);
+                    // over the value that is there (tn_map_put_box)
+                    let frees = keep.is_some_and(|t| self.keep.frees(t) && !self.keep.asks_leave(t));
+                    let how = frees as i64 + 2 * (self.p.deletes_boxes(&a.ty) != 0) as i64;
+                    let (kb, sk, n) = (self.bits(&k.ty, kv), self.int(key_str(&k.ty)), self.int(crate::own::box_size(self.p, &t)));
+                    let (sv, how) = (self.side(keep), self.int(how));
+                    let b = self.rt("tn_map_put_box", &[m, kb, sk, n, sv, how]).unwrap();
+                    self.vstore(Mem::Item, &t, &vs, b, 0);
                 }
                 EK::Index(a, i) => {
                     // the value first, then the check, as for other items
@@ -3092,6 +3117,7 @@ impl<'a> G<'_, 'a> {
                 _ => {
                     let pl = self.place(l);
                     let vs = self.vexpr(r);
+                    let pl = self.again(pl, l, r, ln);
                     self.put(&pl, &t, &vs);
                 }
             }
@@ -3106,6 +3132,8 @@ impl<'a> G<'_, 'a> {
             }
             None => self.stored(r, &t),
         };
+        let v = self.narrowed(v, &t);
+        let pl = self.again(pl, l, r, ln);
         self.put(&pl, &t, &[v]);
     }
     /// The prelude functions that change a vector or matrix in place (shader/lower.rs): code here changes the
@@ -3122,11 +3150,13 @@ impl<'a> G<'_, 'a> {
         if rest.starts_with("assign_") {
             let pl = self.place(&args[0]);
             let vs = self.vexpr(&args[1]);
+            let pl = self.again(pl, &args[0], &args[1], args[0].sp.line);
             self.put(&pl, &args[0].ty, &vs);
         } else if rest.starts_with("set_") {
             let lanes: Vec<usize> = rest.rsplit('_').next().unwrap().chars().map(lane).collect();
             let pl = self.place(&args[0]);
             let vs = self.ev(&args[1]);
+            let pl = self.again(pl, &args[0], &args[1], args[0].sp.line);
             for (k, f) in lanes.into_iter().enumerate() {
                 let x = pl.clone();
                 let p = self.sub(x, si, f);
@@ -3135,11 +3165,27 @@ impl<'a> G<'_, 'a> {
         } else if rest.starts_with("put_") {
             let fs: Vec<usize> = "xyzw".chars().take(st.tys.len()).map(lane).collect();
             let pl = self.place(&args[0]);
-            let i = self.expr(&args[1]);
-            let vs = self.ev(&args[2]);
+            let mut i = self.expr(&args[1]);
+            // lane args[2] of the column args[1]: the lanes of all columns, counted on
+            if rest.starts_with("put_lane_") {
+                let j = self.expr(&args[2]);
+                i = self.b.ins().imul_imm_s(i, fs.len() as i64);
+                i = self.b.ins().iadd(i, j);
+            }
+            let vs = self.ev(args.last().unwrap());
+            let after = args[1..].iter().find(|x| !x.is_quiet(self.p)).unwrap_or(&args[1]);
+            let pl = self.again(pl, &args[0], after, args[0].sp.line);
+            let mut to: Vec<_> = fs.iter().map(|f| (self.sub(pl.clone(), si, *f), &st.tys[*f])).collect();
+            if rest.starts_with("put_lane_") {
+                let sv = self.p.value(&st.tys[0]).unwrap();
+                let vt = &self.p.structs[sv];
+                let ls: Vec<usize> = "xyzw".chars().take(fs.len()).map(|c| vt.fields.iter().position(|x| x.0 == c.to_string()).unwrap()).collect();
+                to = to.into_iter().flat_map(|(p, _)| ls.iter().map(move |l| (p.clone(), *l))).map(|(p, l)| (self.sub(p, sv, l), &vt.tys[l])).collect();
+            }
             let end = self.b.create_block();
-            for (k, f) in fs.iter().enumerate() {
-                let last = k + 1 == fs.len();
+            let n = to.len();
+            for (k, (p, t)) in to.into_iter().enumerate() {
+                let last = k + 1 == n;
                 let next = self.b.create_block();
                 if !last {
                     let (yes, c) = (self.b.create_block(), self.b.ins().icmp_imm_s(IntCC::Equal, i, k as i64));
@@ -3147,8 +3193,7 @@ impl<'a> G<'_, 'a> {
                     self.b.switch_to_block(yes);
                     self.b.seal_block(yes);
                 }
-                let p = self.sub(pl.clone(), si, *f);
-                self.put(&p, &st.tys[*f], &vs);
+                self.put(&p, t, &vs);
                 self.b.ins().jump(end, &[]);
                 self.b.switch_to_block(next);
                 self.b.seal_block(next);
@@ -3453,6 +3498,8 @@ impl<'a> G<'_, 'a> {
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if self.in_place(*f, args) {
+                    // a value struct holds no pointers: the arena that own.rs planned for the call is not needed
+                    self.keep.of_call(e);
                     return None;
                 }
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
@@ -3838,7 +3885,13 @@ impl<'a> G<'_, 'a> {
                 }
                 let x = self.spill(t, a[1]);
                 let (n, s, l) = (self.wide(a[0]), self.int(self.size(t)), self.int(ln as i64));
-                self.rt("tn_arr_fill", &[n, x, s, l]).unwrap()
+                match self.p.deletes_data(ty) {
+                    Some(kind) => {
+                        let kind = self.int(kind);
+                        self.rt("tn_del_arr_fill", &[n, x, s, kind, l]).unwrap()
+                    }
+                    None => self.rt("tn_arr_fill", &[n, x, s, l]).unwrap(),
+                }
             }
             // a bool is 1 or 0
             B::Int | B::Long | B::U64 | B::Float | B::F32 if args[0].ty == Ty::Bool => {
@@ -3927,8 +3980,8 @@ impl<'a> G<'_, 'a> {
                 let y = if a.len() > 2 { self.wide(a[2]) } else { self.int(i64::MAX) }; // a[i..]
                 match &args[0].ty {
                     Ty::Arr(t) => {
-                        let s = self.int(self.size(t));
-                        self.rt("tn_arr_slice", &[a[0], x, y, s, l]).unwrap()
+                        let (s, kind) = (self.int(self.size(t)), self.int(self.p.deletes_data(ty).unwrap_or(-1)));
+                        self.rt("tn_arr_slice", &[a[0], x, y, s, kind, l]).unwrap()
                     }
                     _ => self.rt("tn_slice", &[a[0], x, y, l]).unwrap(),
                 }

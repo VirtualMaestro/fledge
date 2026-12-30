@@ -16,6 +16,7 @@ struct Db {
 
 // Opens the database file at path, making it if needed; ":memory:" is a database in memory only.
 fn open(path: str) -> Db! {
+	if contains(path, chr(0)) { fail("sqlite: a path with a zero byte") }
 	let out: [ptr] = [core.null()]
 	core.allow(path)
 	// SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX: one work at a time uses the
@@ -119,6 +120,7 @@ fn run(db: Db, sql: str, values: [Value]) -> long! {
 fn run_now(db: Db, sql: str, values: [Value]) -> long! {
 	let h = core.db_handle(db.d)
 	if len(values)==0&&!core.blank_after_first(sql) {
+		if contains(sql, chr(0)) { fail("sqlite: a zero byte in the SQL: "+sql) }
 		if core.sqlite3_exec(h, sql, core.null(), core.null(), core.null())!=0 { fail(core.err(db, sql)) }
 		return core.sqlite3_changes64(h)
 	}
