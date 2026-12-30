@@ -626,6 +626,35 @@ out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of a long:
 case $out in *"64-bit integers"*) ;; *) fail "wgsl of a long: $out" ;; esac
 "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of a long"
 case $out in *'"FDG0023"'*) ;; *) fail "wgsl of a long: not FDG0023: $out" ;; esac
+# the fields between the stages: their types and places. Metal took a `void`, and the other targets gave an internal error
+fields() { # the first field, the second one, the shader, what the message has
+    printf 'enum Kind {\n\tA\n\tB\n}\n\nstruct Made {\n\tn: int?\n}\n\nstruct Out {\n\t%s\n\t%s\n}\n\n%s\n\nfn main() {}\n' "$1" "$2" "$3" >"$dir/l.fdg"
+    out=$("$fledge" check "$dir/l.fdg" 2>&1)
+    case $4 in
+        ok) [[ $out == '{"ok":true}' ]] && "$fledge" shader "$dir/l.fdg" --target wgsl >/dev/null || fail "fields $1, $2: $out" ;;
+        *) [[ $out == *'"FDG0015"'*"$4"* || $out == *'"FDG0013"'*"$4"* ]] || fail "fields $1, $2: $out" ;;
+    esac
+}
+pos='@builtin(position) pos: vec4'
+fs=$'@fragment\nfn fs(o: Out) -> vec4 = o.pos'
+for t in mat4 bool bvec2 str '[int]' 'int?' Kind texture2d; do
+    fields "$pos" "@location(0) n: $t" "$fs" '@location is for numbers and vectors; `n` is neither'
+done
+for t in int uint u8 i16 u32 float f16 vec3 ivec2 uvec4 half3; do
+    fields "$pos" "@location(0) n: $t" "$fs" ok
+done
+fields '@builtin(position) pos: vec3' '@location(0) n: vec2' $'@fragment\nfn fs(o: Out) -> vec4 = vec4(1.0)' 'builtin `position` is a vec4'
+fields "$pos" '@builtin(front_facing) n: int' "$fs" 'builtin `front_facing` is a bool'
+fields "$pos" '@builtin(front_facing) n: bool' "$fs" ok
+fields "$pos" '@builtin(vertex_index) n: int' "$fs" '`vertex_index` is no input of a fragment shader'
+fields "$pos" '@builtin(position) n: vec4' "$fs" '`pos` and `n` both have @builtin(position)'
+fields '@location(1) pos: vec4' '@location(1) n: vec4' "$fs" '`pos` and `n` both have @location(1)'
+fields '@location(0) pos: vec4' '@location(0) n: vec4' $'@fragment\nfn fs() -> Out = Out { pos: vec4(1.0), n: vec4(1.0) }' '`pos` and `n` both have @location(0)'
+fields "$pos" '@location(0) n: bool' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: true }' '`n` is neither'
+fields "$pos" '@builtin(front_facing) n: bool' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: true }' '`front_facing` is no output'
+fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(o: Out, @location(0) c: vec4) -> vec4 = o.n+c' '`o.n` and `c` have the same @location'
+fields "$pos" '@location(0) n: vec4' $'@vertex\nfn vs(@location(3) a: vec4, @location(3) b: vec4) -> vec4 = a+b' '`a` and `b` both have @location(3)'
+fields "$pos" '@location(0) n: vec4' $'@compute(1)\nfn cs(out: [int]) {\n\tlet m = Made { n: 1 }\n\tout[0] = 1\n}' 'the field `n` of type `int?`'
 # ray queries and mesh shaders: not in WGSL nor GLSL ES (FDG0023, naming the target)
 for t in wgsl:WGSL glsl:"GLSL ES"; do
     out=$("$fledge" shader "$here/rayquery.fdg" --target "${t%%:*}" 2>&1)
