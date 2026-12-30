@@ -24,7 +24,13 @@ for p in ps { p.x = 7.0 }
 print(ps[0].x)      // run and --release: 1.0, --interpret: 7.0
 ```
 
-Compiled code gives `p` a place of its own, the interpreter used the item itself. The same for `if let q = goal { q.x = .. }`, for the names in a `match` arm, for `p = vec3(9.0)`, and for `for b in bodies { b.pos.x = .. }` where `Body` is a `value struct`. The interpreter makes a copy there now, but only if the block changes the name, so other loops cost the same as before.
+Compiled code gives `p` a place of its own, the interpreter used the item itself. The same for `if let q = goal { q.x = .. }`, for the names in a `match` arm, for `p = vec3(9.0)`, and for `for b in bodies { b.pos.x = .. }` where `Body` is a `value struct`. The other way round it was the same: a block that changes the array and only reads `p`.
+
+```
+for p in ps { ps[0].x = 77.0 ; print(p.x) }     // run and --release: 1.0, --interpret: 77.0
+```
+
+The interpreter makes a copy in both cases now: when the block changes the name, and when it may change the array (a store that is not into a variable, or a call of a function that changes something, by `changes()` in values.rs). A loop that only computes costs the same as before.
 
 The tests are `tests/ok/vector_names.fdg` and a few lines in `tests/value_structs.sh`. It merges with #151 without a conflict, and I ran both tests with the two together.
 
