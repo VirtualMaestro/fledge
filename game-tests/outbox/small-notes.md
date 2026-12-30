@@ -26,7 +26,3 @@ Small things, to be sent together later:
 - u32: `u+k` of two u32 variables wraps (as on the GPU), `u+p.n` with a u32 field n gives a long that does not (SPEC.md: reading a
   u32 field gives a long). A function `fn f(u: u32, p: P) -> u32 { return u+p.n }` can so give 4500000000 on the CPU. Worth a sentence in
   spec/shaders.md, or a wrap at the return.
-
-- A function of a program that is itself called `shader_assign_...`, `shader_set_...` or `shader_put_...` and takes a vector first is taken for one of the
-  prelude: `fn shader_assign_all(v: vec3, w: vec3) -> f32` panics in clif.rs ("value") and gives C that does not compile. A module `shader.fdg` with
-  `set_color` is fine. The prelude functions have an empty span, or the checker could refuse the names.
