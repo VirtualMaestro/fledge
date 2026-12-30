@@ -252,5 +252,46 @@ done
 CI= "$fledge" run --allow write:./__snapshots__ cap.fdg > /dev/null || fail "a snapshot is not written with write"
 CI= "$fledge" run cap.fdg > /dev/null || fail "comparing a snapshot needs a permission"
 
+# a text with a zero byte is compared to its end, also when it stands in a struct
+cat > zero.fdg <<'FLEDGE'
+struct Part {
+	s: str
+	n: int
+}
+test "t" {
+	snap("text", "a"+chr(0)+"b\nc")
+	snap("part", Part { s: "x"+chr(0)+"y", n: 1 })
+}
+FLEDGE
+for m in "" --interpret; do
+    rm -rf __snapshots__
+    out=$("$fledge" test $m zero.fdg) || fail "zero bytes $m: $out"
+    out=$("$fledge" test $m zero.fdg) || fail "zero bytes, again $m: $out"
+    sed 's/n: 1 }/n: 2 }/' zero.fdg > zero2.fdg
+    cp __snapshots__/zero.snap __snapshots__/zero2.snap
+    out=$("$fledge" test $m zero2.fdg) && fail "a change behind a zero byte is not seen $m"
+    has '"diff":["@@ 1",' "$out" "zero bytes $m"
+    sed 's/b\\nc/b\\nd/' zero.fdg > zero2.fdg
+    out=$("$fledge" test $m zero2.fdg) && fail "a change on the line after a zero byte is not seen $m"
+    has '"diff":["@@ 2","-c","+d"]' "$out" "zero bytes, second line $m"
+done
+
+# Git on Windows writes text files with \r\n
+printf 'test "t" {\n\tsnap("lines", "a\\nb\\n\\n--- c\\n")\n\tsnap("list", [1, 2])\n\tsnap("empty", "")\n}\n' > crlf.fdg
+"$fledge" test crlf.fdg > /dev/null || fail "crlf: first run"
+cp __snapshots__/crlf.snap want.snap
+sed 's/$/\r/' want.snap > __snapshots__/crlf.snap
+out=$("$fledge" test --ci crlf.fdg) || fail "a snapshot file with \\r\\n: $out"
+sed 's/\[1, 2\]/[1, 3]/' crlf.fdg > c.fdg && cp c.fdg crlf.fdg
+out=$("$fledge" test crlf.fdg) && fail "a snapshot file with \\r\\n: a change is not seen"
+has '"diff":["@@ 1","-[1, 2]","+[1, 3]"]' "$out" "crlf"
+"$fledge" test --update crlf.fdg > /dev/null
+sed 's/^\[1, 2\]$/[1, 3]/' want.snap | cmp - __snapshots__/crlf.snap || fail "crlf: --update writes other lines"
+# a \r of the text itself stays
+printf 'test "t" {\n\tsnap("cr", "a\\r\\nb")\n}\n' > cr.fdg
+"$fledge" test cr.fdg > /dev/null && "$fledge" test cr.fdg > /dev/null || fail "a text with \\r"
+sed 's/\\r//' cr.fdg > c.fdg && cp c.fdg cr.fdg
+"$fledge" test cr.fdg > /dev/null && fail "a text that lost its \\r is not seen"
+
 [ $bad = 0 ] && echo "snapshot tests passed"
 exit $bad

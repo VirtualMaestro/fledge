@@ -2069,6 +2069,51 @@ impl<'a> C<'a> {
         }
     }
 
+    /// The place `e`, and the line that finds it again when one of `after` may have changed it, see `lval_again`.
+    fn lval_for(&mut self, e: &Expr, after: &[Expr]) -> (String, Option<String>) {
+        if after.iter().all(|x| x.is_quiet(self.p)) { (self.lval(e), None) } else { self.lval_again(e) }
+    }
+    /// `lval` for a store whose value may change what is there. A field of a value struct in an array or a map: also the
+    /// line that looks for that item or key again.
+    fn lval_again(&mut self, e: &Expr) -> (String, Option<String>) {
+        let ln = self.ln(e.sp.line);
+        match &e.k {
+            EK::Field(x, _, _, i) if self.p.value(&x.ty).is_some() => {
+                let f = self.fld(self.p.value(&x.ty).unwrap(), *i);
+                let (x, again) = self.lval_again(x);
+                (format!("{x}.{f}"), again)
+            }
+            // an object that may be deleted by then
+            EK::Field(x, _, _, i) if matches!(x.ty, Ty::Struct(s) if self.live_mark(s).is_some()) => {
+                let Ty::Struct(s) = x.ty else { unreachable!() };
+                let (f, off, ln) = (self.fld(s, *i), self.live_mark(s).unwrap(), self.ln(x.sp.line));
+                let x = self.object(x);
+                (format!("{x}->{f}"), Some(format!("tn_live({x}, {off}, {ln});")))
+            }
+            EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                let m = self.expr(a);
+                let kv = self.expr(k);
+                let key = self.key(&k.ty, &kv);
+                let ty = self.map_ty(&e.ty);
+                let star = if self.boxed(&e.ty) { "*" } else { "" };
+                self.n += 1;
+                let p = format!("p{}", self.n);
+                let find = format!("{p} = tn_map_at({m}, {key}, {ln});");
+                self.line(format!("{ty} *{find}"));
+                (format!("({star}*{p})"), Some(find))
+            }
+            EK::Index(a, i) if a.ty != Ty::Str && !self.sure.contains_key(&(e as *const Expr)) => {
+                let av = self.expr(a);
+                let iv = self.index(i);
+                let check = |len: &str| format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t){len}, 0)) tn_panic(1, {ln}, {iv}, {len});");
+                // nothing in the loop changes the length of an array whose length is kept
+                let check = self.head(&av).is_none().then(|| check(&format!("{av}->len")));
+                (self.item_at(&av, &iv, self.p.place(e), ln), check)
+            }
+            _ => (self.lval(e), None),
+        }
+    }
+
     /// A recursive walk over borrowed data can pass the caller's arena through
     /// unchanged. Only a separate helper call or array growth needs a side arena.
     /// No local value may point into it after that statement.
@@ -2393,11 +2438,16 @@ impl<'a> C<'a> {
                         return;
                     }
                 }
+                let mut again = None;
                 let place = match &l.k {
                     EK::Var(_, id) => format!("v{id}"),
                     EK::Field(x, _, _, i) => match self.cached_field(x, *i) {
                         Some(c) => c,
-                        None => self.lval(l),
+                        None => {
+                            let (place, find) = self.lval_for(l, std::slice::from_ref(r));
+                            again = find;
+                            place
+                        }
                     },
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                         let m = self.expr(a);
@@ -2509,6 +2559,7 @@ impl<'a> C<'a> {
                             let v: Vec<String> = std::iter::once(old).chain(v.iter().map(|x| self.piece(x))).collect();
                             let v = self.concat(&v);
                             let v = self.keep_str(v, pt, keep);
+                            again.into_iter().for_each(|x| self.line(x));
                             self.drop_old(s, keep, &place);
                             self.line(format!("{place} = {v};"));
                             return;
@@ -2517,6 +2568,7 @@ impl<'a> C<'a> {
                     }
                     None => self.value(r, pt, keep),
                 };
+                again.into_iter().for_each(|x| self.line(x));
                 self.drop_rest(s, keep, &place, &v);
                 self.drop_old(s, keep, &place);
                 self.line(format!("{place} = {v};"));
@@ -3604,16 +3656,18 @@ impl<'a> C<'a> {
             return Some(self.expr(&args[0]));
         }
         if rest.starts_with("assign_") {
-            let l = self.lval(&args[0]);
+            let (l, again) = self.lval_for(&args[0], &args[1..]);
             let v = self.expr(&args[1]);
+            again.into_iter().for_each(|x| self.line(x));
             self.line(format!("{l} = {v};"));
             return Some(String::new());
         }
         if rest.starts_with("set_") {
             let lanes: Vec<usize> = rest.rsplit('_').next().unwrap().chars().map(|c| lane(&c.to_string())).collect();
-            let l = self.lval(&args[0]);
+            let (l, again) = self.lval_for(&args[0], &args[1..]);
             let v = self.expr(&args[1]);
             let v = self.atom(&args[1].ty, &v);
+            again.into_iter().for_each(|x| self.line(x));
             for (k, f) in lanes.iter().enumerate() {
                 let x = match self.p.value(&args[1].ty) {
                     Some(s1) => format!("{v}.{}", self.fld(s1, k)),
@@ -3625,7 +3679,7 @@ impl<'a> C<'a> {
         }
         if rest.starts_with("put_") {
             let fs: Vec<usize> = ["x", "y", "z", "w"].iter().take(self.p.structs[si].tys.len()).map(|c| lane(c)).collect();
-            let l = self.lval(&args[0]);
+            let (l, again) = self.lval_for(&args[0], &args[1..]);
             let i = self.expr(&args[1]);
             let mut i = self.atom(&args[1].ty, &i);
             let mut to: Vec<String> = fs.iter().map(|f| format!("{l}.{}", self.fld(si, *f))).collect();
@@ -3641,6 +3695,7 @@ impl<'a> C<'a> {
             let val = args.last()?;
             let v = self.expr(val);
             let v = self.atom(&val.ty, &v);
+            again.into_iter().for_each(|x| self.line(x));
             let mut o = String::new();
             for (k, p) in to.iter().enumerate() {
                 if k + 1 < to.len() {

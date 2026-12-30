@@ -978,11 +978,14 @@ impl Low<'_> {
         if b.len() == 3 {
             let stop = b.pop().unwrap();
             let ret = self.p.funcs[self.f].ret_ty.clone();
+            // a `?` in the expression that makes the stream leaves before there is one: nothing to stop
+            let made = b.remove(0);
             // depth 1: a `break` or `continue` goes on to the loop or to the `stop` after it
             leave(&mut b, 1, &|| stop.clone(), &mut |e| {
                 let (r, sp) = (self.local(ret.clone()), e.sp);
                 (let_(r, e, false), var(r, &ret, sp))
             });
+            b.insert(0, made);
             b.push(stop);
         }
         out.extend(b);

@@ -23,6 +23,7 @@ fn reader(text: str) -> Reader {
 
 // A file is read in pieces of 64 KB and split into rows by std/csv.c, so only the current row is in memory.
 fn open(path: str) -> Reader! {
+	if contains(path, chr(0)) { fail("csv: a path with a zero byte") }
 	let f = core.file(path)
 	if core.is_null(f) { fail("csv: cannot open "+path+": "+core.oserror()) }
 	return Reader { s: "", i: 0, n: 0, bad: 0, at: 0, f: f, more: true, short: false }

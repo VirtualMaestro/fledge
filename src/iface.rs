@@ -50,8 +50,8 @@ fn is_self(t: &TyEx) -> bool {
     matches!(t, TyEx::Name(n, _) if n == "Self")
 }
 
-/// `at`: the file of a position; `uses`: the file that a file calls by a name; `label`: the name of a file.
-pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String) -> Vec<Diag> {
+/// `at`: the file of a position; `uses`: the file that a file calls by a name; `path`: the path of a file.
+pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, path: &dyn Fn(usize) -> String) -> Vec<Diag> {
     let mut errs = vec![];
     // the type of an impl, however its file writes it: the file that defines it (none for int and the like), and its name
     let own: std::collections::HashSet<(usize, String)> = p.structs.iter().map(|x| (at(x.sp.s), x.name.clone())).chain(p.enums.iter().map(|x| (at(x.sp.s), x.name.clone()))).collect();
@@ -145,10 +145,21 @@ pub fn lower(p: &mut Prog, at: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &st
             // types of one name from several files: those of other files than the interface's get their file in front
             let mut vn = n.clone();
             if let Some(h) = file.filter(|h| *h != at(sp.s) && homes.iter().filter(|x| x.1 == *n).count() > 1) {
-                vn = format!("{}_{n}", label(h).replace(|c: char| !c.is_alphanumeric(), "_"));
+                // files of one name in several folders: as much of the path as tells them apart, whatever the order of `use`
+                let end = |h: usize, k: usize| {
+                    let p = path(h);
+                    let from = p.rmatch_indices('/').nth(k - 1).map_or(0, |x| x.0 + 1);
+                    p[from..].to_string()
+                };
+                let others: Vec<usize> = homes.iter().filter(|x| x.1 == *n).filter_map(|x| x.0).filter(|x| *x != h && *x != at(sp.s)).collect();
+                let mut k = 1;
+                while end(h, k) != path(h) && others.iter().any(|o| end(*o, k) == end(h, k)) {
+                    k += 1;
+                }
+                vn = format!("{}_{n}", end(h, k).replace(|c: char| !c.is_alphanumeric(), "_"));
             }
             while variants.iter().any(|v| v.name == vn) || vn != *n && homes.iter().any(|x| x.1 == vn) {
-                vn.push('_'); // files of one name in different folders
+                vn.push('_'); // a_b/c.fdg beside a/b_c.fdg
             }
             variants.push(Variant { name: vn, sp: im.isp, args: vec![im.ty.clone()], tys: vec![], at: Layout::default(), vat: Layout::default() });
         }

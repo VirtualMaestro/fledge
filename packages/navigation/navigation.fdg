@@ -232,7 +232,7 @@ fn path_within(g: Grid, start, goal: int, allowed: fn(int) -> bool) -> Path? {
 	if !_ends(g, start, goal)||!allowed(start)||!allowed(goal) { return none }
 	let w = walk(g, start, goal)
 	_go_on(w, 2147483647, allowed)
-	return w.path
+	return w._found ? _trace(g, w._search, goal) : none
 }
 
 // The same search in parts. It is for the grid as it is: after a change begin a new one.
@@ -242,6 +242,7 @@ struct Walk {
 	done: bool
 	_grid: Grid
 	_goal: int
+	_found: bool // the goal is reached
 	_bound: _Bound
 	_search: _Search
 }
@@ -249,9 +250,9 @@ struct Walk {
 fn walk(g: Grid, start, goal: int) -> Walk {
 	if !_ends(g, start, goal) {
 		let bound = _Bound { goal: goal, unit: 1, rest: [] }
-		return Walk { path: none, work: 0, done: true, _grid: g, _goal: goal, _bound: bound, _search: _search(0) }
+		return Walk { path: none, work: 0, done: true, _grid: g, _goal: goal, _found: false, _bound: bound, _search: _search(0) }
 	}
-	let w = Walk { path: none, work: 0, done: false, _grid: g, _goal: goal, _bound: _bound(g, goal, 1), _search: _search(len(g.cost)) }
+	let w = Walk { path: none, work: 0, done: false, _grid: g, _goal: goal, _found: false, _bound: _bound(g, goal, 1), _search: _search(len(g.cost)) }
 	_reach(w._search, start, 0, -1, -1)
 	push(w._search.open, _entry(0, _DEEP, start))
 	return w
@@ -259,7 +260,9 @@ fn walk(g: Grid, start, goal: int) -> Walk {
 
 // Looks at up to `most` cells more; true when it is done.
 fn go_on(w: Walk, most: int) -> bool {
-	return _go_on(w, most, c => true)
+	let done = _go_on(w, most, c => true)
+	if w._found&&w.path==none { w.path = _trace(w._grid, w._search, w._goal) }
+	return done
 }
 
 fn _go_on(w: Walk, most: int, allowed: fn(int) -> bool) -> bool {
@@ -279,7 +282,7 @@ fn _go_on(w: Walk, most: int, allowed: fn(int) -> bool) -> bool {
 		if d!=s.cost[u] { continue }
 		left -= 1
 		if u==w._goal {
-			w.path = _trace(g, s, u)
+			w._found = true
 			w.done = true
 			break
 		}

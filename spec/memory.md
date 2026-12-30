@@ -69,6 +69,8 @@ Memory is given back by regions, never one value at a time:
   or C code. Its result is then new data, like what such a function gives: `all.cur = f(i)` with
   `f = i => [i, i*2]` frees the array it replaced, also in a function that the loop calls. One function of the type
   that gives back what it got or captured (`a => a`) makes the whole type unknown. See tests/memory/fn_value.fdg.
+  A type that the program calls but never makes a value of keeps nothing either: `tell: fn(Note)?` of a library function
+  that nobody gives a function. What a `test` does counts only in `fledge test`. See tests/memory/no_callback.fdg.
 - **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
   one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
   read into pages of their own, which go back to the system when they are freed. `split` gives them back while it
@@ -182,7 +184,9 @@ Memory is given back by regions, never one value at a time:
   - `map` and `filter` of a stream (spec/streams.md): they count as the loop that pushes each value into a new array. See
     tests/memory/stream_values.fdg;
   - a variable that nothing uses after the store, also when the store stands in an `if`: `let near = find(u)`, then
-    `if len(near)>0 { u.near = near }`. Only new values may have gone into it;
+    `if len(near)>0 { u.near = near }`. Only new values may have gone into it. Each branch may have a store of its own. It
+    may be a part of a literal, and the statement may also read a number or text of it: `Room { size: len(tiles), tiles:
+    tiles }`. With `let r = Room { tiles: tiles }`, then a store of r, both move;
   - a function of the program whose every `return` gives a new value or a variable of that kind;
   - else a function of the program that cannot give back something older: no parameter, no module-level variable that it or
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result

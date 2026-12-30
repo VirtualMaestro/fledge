@@ -68,6 +68,7 @@ fn unpack(data: str, limit: long) -> str! {
 }
 
 fn open(path: str, flags: int) -> ptr! {
+	if contains(path, chr(0)) { fail("zip: a path with a zero byte") }
 	let err: [int] = [0]
 	allow(path, flags&1)
 	let z = zip_open(path, flags, err)
@@ -157,7 +158,7 @@ fn read_files(path: str, max: long) -> [zip.File]! {
 // A name that stays inside the target folder: relative, without `..` parts.
 fn safe(name: str) -> bool {
 	let n = len(name)
-	if n==0||name[0]=='/' { return false }
+	if n==0||name[0]=='/'||contains(name, chr(0)) { return false }
 	var start = 0
 	for i in 0..n {
 		let ch = name[i]
@@ -192,6 +193,7 @@ fn make_dirs(dir: str, name: str) {
 }
 
 fn extract(path: str, to: str, max: long) -> int! {
+	if contains(to, chr(0)) { fail("zip: a path with a zero byte") }
 	let dir = to=="" ? "." : to // "" and a name would be a path from the root of the disk
 	let z = open(path, 16)?
 	let n = zip_get_num_entries(z, 0)
