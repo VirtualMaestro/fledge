@@ -69,6 +69,37 @@ pub fn resolve_lengths(p: &mut Prog, file_of: &dyn Fn(usize) -> usize) -> Vec<Di
     errs
 }
 
+/// A field that holds its own struct again (`struct Node { next: Node }`, also through other structs) gets no GPU type:
+/// the functions here follow the fields to their end.
+pub fn no_loops(structs: &mut HashMap<String, Vec<(String, G)>>) {
+    fn inner(g: &G) -> Option<&String> {
+        match g {
+            G::St(n) => Some(n),
+            G::Arr(t, _) => inner(t),
+            _ => None,
+        }
+    }
+    let loops = |a: &str, g: &G| {
+        let (mut todo, mut seen) = (vec![inner(g)], HashSet::new());
+        while let Some(n) = todo.pop() {
+            let Some(n) = n else { continue };
+            if n == a {
+                return true;
+            }
+            if seen.insert(n) {
+                todo.extend(structs.get(n).into_iter().flatten().map(|f| inner(&f.1)));
+            }
+        }
+        false
+    };
+    let found: Vec<(String, usize)> = structs.iter().flat_map(|(n, fs)| fs.iter().enumerate().filter(|(_, f)| loops(n, &f.1)).map(|(k, _)| (n.clone(), k))).collect();
+    for (n, k) in found {
+        if let Some(fs) = structs.get_mut(&n) {
+            fs[k].1 = G::Other;
+        }
+    }
+}
+
 /// The arrays of fixed length in a value of type `g`, as paths of field names, with their lengths.
 pub fn lengths(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<(Vec<String>, u32)> {
     let mut out = vec![];

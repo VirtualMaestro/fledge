@@ -525,6 +525,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         let key = l.skeys[&(l.file, s.name.clone())].clone();
         l.structs.insert(key, fs);
     }
+    super::layout::no_loops(&mut l.structs);
     // the structs of indirect arguments, from the prelude
     for (n, fs) in INDIRECT {
         if !l.structs.contains_key(*n) {
