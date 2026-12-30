@@ -2090,7 +2090,16 @@ impl Parser {
         let (from, mut texts) = (self.cur().sp.s, vec![]);
         // `f(x)?[0]`, `f(x)?-1` and `f(x)?(1)`: without blanks, what follows the `?` may be a value of a choice or not.
         // Beside a `?` that can only be one of a choice it is not; two such as in `f(x)?[0]==1?(2):3` both count.
-        let either = |k: usize| matches!(self.t.get(k + 1), Some(t) if matches!(t.t, T::P("(" | "[" | "-")) && t.sp.s == self.t[k].sp.e) && self.t[k - 1].sp.e == self.t[k].sp.s;
+        // So is a `-` with a blank after it, which is no sign: `f(x)? - 1`.
+        let glued = |k: usize| self.t.get(k + 1).is_some_and(|t| self.t[k].sp.e == t.sp.s);
+        let either = |k: usize| {
+            glued(k - 1)
+                && match self.t.get(k + 1).map(|t| &t.t) {
+                    Some(T::P("(" | "[")) => glued(k),
+                    Some(T::P("-")) => glued(k) || !glued(k + 1),
+                    _ => false,
+                }
+        };
         let sure = !either(self.i);
         let (mut depth, mut open) = (0i32, self.colons);
         for (k, t) in self.t.iter().enumerate().skip(self.i + 1) {
