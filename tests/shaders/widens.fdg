@@ -55,7 +55,8 @@ fn widens(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], entrie
 	let square: long = (k<<33)*(k<<33)+(k<<62)
 	out[at+18] = square
 	out[at+19] = Entry { n: k<<40, k: 0, j: 0 }.n
-	big[i*4] = u64(k)
+	big[i*4] = u64(k)<<3
+	big[i*4] >>= 3
 	big[i*4+1] = u64(u)+k
 	big[i*4+2] = u64(a)
 	big[i*4+3] = select(u64(u), 5, k>0)

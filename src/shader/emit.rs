@@ -2542,7 +2542,8 @@ impl E<'_> {
     fn count(&self, g: &G, e: &Expr, s: &str) -> String {
         let bits = if g.kind().is_some_and(S::wide) { 64 } else { 32 };
         match self.whole(e) {
-            Some((v, _)) if !(0..bits).contains(&v) => format!("{}u", v & (bits - 1)),
+            // `u32(3lu)` is no constant of WGSL for naga: `q >>= 3` of a u64
+            Some((v, _)) if !(0..bits).contains(&v) || self.gty(&e.ty).kind().is_some_and(S::wide) => format!("{}u", v & (bits - 1)),
             // a constant that only WGSL computes: ivec2(3, 40).y
             None if fixed(self.p, e) => format!("(u32({}) & {}u)", strip(s), bits - 1),
             // SPIR-V and GLSL leave the result of a larger amount open, and naga writes the amount as it is
@@ -2584,6 +2585,9 @@ impl E<'_> {
             // u32(-1), and the wrapping of the CPU
             EK::Call(_, _, args, Callee::User(j)) if args.len() == 1 && matches!(self.p.funcs[*j].name.as_str(), "shader_u32" | "shader_i64" | "shader_cvt_u32_int") => self.whole(&args[0])?,
             EK::Call(_, _, args, Callee::User(j)) if self.p.funcs[*j].name.starts_with("shader_low_") => return self.whole(&args[0]),
+            // to WGSL `abs(1)` is a number without a type, and so without 32 bits: `abs(1)<<31` would not wrap
+            EK::Call(_, _, args, Callee::Builtin(b @ (B::Abs | B::Min | B::Max))) => self.whole_fn(match b { B::Abs => "abs", B::Min => "min", _ => "max" }, args)?,
+            EK::Call(_, _, args, Callee::User(j)) if self.p.funcs[*j].name.starts_with("shader_fn_") => self.whole_fn(self.p.funcs[*j].name.split('_').nth(2)?, args)?,
             EK::Bin(op, a, b) => {
                 let ((b, y), (a, x)) = (self.whole(b)?, self.whole(a)?);
                 let bits = if k.wide() { 64 } else { 32 };
@@ -2606,6 +2610,23 @@ impl E<'_> {
             _ => return None,
         };
         Some((wrap(v), over || wrap(v) != v))
+    }
+
+    /// `whole` of a call of `f`.
+    fn whole_fn(&self, f: &str, args: &[Expr]) -> Option<(i128, bool)> {
+        if let ("select", [a, b, Expr { k: EK::Bool(c), .. }]) = (f, args) {
+            return self.whole(if *c { b } else { a });
+        }
+        let all: Vec<_> = args.iter().map(|x| self.whole(x)).collect::<Option<_>>()?;
+        let v = match (f, &all[..]) {
+            ("abs", [a]) => a.0.abs(),
+            ("sign", [a]) => a.0.signum(),
+            ("min", [a, b]) => a.0.min(b.0),
+            ("max", [a, b]) => a.0.max(b.0),
+            ("clamp", [x, lo, hi]) if lo.0 <= hi.0 => x.0.clamp(lo.0, hi.0),
+            _ => return None,
+        };
+        Some((v, all.iter().any(|x| x.1)))
     }
 
     /// Is `e` a constant vector made of other vectors, `vec4(vec3(1.0, 0.0, 0.0), 0.0)`? naga refuses a product with a
@@ -2739,6 +2760,8 @@ impl E<'_> {
                 let kind = wide.kind();
                 let unsigned = kind == Some(S::U);
                 match (f, m) {
+                    // of numbers without a type it would be one too, see whole
+                    ("select" | "clamp", false) if fixed && res == I1 => format!("i32({f}({j}))"),
                     // no u32 is below 0; WGSL has no sign for it
                     ("abs", _) if unsigned => a[0].clone(),
                     ("sign", _) if unsigned => format!("min({j}, {}(1))", self.g(&wide)),
