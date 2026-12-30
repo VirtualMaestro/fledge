@@ -5,6 +5,7 @@
 #    same as `fledge run`;
 # 2. leak check of the plain release builds: `leaks --atExit` on macOS, LeakSanitizer in the ASan build on Linux;
 # 3. the programs in tests/memory loop millions of times making garbage: their peak memory must stay below a bound.
+# 4. a library whose calls end with a runtime error inside such loops keeps nothing of them.
 # Usage: tests/memory.sh [path to fledge] [--quick | --short]
 #   --quick: without the benchmarks; --short: only a fixed set of tests/ok, the files of tests/ok and tests/memory that
 #   differ from origin/main, those of std modules that differ from it, and tests/memory as release builds
@@ -213,6 +214,78 @@ F
 sed 's/f_main(); return/f_main(); tn_flush(); printf("%lld\\n", (long long)tn_texts.cap); return/' "$tmp/endless.c" > "$tmp/endless_x.c"
 $cc -O1 -fwrapv -w "$tmp/endless_x.c" -o "$tmp/endless_x" $link -lm -pthread 2> "$tmp/endless.log" || fail "cc endless: $(head -c 300 "$tmp/endless.log")"
 for n in 100 400 1600; do out=$("$tmp/endless_x" $n 2>&1 | tr '\n' ' '); [ "$out" = "0 64 " ] || fail "endless, $n rounds: wanted 0 wrong and 64 slots, got $out"; done
+
+# 4. a runtime error in a loop that frees: what the loop kept goes with the call, also large texts and arrays, and nested loops
+mkdir -p "$tmp/errors"
+cat > "$tmp/errors/er.fdg" <<'F'
+struct Out {
+	text: str
+	parts: [str]
+	nums: [int]
+}
+
+fn long(n: int) -> str {
+	var s = "0123456789"
+	while len(s)<n { s += s }
+	return s[..n]
+}
+
+fn fill(o: Out, size, bad: int) {
+	for i in 0..3 {
+		o.nums = array(size, i)
+		o.text = long(size)
+		for k in 0..2 {
+			o.text += str(k)
+			o.parts[i%2+bad] = o.text
+		}
+	}
+}
+
+@export
+fn step(size, bad: int) -> int {
+	let o = Out { text: "", parts: ["", ""], nums: [] }
+	var n = 0
+	for i in 0..3 {
+		fill(o, size, i==1 ? bad : 0)
+		n += len(o.text)+len(o.nums)
+	}
+	return n
+}
+F
+cat > "$tmp/errors/host.c" <<'C'
+#include <stdio.h>
+#include <sys/resource.h>
+#include "er.h"
+static long peak(void) { // KB
+    struct rusage r;
+    getrusage(RUSAGE_SELF, &r);
+#ifdef __APPLE__
+    return r.ru_maxrss / 1024;
+#else
+    return r.ru_maxrss;
+#endif
+}
+int main(void) {
+    long early = 0, sum = 0;
+    for (int i = 0; i < 600; i++) {
+        if (i == 100) early = peak();
+        sum += step(100 + i % 7 * 30000, i % 3 != 0);
+    }
+    printf("%ld\n", sum);
+    if (peak() - early > 20000) printf("500 calls more, most with an error: %ld KB more\n", peak() - early);
+    er_thread_end();
+    return 0;
+}
+C
+if "$fledge" build --release --lib static "$tmp/errors/er.fdg" -o "$tmp/errors/liber.a" > "$tmp/errors/log" 2>&1 && (cd "$tmp/errors" && $cc -O1 -w host.c liber.a -lm -lpthread $([ "$(uname)" = Linux ] && echo -ldl) -o host 2>> log); then
+    out=$("$tmp/errors/host" 2>&1)
+    [ "$out" = 107941200 ] && echo "errors in loops: flat" || fail "errors in loops: $out"
+else fail "errors in loops: $(tail -5 "$tmp/errors/log")"; fi
+# the same in a debug library, which keeps freed memory for FDG1031
+if "$fledge" build --lib static --asan "$tmp/errors/er.fdg" -o "$tmp/errors/liber.a" > "$tmp/errors/log" 2>&1 && (cd "$tmp/errors" && sed -i.bak 's/i < 600/i < 30/' host.c && $cc -O1 -w -fsanitize=address host.c liber.a -lm -lpthread $([ "$(uname)" = Linux ] && echo -ldl) -o host 2>> log); then
+    out=$("$tmp/errors/host" 2> "$tmp/errors/log" | head -1)
+    [ "$out" = 5406060 ] || fail "errors in loops, debug library: $out $(grep -v FDG1001 "$tmp/errors/log" | head -8)"
+else fail "errors in loops, debug library: $(tail -5 "$tmp/errors/log")"; fi
 
 # programs that make hundreds of MB of garbage (1.3 GB for big_arrays) and keep little: the bound is 100 MB (the system allocator keeps some freed blocks)
 for f in tests/memory/*.fdg; do
