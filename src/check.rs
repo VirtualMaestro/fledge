@@ -438,6 +438,13 @@ fn is_literal(e: &Expr) -> bool {
         _ => false,
     }
 }
+/// `is_literal`, or a `? :` or `match` that chooses such a one?
+fn is_number(e: &Expr) -> bool {
+    match &e.k {
+        EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_some_and(is_number)),
+        _ => is_literal(e),
+    }
+}
 /// Only f64 numbers as written, so that it can be an f32?
 fn float_literal(e: &Expr) -> bool {
     match &e.k {
@@ -448,6 +455,13 @@ fn float_literal(e: &Expr) -> bool {
         EK::Call(_, _, a, Callee::Builtin(B::Sqrt | B::Floor | B::Abs | B::Min | B::Max)) => e.ty == Ty::Float && !a.is_empty() && a.len() <= 2 && a.iter().all(float_literal),
         EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_some_and(float_literal)),
         _ => false,
+    }
+}
+/// `v`, or for `c ? a : b` the first of its values, that is `own`.
+fn own_part<'e>(v: &'e Expr, own: &dyn Fn(&Expr) -> bool) -> Option<&'e Expr> {
+    match &v.k {
+        EK::Match(m) if choice(m).is_some() => choice(m)?.into_iter().find_map(|x| own_part(x, own)),
+        _ => own(v).then_some(v),
     }
 }
 /// The two values of `c ? a : b`.
@@ -969,6 +983,26 @@ impl<'a> Checker<'a> {
     /// Does a `? :` or `match` in `e` give an f32 or f64? Then `long(e)` expects no integer of its arms.
     fn chooses_float(&mut self, e: &Expr) -> bool {
         chooses(e) && matches!(self.ahead(e), Some(Ty::Float | Ty::F32 | Ty::Bool | Ty::Str))
+    }
+    /// The first of `values` may take its type from a later one: `[]` and `{}` any type, `none` a `T?`, a number as written
+    /// an f32 or a wider integer. Gives that type, of the first value that is not such a one.
+    fn later_type<'e>(&mut self, mut values: impl Iterator<Item = &'e Expr>) -> Option<Ty> {
+        let empty = |v: &Expr| is_none(v) || matches!(&v.k, EK::Array(a) if a.is_empty()) || matches!(&v.k, EK::Map(m) if m.is_empty());
+        let first = values.next()?;
+        let (any, int, float) = (empty(first), is_number(first), float_literal(first));
+        if !any && !int && !float {
+            return None;
+        }
+        let own = |v: &Expr| !empty(v) && (any || !is_number(v) && !float_literal(v));
+        let t = self.ahead(values.find_map(|v| own_part(v, &own))?)?;
+        let fits = match t {
+            Ty::Void | Ty::Err => false,
+            _ if is_none(first) => self.wrap_of(&t).is_some(),
+            Ty::F32 => any || float,
+            Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 => any || int,
+            _ => any,
+        };
+        fits.then_some(t)
     }
     /// An f64 literal beside an f32 becomes an f32: `x * 2.0`.
     /// Are the arguments f32, and none of them f64, without errors?
@@ -2723,6 +2757,18 @@ impl<'a> Checker<'a> {
         // after a wrong pattern, a missing case is no news
         let (mut rest, mut sure) = (false, known);
         let mut out = hint.cloned();
+        // `c ? [] : split(s, ",")`, `c ? 0.0 : x`: a value that needs a type takes that of a later arm
+        let mut later = match &out {
+            // the names of a pattern and of the lines before a value are not known yet
+            None if m.arms.iter().all(|a| a.value.is_some()) => {
+                let plain = |a: &&Arm| a.body.is_empty() && a.pats.iter().all(|p| matches!(p.k, PK::Lit(_) | PK::Rest | PK::Name(_, _, _, None)));
+                match m.arms.first().filter(plain) {
+                    Some(_) => self.later_type(m.arms.iter().filter(plain).filter_map(|a| a.value.as_ref())),
+                    None => None,
+                }
+            }
+            _ => None,
+        };
         for a in m.arms.iter_mut() {
             self.scopes.push(vec![]);
             let many = a.pats.len() > 1;
@@ -2757,7 +2803,7 @@ impl<'a> Checker<'a> {
             }
             self.block(&mut a.body);
             if let Some(v) = &mut a.value {
-                match out.clone() {
+                match out.clone().or_else(|| later.take()) {
                     Some(t) if hint.is_some() => self.want(v, &t, "the value of this arm"),
                     Some(t) => {
                         self.expr(v, Some(&t));
@@ -3388,6 +3434,9 @@ impl<'a> Checker<'a> {
                     _ => None,
                 };
                 let given = el.is_some();
+                if !given {
+                    el = self.later_type(v.iter());
+                }
                 for x in v.iter_mut() {
                     match &el {
                         Some(t) if given => self.want(x, &t.clone(), "an array item"),
@@ -3429,6 +3478,7 @@ impl<'a> Checker<'a> {
                     _ => None,
                 };
                 let given = kt.is_some();
+                let later = if given { None } else { self.later_type(v.iter().map(|x| &x.1)) };
                 for (k, x) in v.iter_mut() {
                     if let Some((kt, vt)) = &mut kt {
                         for (x, t, what) in [(k, kt, "a map key"), (x, vt, "a map value")] {
@@ -3442,10 +3492,12 @@ impl<'a> Checker<'a> {
                         continue;
                     }
                     self.expr(k, None);
-                    self.expr(x, None);
+                    self.expr(x, later.as_ref());
                     if x.ty == Ty::Void {
                         self.err("FDG0006", x.sp, "this call returns nothing");
                         x.ty = Ty::Err;
+                    } else if let Some(t) = &later {
+                        self.same(x, t, "a map value");
                     }
                     kt = Some((self.map_key(k.ty.clone(), k.sp), x.ty.clone()));
                 }
@@ -4650,7 +4702,7 @@ impl<'a> Checker<'a> {
         // a number takes the type of the other side
         let rest = hint.filter(|t| matches!(t, Ty::Long | Ty::I128)); // an int beside it can become a long, but not a u64
         let up = |t: &Ty| hint.filter(|h| t.widens(h) && wide(h)).cloned().unwrap_or(t.clone());
-        if !shift && is_literal(l) && !is_literal(r) {
+        if !shift && is_number(l) && !is_number(r) {
             self.expr(r, hint);
             let of = up(&r.ty);
             self.expr(l, Some(&of).filter(|t| wide(t) || **t == Ty::F32).or(rest));
