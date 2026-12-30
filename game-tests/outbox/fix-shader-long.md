@@ -37,6 +37,7 @@ Then I compared random compute shaders on the CPU and on lavapipe, and a few mor
 - `-100/u` divided -100 on the CPU and 4294967196 on the GPU. It has the bits of a u32 in both now;
 - `q>>u` of a long with a u32 amount had the type u32: `(q>>u)+q` and `long(q<<u)` did not compile;
 - `max(q, (-4611686018427387904)<<49)`: the CPU did not wrap the constant;
+- `uvec2(u, -1)` stopped the CPU with "does not fit in u32", and `uvec2(u, ~40)` was an internal error;
 - `abs` of the smallest long stopped the CPU. It gives itself now, as spec/numbers.md says.
 
 `1<<u` with a u32 amount stays a u32, as it is on main, so `mask&(1<<u)` needs no conversion.
@@ -49,6 +50,6 @@ The branch contains the commit of my pull request "`u+(k>>1)` with a negative `k
 
 The WGSL, MSL and HLSL written for all samples in `tests/shaders` and `examples` is the same as on main, except for two conversions in `wide`. In GLSL two samples got the mask of a shift.
 
-**Tests.** Three new samples, `wraps`, `widens` and `numbers`, run on the CPU and the GPU and must agree (608 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. Then 20,000 new random shaders, with large and negative numbers and with int next to u32: no difference between the CPU (`run`, `--interpret`) and lavapipe but for `v.yx = v`, which #192 repairs.
+**Tests.** Three new samples, `wraps`, `widens` and `numbers`, run on the CPU and the GPU and must agree (624 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. Then 20,000 new random shaders, with large and negative numbers and with int next to u32: no difference between the CPU (`run`, `--interpret`) and lavapipe but for `v.yx = v`, which #192 repairs.
 
 Cheers
