@@ -524,7 +524,30 @@ fn k(commands: draw_commands, @uniform(4) colors: [vec4]) {
     set_fragment_buffer(commands, 0, colors, 0, 0)
 }
 F
-expect FDG0005 "unknown type `t`" <<'F'
+expect FDG0013 'struct `Cell` holds itself' <<'F'
+struct Cell {
+	n: int
+	next: Cell
+}
+@compute(1)
+fn step(@builtin(global_invocation_id) id: uvec3, cells: [Cell]) {
+	cells[int(id.x)].n = 1
+}
+F
+expect FDG0013 'struct `Cell` holds itself' <<'F'
+struct Cell {
+	n: int
+	b: Box
+}
+struct Box {
+	c: Cell
+}
+@compute(1)
+fn step(@builtin(global_invocation_id) id: uvec3, @workgroup(4) cells: [Cell], o: [int]) {
+	o[0] = cells[0].n
+}
+F
+expect FDG0005 'unknown type `t`' <<'F'
 fn search(c: t) { var f = 0 }
 @compute() fn s(@b() c: [c], s: [c]) { e = search((t),) }
 F
