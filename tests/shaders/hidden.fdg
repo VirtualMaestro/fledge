@@ -46,8 +46,8 @@ fn hidden(@builtin(global_invocation_id) id: uvec3, xs: [int], vs: [vec3], ms: [
 	let w = vs[id]
 	w.yx = w.xy
 	out[at+8] = w.x
-	// a column of a constant matrix with a bool in it
-	out[at+9] = (mat4(vec4(1.0), vec4(vec3(1.0, 0.0, 2.0)*2.0, true), vec4(1.0), vec4(3.0))*vec4(v, 1.0)).w
+	// a column of a constant matrix with a bool and a call in it
+	out[at+9] = (mat4(vec4(1.0), vec4(vec3(1.0, 0.0, abs(-2))*2.0, true), vec4(1.0), vec4(3.0))*vec4(v, 1.0)).w
 }
 
 fn main() {

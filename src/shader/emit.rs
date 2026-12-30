@@ -2577,6 +2577,7 @@ impl E<'_> {
                 EK::Int(_) | EK::Float(_) | EK::Bool(_) => true,
                 EK::Neg(a) | EK::Widen(a) => constant(p, a),
                 EK::Bin(_, a, b) => constant(p, a) && constant(p, b),
+                EK::Call(_, _, args, Callee::Builtin(_)) => args.iter().all(|x| constant(p, x)),
                 EK::Call(_, _, args, Callee::User(j)) => p.funcs[*j].name.starts_with("shader_") && args.iter().all(|x| constant(p, x)),
                 _ => false,
             }
