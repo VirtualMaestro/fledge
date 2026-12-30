@@ -2133,6 +2133,12 @@ impl E<'_> {
             // nor does naga convert a constant of 64 bits
             let wide = |x: &Expr| self.gty(&x.ty).kind().is_some_and(S::wide);
             let cast = matches!(&e.k, EK::Call(_, _, a, _) if a.len() == 1 && wide(&a[0]) != wide(e));
+            if let (EK::Call(_, _, a, _), G::V(k @ (S::F | S::H), 1), true) = (&e.k, self.gty(&e.ty), cast) {
+                let math = matches!(&e.k, EK::Call(_, _, _, Callee::User(j)) if !self.p.funcs[*j].name.starts_with("shader_cvt_"));
+                if let Some((v, _)) = self.whole(&a[0]).filter(|_| !math && wide(&a[0])) {
+                    return self.lit_k(v as f64, k);
+                }
+            }
             if let Some((v, over)) = self.whole(e) {
                 if over || cast {
                     return self.ex(&Expr { k: EK::Int(v), ..e.clone() });
@@ -2699,6 +2705,12 @@ impl E<'_> {
                     .zip(args)
                     .map(|((c, g), x)| match (&x.k, k) {
                         _ if g.kind() == Some(k) => c,
+                        // naga converts no constant of 64 bits
+                        (_, S::I | S::U) if !m && g.kind().is_some_and(S::wide) && self.whole(x).is_some() => {
+                            let v = self.whole(x).unwrap().0;
+                            if k == S::I { format!("i32({})", v as i32) } else { format!("{}u", v as u32) }
+                        }
+                        (_, S::F | S::H) if !m && g.kind().is_some_and(S::wide) && self.whole(x).is_some() => self.lit_k(self.whole(x).unwrap().0 as f64, k),
                         (EK::Int(v), S::F | S::H) => self.lit_k(*v as f64, k),
                         (EK::Float(v), S::H) => self.lit_k(*v, k),
                         _ => c,
