@@ -836,6 +836,11 @@ impl Ty {
 }
 
 impl Prog {
+    /// For a program that runs without its tests: what they do with a function, such as a callback that keeps what it gets,
+    /// must not count in what the program may free.
+    pub fn leave_tests(&mut self) {
+        self.funcs.iter_mut().filter(|f| f.is_test).for_each(|f| f.body.clear());
+    }
     /// Does the program delete values of this type somewhere (spec/delete.md)?
     pub fn deletes(&self, t: &Ty) -> bool {
         match t {

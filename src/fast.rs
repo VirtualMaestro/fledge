@@ -704,6 +704,15 @@ impl Facts {
         let mut quiet: HashSet<Ty> = made.iter().map(|(t, _)| t.clone()).filter(|t| called.contains(t) && !foreign.contains(t)).collect();
         // by type, as `fn(int) -> Unit`, or by what the function does, as `fn(Board, Move) -> Board` that makes a new board
         let fresh = |f: &Facts, t: &Ty, g: usize| matches!(t, Ty::Fn(_, r) if scalar(r)) || crate::own::fresh_fn(p, &values, t) || f.links.sums[g].new_result();
+        // a type that the program calls and makes no value of: `tell: fn(Note)?` of a library that nobody gives a function.
+        // Such a call never runs
+        let mut outside = HashSet::new();
+        let mut seen = HashSet::new();
+        let exported = crate::export::exports(p).into_iter().map(|(i, _)| &p.funcs[i]);
+        p.funcs.iter().filter(|f| f.ext.is_some()).chain(exported).for_each(|f| {
+            f.locals[..f.nparams].iter().chain([&f.ret_ty]).for_each(|t| fn_types_deep(p, t, &mut seen, &mut outside));
+        });
+        quiet.extend(called.iter().filter(|t| !made.iter().any(|(m, _)| m == *t) && !foreign.contains(t) && !outside.contains(t)).cloned());
         loop {
             let f = Facts::with_quiet(p, values.clone(), quiet.clone(), lend);
             let loud: HashSet<Ty> = made.iter().filter(|(t, g)| f.funcs[*g].keeps || !f.stores[*g].is_empty() || !fresh(&f, t, *g)).map(|(t, _)| t.clone()).collect();
@@ -991,6 +1000,24 @@ fn fn_types(t: &Ty, out: &mut HashSet<Ty>) {
             fn_types(k, out);
             fn_types(v, out);
         }
+        _ => {}
+    }
+}
+
+/// All types of function values that a value of type `t` can hold, also through structs and enums
+fn fn_types_deep(p: &Prog, t: &Ty, seen: &mut HashSet<Ty>, out: &mut HashSet<Ty>) {
+    if !seen.insert(t.clone()) {
+        return;
+    }
+    match t {
+        Ty::Fn(ps, r) => {
+            out.insert(t.clone());
+            ps.iter().chain([&**r]).for_each(|x| fn_types_deep(p, x, seen, out));
+        }
+        Ty::Arr(x) | Ty::Handle(_, x) => fn_types_deep(p, x, seen, out),
+        Ty::Map(k, v) => [k, v].into_iter().for_each(|x| fn_types_deep(p, x, seen, out)),
+        Ty::Struct(i) => p.structs[*i].tys.iter().for_each(|x| fn_types_deep(p, x, seen, out)),
+        Ty::Enum(i, _) => p.enums[*i].variants.iter().flat_map(|v| &v.tys).for_each(|x| fn_types_deep(p, x, seen, out)),
         _ => {}
     }
 }
