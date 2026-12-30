@@ -9,7 +9,9 @@ Hi Alex,
 - `let flag = 1<<31`, `let all: u32 = -1`, `us[0] = us[1] & -8`;
 - a shift by a constant outside of 0..31, `k<<40`. The spec says that only the low 5 bits count, but WGSL refuses such a constant;
 - `-u` of a `u32` or a `uvec`, which WGSL does not have;
-- an int or a u32 where a long goes: `let x: long = k`, `f(k)`, `S { n: k }`, `sums[i] += k` (HLSL and SPIR-V). The compiler wrote `u32(k)` there. MSL had `long x = uint(k)`, which is **wrong without any error** for a negative `k`: -3 became 4294967293.
+- an int or a u32 where a long goes: `let x: long = k`, `f(k)`, `S { n: k }`, `sums[i] += k` (HLSL and SPIR-V). The compiler wrote `u32(k)` there. MSL had `long x = uint(k)`, which is **wrong without any error** for a negative `k`: -3 became 4294967293;
+- `S { a: k, b: 1 }.a`: a struct that no variable, parameter or buffer holds was never declared, in any target, so MSL too;
+- `select` of two longs or `u64`s was an unknown function.
 
 Now a constant that wraps is computed by the compiler, a constant shift takes the low bits, `-u` is `u32() - u`, and widening to a long gives a long.
 
@@ -17,10 +19,19 @@ Now a constant that wraps is computed by the compiler, a constant shift takes th
 
 **On the CPU** two things were different from the GPU. `x<<65` of a long gave 0, because a long is an i128 there and uses 7 bits of the amount. The same for a u32, which used 6 bits. And `-` of a `uvec2` stopped the program with "does not fit in u32".
 
+Then I compared random compute shaders on the CPU and on lavapipe, and a few more came out:
+
+- `k<<u` with an int `k` and a `u` of 2^31 or more stopped with "does not fit in int";
+- `-x` of the smallest long stopped with "does not fit in long";
+- in `let a: long = (k<<33)*(k<<33)` only the end was cut to 64 bits, or the program stopped. Each step wraps now;
+- `let a: long = k<<n` with an `n` of 64 or more stopped, or gave 0 inside a longer expression. It takes the low 6 bits now.
+
+**Shifts by a variable.** SPIR-V and GLSL leave the result open when the amount is as large as the type or larger, and naga writes the amount as it is. SPEC.md promises the low bits, so these two targets get `n & 31` (or 63) now, unless the code says it already (`x<<(n&15)`). WGSL, HLSL and MSL define it themselves and stay as they were.
+
 **Infinity.** `1.0/0.0`, `sqrt(-1.0)` or `k/ZERO` with a constant have no value in WGSL, so they stay an error. But it is FDG0023 now and shows the line, not an internal error with the whole WGSL. MSL takes them as before.
 
-The code written for all samples in `tests/shaders` is the same as on main, except for two conversions in `wide`.
+The WGSL, MSL and HLSL written for all samples in `tests/shaders` is the same as on main, except for two conversions in `wide`.
 
-**Tests.** Two new samples, `wraps` and `widens`, run on the CPU and the GPU and must agree (312 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`.
+**Tests.** Two new samples, `wraps` and `widens`, run on the CPU and the GPU and must agree (352 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. NUMBER random shaders give the same on the CPU (`run`, `--interpret`) and on lavapipe.
 
 Cheers
