@@ -1,0 +1,267 @@
+// A game that goes back in time: it saves the world, goes on, loads it and does the same again; the hash of every step must be the same.
+// All of it is recorded too, and the record must play the same. Sensors, compounds, setters, explosions.
+use bodies
+use compounds
+use defs
+use height_fields
+use hulls
+use joints
+use maths
+use meshes
+use random
+use recordings
+use replays
+use shapes
+use snapshots
+use types
+use worlds
+
+fn ground(w: types.World, kind: int) {
+	let d = defs.default_body_def()
+	d.type = types.STATIC_BODY
+	d.position = vec3(0.0, -1.0, 0.0)
+	let s = defs.default_shape_def()
+	if kind==1 {
+		d.position = vec3(0.0, 0.0, 0.0)
+		shapes.create_mesh_shape(w, bodies.create_body(w, d), s, meshes.create_wave_mesh(16, 16, 1.0, 0.6, 0.1, 0.07), vec3(1.0, 1.0, 1.0))
+	} else if kind==2 {
+		d.position = vec3(-8.0, 0.0, -8.0)
+		shapes.create_height_field_shape(w, bodies.create_body(w, d), s, height_fields.create_wave(16, 16, vec3(1.0, 1.0, 1.0), 0.1, 0.07, false))
+	} else {
+		shapes.create_hull_shape(w, bodies.create_body(w, d), s, hulls.make_box_hull(20.0, 1.0, 20.0))
+	}
+}
+
+fn unit(g: random.Pcg) -> f32 = f32(random.below(g, 2001))/1000.0-1.0
+
+fn drop(w: types.World, g: random.Pcg, solids: [types.HullData]) -> types.BodyId {
+	let d = defs.default_body_def()
+	d.type = types.DYNAMIC_BODY
+	d.position = vec3(unit(g)*4.0, 6.0+unit(g)*3.0, unit(g)*4.0)
+	d.rotation = maths.make_quat_from_axis_angle(vec3(0.6, 0.8, 0.0), unit(g)*3.0)
+	d.is_bullet = random.below(g, 8)==0
+	let b = bodies.create_body(w, d)
+	let s = defs.default_shape_def()
+	let k = int(random.below(g, len(solids)+2))
+	if k==0 {
+		shapes.create_sphere_shape(w, b, s, types.Sphere { center: vec3(0.0, 0.0, 0.0), radius: 0.4 })
+	} else if k==1 {
+		shapes.create_capsule_shape(w, b, s, types.Capsule { center1: vec3(0.0, -0.4, 0.0), center2: vec3(0.0, 0.4, 0.0), radius: 0.3 })
+	} else {
+		shapes.create_hull_shape(w, b, s, solids[k-2])
+	}
+	return b
+}
+
+// one joint of any kind between two bodies near each other
+fn join_two(w: types.World, g: random.Pcg, a: types.BodyId, b: types.BodyId) {
+	var base = joints.default_joint_def()
+	base.body_id_a = a
+	base.body_id_b = b
+	base.local_frame_a = types.Transform { p: vec3(0.5, 0.0, 0.0), q: maths.make_quat_from_axis_angle(vec3(0.6, 0.8, 0.0), unit(g)) }
+	base.local_frame_b = types.Transform { p: vec3(-0.5, 0.0, 0.0), q: maths.QUAT_IDENTITY }
+	base.collide_connected = random.below(g, 2)==0
+	let k = random.below(g, 6)
+	if k==0 {
+		var d = joints.default_weld_joint_def()
+		d.base = base
+		d.angular_hertz = 4.0
+		joints.create_weld_joint(w, d)
+	} else if k==1 {
+		var d = joints.default_revolute_joint_def()
+		d.base = base
+		d.enable_limit = true
+		d.lower_angle = -0.5
+		d.upper_angle = 0.7
+		joints.create_revolute_joint(w, d)
+	} else if k==2 {
+		var d = joints.default_spherical_joint_def()
+		d.base = base
+		d.enable_cone_limit = true
+		d.cone_angle = 0.6
+		joints.create_spherical_joint(w, d)
+	} else if k==3 {
+		var d = joints.default_prismatic_joint_def()
+		d.base = base
+		d.enable_limit = true
+		d.lower_translation = -0.5
+		d.upper_translation = 0.7
+		joints.create_prismatic_joint(w, d)
+	} else if k==4 {
+		var d = joints.default_distance_joint_def()
+		d.base = base
+		d.length = 0.5
+		d.enable_spring = true
+		d.hertz = 2.0
+		d.damping_ratio = 0.5
+		joints.create_distance_joint(w, d)
+	} else {
+		var d = joints.default_wheel_joint_def()
+		d.base = base
+		d.enable_suspension_spring = true
+		d.suspension_hertz = 3.0
+		d.suspension_damping_ratio = 0.7
+		joints.create_wheel_joint(w, d)
+	}
+}
+
+
+struct Game {
+	w: types.World
+	g: random.Pcg
+	alive: [types.BodyId]
+	solids: [types.HullData]
+	asked: long
+}
+
+fn statics(w: types.World, solids: [types.HullData]) {
+	let d = defs.default_body_def()
+	d.type = types.STATIC_BODY
+	d.position = vec3(2.0, 0.5, 2.0)
+	let m = defs.default_surface_material()
+	let at = types.Transform { p: vec3(1.0, 0.2, 0.0), q: maths.QUAT_IDENTITY }
+	let c = compounds.create_compound(types.CompoundDef {
+		capsules: [types.CompoundCapsuleDef { capsule: types.Capsule { center1: vec3(-1.0, 0.0, 0.0), center2: vec3(1.0, 0.0, 0.0), radius: 0.3 }, material: m }]
+		capsule_count: 1
+		hulls: [types.CompoundHullDef { hull: solids[0], transform: at, material: m }, types.CompoundHullDef { hull: solids[1], transform: maths.TRANSFORM_IDENTITY, material: m }]
+		hull_count: 2
+		meshes: [types.CompoundMeshDef { mesh_data: meshes.create_torus_mesh(8, 8, 1.0, 0.3), transform: at, scale: vec3(1.0, 1.0, 1.0), materials: [m], material_count: 1 }]
+		mesh_count: 1
+		spheres: [types.CompoundSphereDef { sphere: types.Sphere { center: vec3(0.0, 1.0, 0.0), radius: 0.5 }, material: m }]
+		sphere_count: 1
+	})
+	shapes.create_baked_compound_shape(w, bodies.create_body(w, d), defs.default_shape_def(), c)
+	d.position = vec3(-2.0, 1.0, -2.0)
+	let s = defs.default_shape_def()
+	s.is_sensor = true
+	s.enable_sensor_events = true
+	shapes.create_hull_shape(w, bodies.create_body(w, d), s, hulls.make_box_hull(1.5, 1.0, 1.5))
+}
+
+fn random_change(o: Game) {
+	let w = o.w
+	let g = o.g
+	let b = o.alive[int(random.below(g, len(o.alive)))]
+	let v = vec3(unit(g), unit(g), unit(g))
+	let k = random.below(g, 16)
+	if k==0 { bodies.body_set_type(w, b, int(random.below(g, 3))) }
+	if k==1 { bodies.body_enable(w, b) }
+	if k==2 { bodies.body_disable(w, b) }
+	if k==3 { bodies.body_set_transform(w, b, v*4.0+vec3(0.0, 5.0, 0.0), maths.QUAT_IDENTITY) }
+	if k==4 { bodies.body_set_awake(w, b, random.below(g, 2)==0) }
+	if k==5 { bodies.body_set_linear_velocity(w, b, v*5.0) }
+	if k==6 { bodies.body_set_bullet(w, b, random.below(g, 2)==0) }
+	if k==7 { bodies.body_set_gravity_scale(w, b, unit(g)) }
+	if k==8 {
+		var e = joints.default_explosion_def()
+		e.position = v*3.0
+		e.radius = 2.0
+		e.falloff = 1.0
+		e.impulse_per_area = 3.0
+		worlds.world_explode(w, e)
+	}
+	if k==9 {
+		let s = defs.default_shape_def()
+		s.density = 2.0
+		s.enable_sensor_events = true
+		s.enable_hit_events = true
+		shapes.create_sphere_shape(w, b, s, types.Sphere { center: v*0.3, radius: 0.3 })
+	}
+	if k==10 { bodies.body_set_motion_locks(w, b, types.MotionLocks { linear_x: true, linear_y: false, linear_z: false, angular_x: random.below(g, 2)==0, angular_y: false, angular_z: true }) }
+	if k==11 { worlds.world_set_gravity(w, vec3(0.0, -10.0+unit(g), unit(g))) }
+	if k==12 { bodies.body_set_target_transform(w, b, types.Transform { p: v, q: maths.QUAT_IDENTITY }, 1.0/60.0, true) }
+	if k==13 { bodies.body_set_name(w, b, $"name {random.below(g, 1000)}") }
+}
+
+fn step(o: Game, most: int, joined: bool, t: int) {
+	let w = o.w
+	let g = o.g
+	if len(o.alive)<most||random.below(g, 3)==0 { push(o.alive, drop(w, g, o.solids)) }
+	if len(o.alive)>most {
+		let i = int(random.below(g, len(o.alive)))
+		bodies.destroy_body(w, o.alive[i])
+		remove(o.alive, i)
+	}
+	if joined&&t%7==0&&len(o.alive)>2 {
+		let i = 1+int(random.below(g, len(o.alive)-1))
+		join_two(w, g, o.alive[i-1], o.alive[i])
+	}
+	if random.below(g, 3)==0 { random_change(o) }
+	worlds.world_step(w, 1.0/60.0, 4)
+	for b in o.alive {
+		let p = bodies.body_get_position(w, b)
+		if !(abs(p.x)+abs(p.y)+abs(p.z)<1000000.0) {
+			print("NOT A NUMBER", t)
+			exit(0)
+		}
+	}
+	let r = worlds.world_cast_ray_closest(w, vec3(unit(g)*5.0, 10.0, unit(g)*5.0), vec3(0.0, -20.0, 0.0), defs.default_query_filter())
+	if r.hit { o.asked = o.asked*31+long(r.fraction*1000000.0) }
+	let c = worlds.world_get_contact_events(w)
+	let e = worlds.world_get_sensor_events(w)
+	o.asked = o.asked*31+c.begin_count*7+c.end_count*5+c.hit_count*3+e.begin_count*11+e.end_count
+}
+
+fn main() {
+	let kind = int(args()[3])
+	let joined = args()[4]=="joints"
+	let steps = int(args()[0])
+	let most = int(args()[1])
+	let recorded = len(args())>5
+	let w = worlds.create_world(worlds.default_world_def())
+	let solids = [hulls.make_box_hull(0.4, 0.3, 0.5), hulls.create_cylinder(1.0, 0.4, 0.0, 12), hulls.create_cone(1.0, 0.5, 0.2, 10), hulls.create_rock(0.5)]
+	let rec = recordings.create_recording()
+	ground(w, kind)
+	statics(w, solids)
+	let o = Game { w, g: random.pcg(u64(args()[2]), u64(1)), alive: [], solids, asked: 0 }
+	let store = types.new_geometry_store()
+	if recorded { worlds.world_start_recording(w, rec) }
+	var bad = 0
+	var t = 0
+	while t<steps {
+		let n = 1+int(random.below(o.g, 12))
+		// not while a record runs: it does not know of the way back
+		if !recorded&&random.below(o.g, 3)==0 {
+			let bytes = snapshots.save_world(w, store)
+			let g = random.Pcg { state: o.g.state, step: o.g.step }
+			let alive = copy(o.alive)
+			let asked = o.asked
+			let seen: [str] = []
+			for i in 0..n {
+				step(o, most, joined, t+i)
+				push(seen, $"{recordings.hash_world_state(w)} {o.asked}")
+			}
+			if let e = snapshots.load_world(w, bytes, store) { print("not loaded:", e) }
+			o.g = g
+			o.alive = alive
+			o.asked = asked
+			for i in 0..n {
+				step(o, most, joined, t+i)
+				let now = $"{recordings.hash_world_state(w)} {o.asked}"
+				if now!=seen[i]&&bad<3 {
+					print("step", t+i, "after a load at", t, seen[i], now)
+					bad += 1
+				}
+			}
+		} else {
+			for i in 0..n { step(o, most, joined, t+i) }
+		}
+		t += n
+	}
+	let last = recordings.hash_world_state(w)
+	print(last, o.asked, len(store.solids), bad)
+	if recorded {
+		worlds.world_stop_recording(w)
+		let data = recordings.recording_get_data(rec)
+		let p = replays.create_player(data, 1)?
+		while replays.player_step_frame(p) {}
+		print(replays.player_get_frame(p)>=steps, recordings.hash_world_state(replays.player_get_world(p))==last, replays.player_has_diverged(p), replays.player_get_trouble(p))
+		for k in [steps/2, 3, steps-1, steps/3] {
+			replays.player_seek_frame(p, k)
+			let h = recordings.hash_world_state(replays.player_get_world(p))
+			replays.player_restart(p)
+			for _i in 0..k { replays.player_step_frame(p) }
+			if recordings.hash_world_state(replays.player_get_world(p))!=h { print("seek", k) }
+		}
+	}
+}
