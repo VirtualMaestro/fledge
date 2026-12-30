@@ -1118,8 +1118,7 @@ impl Files {
         // interfaces and operators become enums, functions and generic functions: src/iface.rs
         if !prog.ifaces.is_empty() || !prog.impls.is_empty() || prog.funcs.iter().any(|f| is_op_name(&f.name)) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
-            let label = |f: usize| last(&self.all[f].path).to_string();
-            errs.extend(crate::iface::lower(&mut prog, &|s| self.at(s), &uses, &label));
+            errs.extend(crate::iface::lower(&mut prog, &|s| self.at(s), &uses, &|f| self.all[f].path.clone()));
         }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {
