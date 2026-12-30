@@ -300,16 +300,16 @@ fn text_stmt(s: &Stmt, id: usize, u: &mut TextUses) {
 fn text_expr(e: &Expr, id: usize, u: &mut TextUses) {
     match &e.k {
         EK::Var(_, v) if *v == id => u.other = true,
-        EK::Call(_, _, a, Callee::Builtin(B::Len)) if is(&a[0], id) => u.lens += 1,
-        EK::Call(_, _, a, Callee::Builtin(B::Trim | B::Replace | B::Upper | B::Lower)) if is(&a[0], id) => {
-            u.calls += 1;
-            a[1..].iter().for_each(|x| text_expr(x, id, u));
-        }
         // an inline function runs for each item
         EK::Fun(_, x) => {
             let calls = u.calls;
             text_expr(x, id, u);
             u.other |= u.calls > calls;
+        }
+        EK::Call(_, _, a, Callee::Builtin(B::Len)) if is(&a[0], id) => u.lens += 1,
+        EK::Call(_, _, a, Callee::Builtin(B::Trim | B::Replace | B::Upper | B::Lower)) if is(&a[0], id) => {
+            u.calls += 1;
+            a[1..].iter().for_each(|x| text_expr(x, id, u));
         }
         _ => parts(e, &mut |x| text_expr(x, id, u)),
     }
