@@ -168,6 +168,25 @@ pub fn direct_setters(p: &mut Prog) {
     for f in &mut p.funcs { block(&mut f.body, &setters, &tys, &mut f.locals, &mut f.has); }
 }
 
+/// `array(4, vec3(0.0, 0.0, 0.0))` calls a function that pushes the copies one by one (src/shader/lower.rs). In compiled
+/// code a vector lies in the array itself, so it is an array like that of any other value, and can lie on the stack.
+pub fn vector_fills(p: &mut Prog) {
+    let fills: HashSet<usize> = p.funcs.iter().enumerate().filter(|(_, f)| f.sp.e == 0 && f.nparams == 2 && f.name.starts_with("shader_fill_") && p.is_value(&f.locals[1])).map(|x| x.0).collect();
+    if fills.is_empty() {
+        return;
+    }
+    for f in &mut p.funcs {
+        crate::lift::each_expr(&mut f.body, &mut |e| {
+            // a negative number gives an empty array there and stops the program here
+            if let EK::Call(n, _, a, to @ Callee::User(_)) = &mut e.k {
+                if matches!(to, Callee::User(i) if fills.contains(i)) && matches!(a[0].k, EK::Int(n) if n > 0) {
+                    (*n, *to) = ("array".into(), Callee::Builtin(B::Array));
+                }
+            }
+        });
+    }
+}
+
 /// `map(q, f)`, `filter`, `sum`, ... of a stream is a block that gives its value (`fold` in check/stream.rs). Where it is
 /// the first thing that a statement computes, the block goes in front of the statement, so that the loop planner sees the
 /// loop that a program would write: `w.items = map(q, f)` becomes `let a = []`, `for x in q { push(a, f(x)) }`,
@@ -609,7 +628,7 @@ pub fn plan(p: &Prog, facts: &Facts, f: &Func, me: usize) -> Keep {
     k.stack.retain(|v, _| !k.born.contains(v));
     k
 }
-/// The arrays of `Links::fixed` that are small enough: 8 KB each, 32 KB in one function. The first ones win.
+/// The arrays of `Links::fixed` that are small enough: 16 KB each, 32 KB in one function. The first ones win.
 fn on_stack(p: &Prog, facts: &Facts, f: &Func, me: usize) -> HashMap<usize, usize> {
     let mut v: Vec<(usize, usize)> = facts.links.fixed(me).iter().map(|(v, n)| (*v, *n)).collect();
     v.sort();
@@ -617,7 +636,7 @@ fn on_stack(p: &Prog, facts: &Facts, f: &Func, me: usize) -> HashMap<usize, usiz
     v.retain(|(v, n)| {
         let Ty::Arr(t) = &f.locals[*v] else { return false };
         let size = n * p.item_size(t) as usize;
-        let fits = size <= 8 << 10 && size <= left && p.deletes_data(&f.locals[*v]).is_none();
+        let fits = size <= 16 << 10 && size <= left && p.deletes_data(&f.locals[*v]).is_none();
         left -= if fits { size } else { 0 };
         fits
     });

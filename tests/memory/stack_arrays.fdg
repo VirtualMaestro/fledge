@@ -18,6 +18,9 @@ fn visit(nodes: [int], at: int, stack: [int], size: [int], on: fn(int) -> bool) 
 fn query(nodes: [int], from: int, on: fn(int) -> bool) -> int {
 	let stack = array(512, 0)
 	let size = [0]
+	let near = array(4, vec3(1.0, 0.0, 0.0))
+	near[from%4].y = f32(from)
+	if near[from%4].x+near[from%4].y<0.0 { return 0 }
 	stack[0] = from
 	size[0] = 1
 	var seen = 0
