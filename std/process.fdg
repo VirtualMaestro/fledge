@@ -68,6 +68,7 @@ fn unset_env(name: str) {
 
 // Changes the current folder.
 fn cd(dir: str) -> ! {
+	if contains(dir, chr(0)) { fail("process: a path with a zero byte") }
 	if core.cd(dir)!=0 {
 		fail("process: cannot change to "+dir+": "+core.why())
 	}

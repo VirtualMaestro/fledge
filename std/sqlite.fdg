@@ -16,6 +16,7 @@ struct Db {
 
 // Opens the database file at path, making it if needed; ":memory:" is a database in memory only.
 fn open(path: str) -> Db! {
+	if contains(path, chr(0)) { fail("sqlite: a path with a zero byte") }
 	let out: [ptr] = [core.null()]
 	core.allow(path)
 	// SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX: one work at a time uses the

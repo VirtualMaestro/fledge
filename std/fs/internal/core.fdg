@@ -36,6 +36,10 @@ extern fn files_close(w: ptr) = "fdg_fs_files_close"
 extern fn files_next(w: ptr, out: [long]) -> int = "fdg_fs_files_next"
 extern fn file() -> str = "fdg_fs_file"
 
+// C reads a path up to its first zero byte: `dir+"/"+name` with a name that starts with one would be the folder itself. No file
+// has such a name, so it becomes a path that is never there.
+fn whole(path: str) -> str = contains(path, chr(0)) ? "" : path
+
 fn why(what: str, path: str) -> str {
 	return "fs: cannot "+what+" "+path+": "+error()
 }

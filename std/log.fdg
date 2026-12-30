@@ -33,6 +33,7 @@ fn set_level(level: Level) {
 
 // Messages are added to the end of this file from now on, instead of going to stderr.
 fn to_file(path: str) -> ! {
+	if contains(path, chr(0)) { fail("log: a path with a zero byte") }
 	if core.to(path)!=0 {
 		fail("log: cannot open "+path+": "+core.why())
 	}

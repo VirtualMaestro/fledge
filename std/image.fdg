@@ -11,6 +11,7 @@ struct Image {
 
 // PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR or PNM
 fn read(path: str) -> Image! {
+	if contains(path, chr(0)) { fail("image: a path with a zero byte") }
 	return core.take(core.load(path))?
 }
 
@@ -34,6 +35,7 @@ fn encode_small(img: Image) -> [u8]! {
 
 // writes PNG, JPEG (quality 90), BMP or TGA, by the ending of path
 fn write(path: str, img: Image) -> ! {
+	if contains(path, chr(0)) { fail("image: a path with a zero byte") }
 	if core.format(path)==0 {
 		fail(path+": unknown format; end the name in .png, .jpg, .bmp or .tga")
 	}
