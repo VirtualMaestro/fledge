@@ -9,6 +9,8 @@ TOP = '''struct Log { t: str, n: int, at: int, open: int, h: long }
 
 struct P { a: int, s: str, xs: [int] }
 
+struct Pair { a: int, s: str }
+
 struct Q { w: Log, i: int, end: int, on: bool }
 
 struct Text { w: Log, i: int, s: str }
@@ -76,6 +78,15 @@ fn texts(w: Log, s: str) -> Text! {
 
 fn may(w: Log, x: int) -> int? = hit(w) ? none : x
 
+fn first(w: Log, x: int) -> int? {
+	let a = may(w, x)?
+	return a+(may(w, x+1)?)
+}
+
+fn pair(w: Log, x: int) -> Pair! {
+	return Pair { a: num(w, x)?, s: txt(w, x)? }
+}
+
 fn see(w: Log, x: int) { w.h = (w.h*31+x)%1000003 }
 
 fn add(a, b: int) -> int = (a*7+b)%1009
@@ -91,7 +102,8 @@ class Gen:
         o = [lambda: f'num(w, {c(v)})?', lambda: f'num(w, {self.r.randint(0, 9)})?', lambda: str(self.r.randint(0, 9)), lambda: c(v)]
         if d < 2: o += [lambda: f'add({n()}, {n()})', lambda: f'num(w, {n()})?', lambda: f'len({self.txt(v, d + 1)})', lambda: f'(arr(w, 3)?)[{n()}%3]', lambda: f'new(w, {n()})?.a', lambda: f'new(w, {c(v)})?.xs[1]',
             lambda: f'(num(w, {c(v)}) ?? {n()})', lambda: f'(may(w, {c(v)}) ?? {n()})', lambda: f'(w.n%2==0 ? {n()} : {n()})', lambda: f'int(sum(arr(w, 4)?))', lambda: f'(P {{ a: {n()}, s: {self.txt(v, d + 1)}, xs: [{n()}] }}).a',
-            lambda: f'len([{n()}, {n()}])', lambda: f'int(sum(map(arr(w, 3)?, x => x+{c(v)})))', lambda: f'len({{{self.txt(v, d + 1)}: {n()}}})', lambda: f'({n()}+{n()})%1009', lambda: f'int(({n()}>3&&{n()}>2) ? 1 : 0)'] + [lambda f=f: f'{f}(w, {c(v)})?' for f in self.fns]
+            lambda: f'len([{n()}, {n()}])', lambda: f'int(sum(map(arr(w, 3)?, x => x+{c(v)})))', lambda: f'len({{{self.txt(v, d + 1)}: {n()}}})', lambda: f'({n()}+{n()})%1009', lambda: f'int(sum(map(count(w, {n()}%4)?, x => x)))', lambda: f'len(map(count(w, {n()}%4)?, x => x+{c(v)}))', lambda: f'int(sum(map(filter(count(w, 5)?, x => x%2=={c(v)}%2), x => x*2)))',
+            lambda: f'(any(count(w, 4)?, x => x=={c(v)}%5) ? {n()} : 1)', lambda: f'len($"<{{num(w, {c(v)})?}} {{{c(v)}}}>")', lambda: f'len(copy(arr(w, 2)?)[{n()}%2..])', lambda: f'(first(w, {n()}) ?? 5)', lambda: f'max({n()}, {n()})', lambda: f'pair(w, {c(v)})?.a', lambda: f'int(({n()}>3&&{n()}>2) ? 1 : 0)'] + [lambda f=f: f'{f}(w, {c(v)})?' for f in self.fns]
         return c(o)()
     def txt(self, v, d=0):
         c = self.c; o = [lambda: f'txt(w, {c(v)})?', lambda: f'str({self.num(v, d + 1)})', lambda: '"x"']
@@ -119,13 +131,23 @@ class Gen:
         if r < .72 and loop: return [f'if {self.num(v)}%5==0 {{ {c(["break", "continue", "return 1", "return " + self.num(v), "fail(" + self.txt(v) + ")"])} }}']
         if r < .76: return [f'if {self.num(v)}%7==0 {{ {c(["return 2", "return " + self.num(v), "fail(" + self.txt(v) + ")"])} }}']
         if r < .82: return [f'w.t += {self.txt(v)}', 'if len(w.t)>200 { w.t = w.t[100..] }']
+        if r < .85: return [f'zs[{self.num(v)}%len(zs)] {c(["=", "+=", "-="])} {self.num(v)}%100', 'see(w, zs[0]+zs[2])']
+        if r < .87: return [f'ms[{self.txt(v)}] = {self.num(v)}', 'see(w, len(ms))']
+        if r < .88: return [f'ms["k"] += {self.num(v)}%100', 'see(w, ms["k"])']
+        if r < .90: return [f'push(zs, {self.num(v)}%100)', f'insert(zs, {self.num(v)}%2, {self.num(v)}%100)', 'if len(zs)>9 { zs = zs[3..] }', 'see(w, len(zs))']
+        if r < .915:
+            k = self.new('d'); return [f'let {k} = pair(w, {self.num(v)})?', f'see(w, {k}.a+len({k}.s))']
+        if r < .93 and d < 4:
+            k = self.new('n'); return [f'var {k} = {self.num(v)}%3', f'while {k}>0&&{self.num(v)}>=0 {{', f'{k} -= 1'] + self.body(v, d + 1, 2, True) + ['}']
+        if r < .945:
+            k = self.new('y'); return [f'let {k} = new(w, {self.num(v)})?', f'{k}.xs[{self.num(v)}%2] += {self.num(v)}%50', f'{k}.s += {self.txt(v)}', f'see(w, {k}.xs[0]+len({k}.s))']
         k = self.new('v')
         return [f'let {k} = {self.num(v)}', f'see(w, {k})']
 
     def prog(self):
         fs = ''
         for i in range(self.r.randint(1, 3)):
-            b = '\n'.join(self.body(['x', 'w.n'], 0, 4, False)); fs += f'\nfn f{i}(w: Log, x: int) -> int! {{\nlet m = mutex(P {{ a: 1, s: "", xs: [] }})\n{b}\nreturn {self.num(["x"])}\n}}\n'; self.fns.append(f'f{i}')
+            b = '\n'.join(self.body(['x', 'w.n'], 0, 4, False)); fs += f'\nfn f{i}(w: Log, x: int) -> int! {{\nlet m = mutex(P {{ a: 1, s: "", xs: [] }})\nvar zs = [1, 2, 3]\nlet ms: {{str: int}} = {{"k": 1}}\n{b}\nreturn {self.num(["x"])}\n}}\n'; self.fns.append(f'f{i}')
         return TOP + fs + f'''
 fn main() {{
 	for at in 0..60 {{
