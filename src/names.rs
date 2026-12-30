@@ -102,6 +102,10 @@ impl<V> Names<V> {
     pub fn of(&self, file: usize, n: &str) -> Option<&V> {
         self.all[file].get(n)
     }
+    /// Does the current file itself have the name `n`?
+    pub fn here(&self, n: &str) -> bool {
+        self.all[self.at].contains_key(n)
+    }
     // Only for the current file, and before `self` is cloned:
     fn own(&mut self) -> &mut HashMap<String, V> {
         self.seen.take();
