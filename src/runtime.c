@@ -4830,6 +4830,8 @@ TN void *tn_map_put_made(tn_map *m, int64_t k, char *mark) {
     if (((tn_ent *)(void *)((char *)p - offsetof(tn_ent, val)))->key != k) tn_release(mark);
     return p;
 }
+// the same after a store of another kind: n is the length of m before it
+TN void tn_map_put_done(tn_map *m, int64_t n, char *mark) { if (m->len == n) tn_release(mark); }
 // the same for a map older than the loop round
 // A new str key is kept too, see tn_keep_str.
 TN tn_str *tn_keep_ks(tn_str *x, tn_side *s);

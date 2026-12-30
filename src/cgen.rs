@@ -2450,7 +2450,8 @@ impl<'a> C<'a> {
                         }
                     },
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
-                        let mark = (keep.is_none() && crate::values::made_key(self.p, a, k, r)).then(|| {
+                        let boxed = op.is_none() && self.p.is_value(pt);
+                        let mark = (keep.is_none() && if boxed { crate::values::made_box(self.p, a, k, r) } else { crate::values::made_key(self.p, a, k, r) }).then(|| {
                             self.n += 1;
                             let mark = format!("t{}", self.n);
                             self.line(format!("char *{mark} = tn_mark();"));
@@ -2468,7 +2469,14 @@ impl<'a> C<'a> {
                             };
                             if self.p.is_value(pt) {
                                 self.found = None;
-                                return self.map_put_box(&a.ty, &m, &key, pt, &rv, keep);
+                                if let Some(mark) = &mark {
+                                    self.line(format!("int64_t n{mark} = {m}->len;"));
+                                }
+                                self.map_put_box(&a.ty, &m, &key, pt, &rv, keep);
+                                if let Some(mark) = mark {
+                                    self.line(format!("tn_map_put_done({m}, n{mark}, {mark});"));
+                                }
+                                return;
                             }
                             let drops = keep.filter(|t| self.keep.asks_leave(*t)).zip(self.keep.of_drop(s));
                             if let Some((t, d)) = drops {

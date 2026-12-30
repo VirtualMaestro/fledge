@@ -75,6 +75,25 @@ test "values that were there before, and new ones" {
 	assert w.at["at 4"].y==199.0&&w.big["big 4"]==i128(199)<<70
 }
 
+value struct Pair {
+	a: vec2
+	n: int
+}
+
+test "value structs" {
+	let at: {str: vec3} = {}
+	let pairs: {str: Pair} = {}
+	let old = Pair { a: vec2(7.0), n: 7 }
+	for i in 0..200 {
+		at[$"at {i%5}"] = vec3(float(i))*2.0
+		at[$"at {i%5} b"] = vec3(float(len(str(i))))
+		pairs[$"p {i%7}"] = Pair { a: vec2(float(i)), n: i }
+		pairs[$"p {i%7} b"] = old
+	}
+	assert len(at)==10&&at["at 4"].z==398.0&&at["at 3 b"].x==3.0
+	assert len(pairs)==14&&pairs["p 3"].a.y==199.0&&pairs["p 3"].n==199&&pairs["p 6 b"].n==7
+}
+
 test "the key text stays valid for who has it" {
 	let m: {str: int} = {}
 	var seen = ""
