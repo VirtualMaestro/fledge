@@ -265,9 +265,11 @@ fn _between(s: Sphere, at, far: long) -> int {
 	return low
 }
 
-// The cell whose center is nearest to the place on the sphere in this direction.
-fn _nearest(s: Sphere, d: _Point) -> int {
+// The cell of a direction: on a cube the one it goes through, else the one whose center is nearest.
+fn _nearest(s: Sphere, direction: _Point) -> int {
+	var d = direction
 	if len(s._edges)>0 { return _through(s, d) }
+	while max(max(abs(d.x), abs(d.y)), abs(d.z))>=16777216 { d = _Point { x: d.x>>1, y: d.y>>1, z: d.z>>1 } }
 	var face = 0
 	for i in 1..len(s._faces) {
 		if _dot(s._faces[i], d)>_dot(s._faces[face], d) { face = i }
@@ -768,6 +770,41 @@ test "long ways" {
 	assert !(far_path(l, a, b, 1000000)?).reached
 }
 
+test "a planet that gets a new grid" {
+	let s = sphere(40)?
+	let l = levels(s)
+	let a = cell_at(s, flock.vec(0.6, 0.2, 1.0))
+	let b = cell_at(s, flock.vec(0.6, 0.2, -1.0))
+	assert navigation.link(s.grid, navigation.Link { from: b, to: a, cost: 7, both_ways: false, ticks: 1 })!=none
+	refresh(l)
+	s.grid = navigation.grid(cells(s), 1, array(cells(s), 1))?
+	assert navigation.link(s.grid, navigation.Link { from: a, to: b, cost: 5, both_ways: false, ticks: 1 })!=none
+	refresh(l)
+	for i in 0..len(l._coarse) {
+		let links = l._coarse[i].grid.links
+		assert len(links)==1&&links[0].from==l._up[i][a]&&links[0].to==l._up[i][b]&&links[0].cost==5
+	}
+}
+
+test "straight walks far around" {
+	let s = sphere(16)?
+	for c in 0..cells(s) {
+		let w = walk(s, 0, c)
+		assert w.clear==(flock.length(center(s, 0)+center(s, c))>0.0)&&(!w.clear||w.cells[len(w.cells)-1]==c)
+	}
+}
+
+test "a fine sphere" {
+	let s = sphere(210)?
+	for i in 0..2000 {
+		let c = i*220
+		assert cell_at(s, center(s, c))==c
+	}
+	let a = cell_at(s, flock.vec(0.1, 0.2, 1.0))
+	let b = cell_at(s, flock.vec(1.0, 0.2, 0.1))
+	assert sight(s, a, b)&&walk(s, a, b).cost<2*UNIT
+}
+
 test "cells of a cube" {
 	assert cube(0)==none&&cube(FINEST+1)==none
 	for n in [1, 2, 3, 8, 13] {
@@ -823,39 +860,4 @@ test "ways over a cube" {
 	let short = pull(s, around, 100)
 	assert short.cost<=around.cost&&len(short.cells)<len(around.cells)
 	assert (far_path(levels(s), north, south, 100000)?).reached
-}
-
-test "a planet that gets a new grid" {
-	let s = sphere(40)?
-	let l = levels(s)
-	let a = cell_at(s, flock.vec(0.6, 0.2, 1.0))
-	let b = cell_at(s, flock.vec(0.6, 0.2, -1.0))
-	assert navigation.link(s.grid, navigation.Link { from: b, to: a, cost: 7, both_ways: false, ticks: 1 })!=none
-	refresh(l)
-	s.grid = navigation.grid(cells(s), 1, array(cells(s), 1))?
-	assert navigation.link(s.grid, navigation.Link { from: a, to: b, cost: 5, both_ways: false, ticks: 1 })!=none
-	refresh(l)
-	for i in 0..len(l._coarse) {
-		let links = l._coarse[i].grid.links
-		assert len(links)==1&&links[0].from==l._up[i][a]&&links[0].to==l._up[i][b]&&links[0].cost==5
-	}
-}
-
-test "straight walks far around" {
-	let s = sphere(16)?
-	for c in 0..cells(s) {
-		let w = walk(s, 0, c)
-		assert w.clear==(flock.length(center(s, 0)+center(s, c))>0.0)&&(!w.clear||w.cells[len(w.cells)-1]==c)
-	}
-}
-
-test "a fine sphere" {
-	let s = sphere(210)?
-	for i in 0..2000 {
-		let c = i*220
-		assert cell_at(s, center(s, c))==c
-	}
-	let a = cell_at(s, flock.vec(0.1, 0.2, 1.0))
-	let b = cell_at(s, flock.vec(1.0, 0.2, 0.1))
-	assert sight(s, a, b)&&walk(s, a, b).cost<2*UNIT
 }

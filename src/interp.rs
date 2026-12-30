@@ -112,7 +112,7 @@ extern "C" {
     fn tn_reverse(a: P, size: i64);
     fn tn_unique(a: P, kind: i64, line: i64) -> P;
     fn tn_index(a: P, x: i64, kind: i64) -> i64;
-    fn tn_arr_slice(a: P, i: i64, j: i64, size: i64, line: i64) -> P;
+    fn tn_arr_slice(a: P, i: i64, j: i64, size: i64, kind: i64, line: i64) -> P;
     fn tn_insert(a: P, i: i64, size: i64, line: i64) -> P;
     fn tn_remove_at(a: P, i: i64, size: i64);
     fn tn_replace(s: P, from: P, to: P, line: i64) -> P;
@@ -142,6 +142,7 @@ extern "C" {
     fn tn_del_map(m: P, bx: i64, kind: i64, line: i64);
     fn tn_del_alive(x: P, map: i64, line: i64);
     fn tn_del_arr_new(s: P, n: i64, size: i64, kind: i64, line: i64) -> P;
+    fn tn_del_arr_fill(n: i64, x: *const u8, size: i64, kind: i64, line: i64) -> P;
     fn tn_del_map_new(s: P, n: i64, kind: i64) -> P;
     fn tn_some(s: P, p: P, off: i64) -> P;
     fn tn_objc_pool();
@@ -2807,13 +2808,17 @@ impl<'a> C<'a> {
                 let Ty::Arr(t) = &ty else { unreachable!() };
                 let t = (**t).clone();
                 let ln1 = args[1].sp.line as i64;
+                let del = self.p.deletes_data(&ty);
                 two!(|n, x| {
                     if t.small() {
                         fit(&t, x, ln1);
                     }
                     let mut buf = [0u8; 16];
                     set(&t, buf.as_mut_ptr(), x);
-                    p(tn_arr_fill(n as i64, buf.as_ptr(), t.size(), ln))
+                    p(match del {
+                        Some(kind) => tn_del_arr_fill(n as i64, buf.as_ptr(), t.size(), kind, ln),
+                        None => tn_arr_fill(n as i64, buf.as_ptr(), t.size(), ln),
+                    })
                 })
             }
             // a bool is 1 or 0
@@ -2894,9 +2899,10 @@ impl<'a> C<'a> {
                 let (f0, f1) = (next(), next());
                 let f2: E = if open { Box::new(|_| i64::MAX as V) } else { next() };
                 let arr = matches!(t0, Ty::Arr(_));
+                let kind = self.p.deletes_data(&ty).unwrap_or(-1);
                 Box::new(move |m: &mut M| {
                     let (s, x, y) = (f0(m), f1(m) as i64, f2(m) as i64);
-                    unsafe { p(if arr { tn_arr_slice(ptr(s), x, y, size, ln) } else { tn_slice(ptr(s), x, y, ln) }) }
+                    unsafe { p(if arr { tn_arr_slice(ptr(s), x, y, size, kind, ln) } else { tn_slice(ptr(s), x, y, ln) }) }
                 })
             }
             B::Insert => {

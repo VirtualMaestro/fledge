@@ -386,6 +386,17 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
             more.push(format!("shader_copy_{t}"));
             format!("fn {name}(n: int, v: {t}) -> [{t}] {{\n    let out: [{t}] = []\n    for i in 0..n {{\n        push(out, shader_copy_{t}(v))\n    }}\n    return out\n}}")
         }
+        // lane c of the column b
+        "put" if parts[1] == "lane" => {
+            let t = G::builtin(parts[2]).unwrap();
+            let n = t.lanes() as usize;
+            let put = format!("shader_put_vec{n}");
+            more.push(put.clone());
+            let s: String = (0..n)
+                .map(|i| if i + 1 == n { format!("    {put}(a.{}, c, d)\n", L[i]) } else { format!("    if b == {i} {{\n        {put}(a.{}, c, d)\n        return\n    }}\n", L[i]) })
+                .collect();
+            format!("{} {{\n{s}}}", sig(&[t.clone(), I1, I1, F1], &G::Void))
+        }
         "at" | "put" => {
             let t = G::builtin(parts[1]).unwrap();
             let n = t.lanes() as usize;
