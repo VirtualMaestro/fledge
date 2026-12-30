@@ -647,7 +647,7 @@ TN_TLS(sigjmp_buf *, tn_guard, ) // without the signal mask: macOS restores it f
 // own; `end` gets that when the work is over, also after a runtime error.
 // `own`: what the work opened and did not close or keep (a database, a stream), closed when it is over.
 typedef struct tn_owned { struct tn_owned *next; void (*close)(void *, int64_t); void *p; int64_t gen; } tn_owned;
-typedef struct { void *v[2]; void (*end[2])(void *); tn_owned *own; } tn_doing;
+typedef struct { void *v[2]; void (*end[2])(void *); tn_owned *own; int failed; } tn_doing; // failed: a runtime error ended it
 TN_TLS(tn_doing *, tn_doing_now, )
 #define tn_doing_now TN_TL(tn_doing_now)
 TN_TLS(tn_doing, tn_main_doing, )
@@ -670,6 +670,8 @@ TN int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen) {
     w->own = o;
     return 1;
 }
+// For `close` above: whether the work ended by a runtime error. Then no `stop` of a loop over a stream ran.
+TN int32_t tn_work_failed(void) { return tn_doing_now && tn_doing_now->failed; }
 // the running work, to tell it from other work on the same thread; null: main
 TN void *tn_work_now(void) { return tn_doing_now; }
 // p (with gen) was closed: the running work forgets it, so that work that opens and closes many does not keep a list.
@@ -2479,12 +2481,22 @@ static int tn_fmt_int(char *b, int64_t x) {
     return 1 + tn_digits_of(b + 1, 0 - (uint64_t)x);
 }
 static const double tn_p10[] = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22 };
+// The gap below a power of two is half of the one above, so the nearest text of some digits may lie below and read back
+// as another number, while the next one above reads back. Makes the next one of b, "d.ddde-08" with p digits after the
+// point; 0 for 9.999.
+static int tn_text_above(char *b, int p) {
+    int i = p ? p + 1 : 0;
+    while (i >= 0 && (b[i] == '9' || i == 1)) i--;
+    if (i < 0) return 0;
+    b[i]++;
+    for (int k = i + 1; k < p + 2 && p; k++) if (k != 1) b[k] = '0';
+    return 1;
+}
 // The fewest digits of x > 0 that read back as x, as an int, and the decimal exponent of that int.
-// `printf` with 1 to 17 digits gives the same; it is used where the quick way is not certain.
+// `printf` with 1 to 17 digits gives the same, but for powers of two; it is used where the quick way is not certain.
 static uint64_t tn_shortest(double x, int *ex) {
     int e2;
     double f = frexp(x, &e2);
-    (void)f; // only the long double way below needs it
     if (e2 > -20 && e2 < 70) {
         int e = (int)((e2 - 1) * 0.30103 + 64) - 64; // x is about 10^e
         // any text of 15 digits comes back from a double unchanged, so if one reads back as x, it has all the digits
@@ -2530,7 +2542,7 @@ slow:
     for (int p = x < DBL_MIN ? 0 : 14;; p++) {
         char b[40];
         sprintf(b, "%.*e", p, x);
-        if (p < 16 && strtod(b, 0) != x) continue;
+        if (p < 16 && strtod(b, 0) != x && !(f == 0.5 && tn_text_above(b, p) && strtod(b, 0) == x)) continue;
         uint64_t n = (uint64_t)(b[0] - '0');
         for (int i = 2; i < p + 2; i++) n = n * 10 + (uint64_t)(b[i] - '0');
         *ex = atoi(strchr(b, 'e') + 1) - p;
@@ -2540,10 +2552,11 @@ slow:
 }
 // the fewest decimal digits that strtof reads back as x, which is finite and above 0: n * 10^ex
 static uint64_t tn_shortest_f32(float x, int *ex) {
+    int e2, two = frexpf(x, &e2) == 0.5f;
     for (int p = 0;; p++) {
         char b[40];
         sprintf(b, "%.*e", p, (double)x);
-        if (p < 8 && strtof(b, 0) != x) continue;
+        if (p < 8 && strtof(b, 0) != x && !(two && tn_text_above(b, p) && strtof(b, 0) == x)) continue;
         uint64_t n = (uint64_t)(b[0] - '0');
         for (int i = 2; i < p + 2; i++) n = n * 10 + (uint64_t)(b[i] - '0');
         *ex = atoi(strchr(b, 'e') + 1) - p;
@@ -3205,7 +3218,7 @@ static void tn_lay(tn_sb *b, const char *s, size_t n, int ind) {
     for (int k = 0; k < ind; k++) tn_sb_s(b, "\t");
     if (c < n) tn_sb_add(b, s + c, n - c);
 }
-typedef struct { char *name, *text; } tn_snap_e;
+typedef struct { char *name, *text; size_t len; } tn_snap_e; // a text may have zero bytes in it
 // the snapshots of a file: their names and texts, in order
 static int tn_snap_read(const char *path, tn_snap_e **es) {
     int fd = tn_open(path, O_RDONLY | O_CLOEXEC, 0), n = 0;
@@ -3213,7 +3226,14 @@ static int tn_snap_read(const char *path, tn_snap_e **es) {
     if (fd < 0) return 0;
     tn_str *f = tn_slurp(fd, 0);
     if (!f) return 0;
-    const char *s = f->d, *end = f->d + f->len, *at = s;
+    char *s = f->d, *end = f->d + f->len, *at = s;
+    // Git on Windows may have written the file with \r\n: then the first line has it too, and none of them belongs to a text
+    char *first = memchr(s, '\n', (size_t)(end - s));
+    if (first && first > s && first[-1] == '\r') {
+        char *to = s;
+        for (char *x = s; x < end; x++) if (*x != '\r' || x + 1 == end || x[1] != '\n') *to++ = *x;
+        end = to;
+    }
     // the start of each header line
     const char *h = 0;
     for (const char *l = s; l < end;) {
@@ -3233,7 +3253,6 @@ static int tn_snap_read(const char *path, tn_snap_e **es) {
         const char *le = nl ? nl + 1 : end;
         if (!(le - l >= 4 && !memcmp(l, "--- ", 4))) { l = le; continue; }
         const char *ne = nl ? nl : end;
-        if (ne > l + 4 && ne[-1] == '\r') ne--;
         (*es)[k].name = tn_strndup(l + 4, (size_t)(ne - l - 4));
         // the text: up to the next header
         const char *b = le, *q = le;
@@ -3253,6 +3272,7 @@ static int tn_snap_read(const char *path, tn_snap_e **es) {
             tn_sb_add(&t, x, (size_t)(xe - x));
             x = xe;
         }
+        (*es)[k].len = t.n;
         (*es)[k++].text = t.d;
         l = q;
     }
@@ -3268,13 +3288,11 @@ static int tn_snap_write(const char *path, tn_snap_e *es, int n, const char *src
         tn_sb_s(&b, "\n--- ");
         tn_sb_s(&b, es[i].name);
         tn_sb_s(&b, "\n");
-        for (const char *x = es[i].text; *x || x == es[i].text;) {
-            const char *xn = strchr(x, '\n');
+        for (const char *x = es[i].text, *end = x + es[i].len, *next; x < end; x = next) {
+            next = memchr(x, '\n', (size_t)(end - x));
+            next = next ? next + 1 : end;
             if (*x == '\\' || !strncmp(x, "---", 3)) tn_sb_s(&b, "\\");
-            tn_sb_add(&b, x, xn ? (size_t)(xn - x + 1) : strlen(x));
-            if (!xn) break;
-            x = xn + 1;
-            if (!*x) break;
+            tn_sb_add(&b, x, (size_t)(next - x));
         }
         tn_sb_s(&b, "\n");
     }
@@ -3313,16 +3331,16 @@ static void tn_diff_line(tn_sb *d, char sign, const char *l, size_t n) {
     if (m < n) tn_sb_s(d, "...");
     tn_sb_s(d, "\"");
 }
-static int tn_lines(const char *s, const char ***ls, size_t **lens) {
-    int n = 1;
-    for (const char *p = s; *p; p++) n += *p == '\n';
+static int tn_lines(const char *s, size_t len, const char ***ls, size_t **lens) {
+    const char *end = s + len;
+    int n = 1, k = 0;
+    for (const char *p = s; p < end; p++) n += *p == '\n';
     *ls = malloc(sizeof **ls * (size_t)n);
     *lens = malloc(sizeof **lens * (size_t)n);
-    int k = 0;
     for (const char *p = s;; k++) {
-        const char *e = strchr(p, '\n');
+        const char *e = memchr(p, '\n', (size_t)(end - p));
         (*ls)[k] = p;
-        (*lens)[k] = e ? (size_t)(e - p) : strlen(p);
+        (*lens)[k] = (size_t)((e ? e : end) - p);
         if (!e) break;
         p = e + 1;
     }
@@ -3330,10 +3348,10 @@ static int tn_lines(const char *s, const char ***ls, size_t **lens) {
 }
 // The lines that differ, as a JSON array: "@@ N" before each part that differs (N: its first line in the
 // snapshot), then "-old" and "+new" lines. At most about 2000 bytes.
-static void tn_diff(tn_sb *d, const char *old, const char *now) {
+static void tn_diff(tn_sb *d, const char *old, size_t oldn, const char *now, size_t nown) {
     const char **a, **b;
     size_t *la, *lb;
-    int na = old ? tn_lines(old, &a, &la) : 0, nb = tn_lines(now, &b, &lb);
+    int na = old ? tn_lines(old, oldn, &a, &la) : 0, nb = tn_lines(now, nown, &b, &lb);
 #define TN_SAME(i, j) (la[i] == lb[j] && !memcmp(a[i], b[j], la[i]))
     int s = 0, ea = na, eb = nb;
     while (s < na && s < nb && TN_SAME(s, s)) s++;
@@ -3388,7 +3406,7 @@ TN void tn_snap(tn_str *name, tn_str *text, tn_str *at, int64_t line) {
     snprintf(srcname, sizeof srcname, "%.*s.fdg", (int)(strlen(src) > 5 ? strlen(src) - 5 : 0), src);
     const char *err = 0;
     int fresh = k == n;
-    if (!fresh && !strcmp(es[k].text, now.d)) {
+    if (!fresh && es[k].len == now.n && !memcmp(es[k].text, now.d, now.n)) {
     } else if (!fresh && mode != 1) {
         err = "differs from |; if the new value is right: fledge test --update";
     } else if (fresh && mode == 2) {
@@ -3400,6 +3418,7 @@ TN void tn_snap(tn_str *name, tn_str *text, tn_str *at, int64_t line) {
             es[n++].text = 0;
         } else free(es[k].text);
         es[k].text = tn_strndup(now.d, now.n);
+        es[k].len = now.n;
         tn_cap_path(path, 1);
         if (!tn_snap_write(path, es, n, srcname)) {
             char js[1200];
@@ -3411,7 +3430,7 @@ TN void tn_snap(tn_str *name, tn_str *text, tn_str *at, int64_t line) {
     }
     if (err) {
         tn_sb d = { 0 };
-        tn_diff(&d, k < n ? es[k].text : 0, now.d);
+        tn_diff(&d, k < n ? es[k].text : 0, k < n ? es[k].len : 0, now.d, now.n);
         char js[300], why[400];
         tn_json_str(js, sizeof js, nm, (int64_t)strlen(nm));
         snprintf(why, sizeof why, "%.*s%s%s", (int)(strchr(err, '|') - err), err, shown, strchr(err, '|') + 1);
@@ -5890,6 +5909,11 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
             tn_use(s);
             void *q = tn_map_put_rs(r, k, d[i + 1], s->f > TN_FREES_ON ? s : 0);
             tn_unuse(s);
+            if (d[i + 3]) { // the box of a value struct or a 128-bit number
+                *(void **)q = tn_alloc_in(s, d[i + 3]);
+                memcpy(*(void **)q, (void *)x->val, (size_t)d[i + 3]);
+                continue;
+            }
             *(void **)q = tn_made_v(s, (void *)x->val, d, d[i + 2]);
         }
         return r;
@@ -6037,8 +6061,14 @@ TN tn_arr *tn_range(int64_t a, int64_t b, int64_t line) {
     return r;
 }
 TN void tn_reverse(tn_arr *a, int64_t size) {
-    char *p = a->p, *q = p + (int64_t)a->len * size, x[256]; // items have at most 256 bytes (src/values.rs)
-    if (a->len > 1) while ((q -= size) > p) { tn_move(x, p, size); tn_move(p, q, size); tn_move(q, x, size); p += size; }
+    char *p = a->p, *q = p + (int64_t)a->len * size, x[256];
+    if (a->len > 1) while ((q -= size) > p) {
+        for (int64_t i = 0, n; i < size; i += n) { // a value struct may be larger than x
+            n = size - i < (int64_t)sizeof x ? size - i : (int64_t)sizeof x;
+            tn_move(x, p + i, n); tn_move(p + i, q + i, n); tn_move(q + i, x, n);
+        }
+        p += size;
+    }
 }
 TN tn_arr *tn_unique(tn_arr *a, int64_t kind, int64_t line) {
     tn_map *m = tn_map_new(0);
@@ -6344,7 +6374,7 @@ TN const char *tn_guarded(void (*f)(void *), void *arg) {
     tn_doing w = {{0}, {0}}, *volatile outer = tn_doing_now, *volatile mine = &w;
     volatile int held = tn_held_now();
     volatile int64_t dels = tn_del_open(); // the caller frees what the call makes: no `delete` after it finds places there
-    if (sigsetjmp(j, 0)) { tn_guard = before; tn_caught(); tn_unlock_to(held); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); tn_del_close(dels); return tn_err; }
+    if (sigsetjmp(j, 0)) { tn_guard = before; tn_caught(); tn_unlock_to(held); tn_sides_back(sides); tn_doing_now = outer; mine->failed = 1; tn_work_end(mine); tn_del_close(dels); return tn_err; }
     tn_guard = &j;
     tn_doing_now = &w;
     f(arg);
@@ -7427,6 +7457,7 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
         tn_sides_back(sides);
         char *e = strdup(tn_err);
         tn_doing_now = outer;
+        mine->failed = 1;
         tn_work_end(mine);
         if (!e) tn_panic(10, 0, 0, 0);
         return e;

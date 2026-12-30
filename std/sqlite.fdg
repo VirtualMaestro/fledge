@@ -16,6 +16,7 @@ struct Db {
 
 // Opens the database file at path, making it if needed; ":memory:" is a database in memory only.
 fn open(path: str) -> Db! {
+	if contains(path, chr(0)) { fail("sqlite: a path with a zero byte") }
 	let out: [ptr] = [core.null()]
 	core.allow(path)
 	// SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX: one work at a time uses the
@@ -71,10 +72,12 @@ fn enter(db: Db, ms: long) -> str {
 
 const CLOSED = 2
 const LOCKED = 3
+const LEFT = 4 // only in Rows.bad
 
 fn refused(db: Db, code: int) -> str {
 	if code==CLOSED { return "sqlite: the database "+db.path+" is closed (by close, or the handler or task that opened it is over: sqlite.keep(db) keeps it)" }
 	if code==LOCKED { return "sqlite: the database "+db.path+" is locked: other work has had a transaction open for 5 seconds" }
+	if code==LEFT { return "sqlite: a query of "+db.path+" is over: the task or handler that began it ended with a runtime error" }
 	return ""
 }
 
@@ -119,6 +122,7 @@ fn run(db: Db, sql: str, values: [Value]) -> long! {
 fn run_now(db: Db, sql: str, values: [Value]) -> long! {
 	let h = core.db_handle(db.d)
 	if len(values)==0&&!core.blank_after_first(sql) {
+		if contains(sql, chr(0)) { fail("sqlite: a zero byte in the SQL: "+sql) }
 		if core.sqlite3_exec(h, sql, core.null(), core.null(), core.null())!=0 { fail(core.err(db, sql)) }
 		return core.sqlite3_changes64(h)
 	}
@@ -181,7 +185,7 @@ struct Rows {
 	// the running statement (std/sqlite.c); gen tells a query that has ended
 	r: ptr
 	gen: long
-	// what went wrong, for err: 0 nothing, CLOSED, LOCKED or 1, with SQLite's text in the first len bytes of text.
+	// what went wrong, for err: 0 nothing, CLOSED, LOCKED, LEFT or 1, with SQLite's text in the first len bytes of text.
 	// next must store only numbers (spec/streams.md).
 	bad: int
 	text: [u8]
@@ -201,7 +205,7 @@ fn query_now(db: Db, sql: str, values: [Value]) -> Rows! {
 	let st = core.stmt(db, sql)?
 	core.bind(db, st, sql, values)?
 	core.cache_take(core.db_cache(db.d), sql, long(len(sql)))
-	let r = core.rows_new(st)
+	let r = core.rows_new(st, db.d, db.gen)
 	if core.is_null(r) {
 		core.sqlite3_finalize(st)
 		fail("sqlite: out of memory in: "+sql)
@@ -214,13 +218,17 @@ fn query_now(db: Db, sql: str, values: [Value]) -> Rows! {
 
 // The next row of a query, its columns in the order of the SELECT; none at the end or after an error (err).
 fn next(q: Rows) -> [Value]? {
-	if core.is_null(core.rows_st(q.r, q.gen, false)) { return none }
+	if core.is_null(core.rows_st(q.r, q.gen, false)) {
+		if core.rows_left(q.r, q.gen) { q.bad = LEFT }
+		return none
+	}
 	let e = enter_code(q.db, WAIT)
 	if e!=0 {
 		q.bad = e
 		return none
 	}
 	let st = core.rows_st(q.r, q.gen, false) // another thread may have ended it meanwhile
+	if core.is_null(st)&&core.rows_left(q.r, q.gen) { q.bad = LEFT }
 	let r = match core.is_null(st) { true => core.DONE, _ => core.sqlite3_step(st) }
 	if r==core.ROW {
 		// made here and not in a function between enter and leave: such a row would be copied once more

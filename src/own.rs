@@ -10,8 +10,9 @@
 //! The backends ask `Keep` at three places: the loop (enter, reset per round, exit), each store, each push.
 use crate::ast::*;
 use crate::names::Quickly;
-use crate::fast::{match_of, Ids, blocks, chain, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
+use crate::fast::{match_of, Ids, blocks, chain, declared, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 /// Expose a leading text update to the usual loop analysis. The helper
 /// selects one reference from a local collection and updates its field.
@@ -624,7 +625,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     } else {
         w.born_outer(f, &own);
     }
-    w.moved = w.sites.iter().filter(|s| s.call.is_none() && var(s.value).is_some_and(|v| !w.born.contains(&v)) && ends(p, &facts.values, f, s.value, unsafe { &*s.stmt })).map(|s| s.value as *const Expr).collect();
+    w.moved = w.sites.iter().filter(|s| s.call.is_none() && !w.born.iter().any(|v| stores(s.value, *v)) && ends(p, &facts.values, f, s.value)).map(|s| s.value as *const Expr).collect();
     // candidates: loops that only keep through stores, and make something else that can be freed
     let mut keep: Vec<*const Stmt> = vec![];
     fn split_loops(b: &[Stmt], out: &mut HashSet<*const Stmt>) {
@@ -767,19 +768,12 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
     // `let b = [..]` for the one store that takes it: made in the caller's arena (`Walk::born_outer`)
     let within = within(f);
     let tops: HashSet<usize> = born_lets(p, values, f).into_iter().map(|(v, ..)| v).collect();
-    fn root(e: &Expr) -> Option<usize> {
-        match &e.k {
-            EK::Var(_, x) => Some(*x),
-            EK::Field(x, ..) | EK::Index(x, _) => root(x),
-            _ => None,
-        }
-    }
     let good = sites.iter().all(|(s, place, whole, value, key, boxed)| {
         // the data of such a b is the caller's: what goes into it must be fit for the caller's arena
         let born = root(place).is_some_and(|v| tops.contains(&v));
         let mine = !born && (*whole || var(place).is_some_and(|v| own.contains(&v)) || young(place));
         // a value that a call made new (`made`), or a variable that ends here, moves to the caller's arena (tn_keep_made)
-        let ok = |e: &Expr| strict(e, values) || within.contains_key(&(*s as *const Stmt)) || ends(p, values, f, e, s) || new_value(p, values, e, 0) && movable(p, values, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
+        let ok = |e: &Expr| strict(e, values) || within.contains_key(&(*s as *const Stmt)) || ends(p, values, f, e) || new_value(p, values, e, 0) && movable(p, values, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
         if mine {
             return true;
         }
@@ -967,6 +961,23 @@ pub fn seen(b: &[Stmt], trust: &[usize]) -> bool {
     walk(b, &mut at);
     at.sort_unstable();
     trust.iter().all(|a| at.binary_search(a).is_ok())
+}
+/// The variable at the start of a place, `v` in `v.items[i].name`
+fn root(e: &Expr) -> Option<usize> {
+    match &e.k {
+        EK::Var(_, x) => Some(*x),
+        EK::Field(x, ..) | EK::Index(x, _) => root(x),
+        _ => None,
+    }
+}
+/// Does a call of built-in b with arguments a only read numbers and texts out of a[0]? `sum(rows, row => stash(w, row))` gives
+/// the items to a function, which may keep them.
+fn only_reads(b: &B, a: &[Expr], values: &Vals) -> bool {
+    match b {
+        B::Len | B::Join | B::Contains | B::Has => true,
+        B::Sum => a.len() == 1 || matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)),
+        _ => false,
+    }
 }
 /// `push(a, x)` and `insert(a, i, x)`: a and x
 fn pushed(e: &Expr) -> Option<(&Expr, &Expr)> {
@@ -1657,7 +1668,10 @@ impl<'a> Origins<'a> {
         fn expr<'a>(e: &'a Expr, w: &mut Origins<'a>) {
             match &e.k {
                 EK::Fun(v, _) => w.hidden.extend(v.iter().map(|v| v.2)),
-                EK::Match(m) => w.hidden.extend(m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1)),
+                EK::Match(m) => {
+                    w.hidden.extend(m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1));
+                    w.hidden.extend(declared(m));
+                }
                 _ => {}
             }
             parts(e, &mut |x| expr(x, w));
@@ -2229,8 +2243,11 @@ impl<'a> Walk<'a> {
         if let SK::Return(v) = &s.k {
             self.returns.push((s, around.clone(), v.as_ref()));
         }
+        let cond = matches!(s.k, SK::While(..)).then_some(s as *const Stmt); // a while condition runs in each round
+        let inner: Vec<_> = around.iter().copied().chain(cond).collect();
         for (e, _) in exprs(s) {
             self.take(e, s, around);
+            self.hidden(e, &inner);
         }
         match &s.k {
             SK::Let(_, _, _, changes, _, e, id) if !changes || !self.set.contains(id) && !scalar(&e.ty) && !self.p.is_value(&e.ty) => {
@@ -2281,6 +2298,20 @@ impl<'a> Walk<'a> {
         for b in blocks(s) {
             self.block(b, around);
         }
+    }
+    /// The names in a match inside an expression are of the round, like a `let` in the body: `any(q, x => stash(w, x))` of a
+    /// stream gives new items to stash. A pattern takes its names out of the value that it looks at
+    fn hidden(&mut self, e: &'a Expr, around: &[*const Stmt]) {
+        if let EK::Match(m) = &e.k {
+            let binds: Vec<_> = m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1).collect();
+            self.binds.extend(binds.iter().map(|v| (*v, &m.on)));
+            for v in binds.into_iter().chain(declared(m)) {
+                if self.decl.insert(v, around.to_vec()).is_some() {
+                    self.twice.insert(v);
+                }
+            }
+        }
+        parts(e, &mut |x| self.hidden(x, around));
     }
     fn calls(&mut self, s: &'a Stmt, e: &'a Expr, around: &[*const Stmt]) {
         if let EK::Call(_, _, a, Callee::User(f)) = &e.k {
@@ -2393,14 +2424,13 @@ impl<'a> Walk<'a> {
                 }
                 let mut at = self.sites.iter().filter(|s| stores(s.value, *v));
                 let Some(site) = at.next() else { return false };
-                let mut n = HashMap::new();
-                count(site.value, &mut n);
                 let Some(body) = loops.iter().find(|l| Some(&l.0) == around.last()).and_then(|l| block_of(l.2, *s)) else { return false };
                 let place = |x: &Stmt| body.iter().position(|y| std::ptr::eq(x, y));
                 let order = place(s).zip(body.iter().position(|y| std::ptr::eq(site.stmt, y)));
-                if at.next().is_some() || n.get(v) != Some(&1) || !only_used(&f.body, *v, &[site.stmt], self.facts.values()) {
+                if at.next().is_some() || !stores_once(site.value, *v, self.facts.values()) || !only_used(&f.body, *v, &[site.stmt], self.facts.values()) {
                     return false;
                 }
+                if called(site.value, self.facts.values()) && ends(self.p, self.facts.values(), f, site.value) { return false; }
                 if order.is_some_and(|(a, b)| a < b) { return true; }
                 // let x = pop(a); if cond { push(b, x) }. Keep the evaluation order. Only
                 // this push can see x. When skipped, its false arm drops x instead.
@@ -2408,7 +2438,7 @@ impl<'a> Walk<'a> {
                 let Some(next) = place(s).and_then(|i| body.get(i + 1)) else { return false };
                 let SK::If(_, yes, no) = &next.k else { return false };
                 if !no.is_empty() || yes.len() != 1 || !std::ptr::eq(site.stmt, &yes[0]) { return false; }
-                n.clear();
+                let mut n = HashMap::new();
                 reads(body, &mut n);
                 if n.get(v) != Some(&1) { return false; }
                 branch = Some(next as *const Stmt);
@@ -2550,12 +2580,16 @@ impl<'a> Walk<'a> {
     }
     /// Does a round replace a value in older data that it may free (see `frees`)? Then it needs the side arena
     /// even when it makes nothing else.
-    /// Notes each `pop` and `remove` of the expression, but not those of an inline function, whose variables are its own
+    /// Notes each `pop` and `remove` of the expression, but not those of an inline function
+    /// or of a block in a match, whose variables are their own
     fn take(&mut self, e: &'a Expr, s: &'a Stmt, around: &[*const Stmt]) {
         if let (Some(_), EK::Call(_, _, a, _)) = (taken(e), &e.k) {
             self.takes.push(Site { stmt: s, once: None, push: None, call: None, args: vec![], lent: vec![], around: around.to_vec(), root: var(&a[0]), whole: false, into: Some(&a[0]), value: e, key: None, boxed: false, text: false, place: None });
         }
-        if !matches!(e.k, EK::Fun(..)) {
+        if let EK::Match(m) = &e.k {
+            self.take(&m.on, s, around);
+            m.arms.iter().filter_map(|a| a.value.as_ref()).for_each(|x| self.take(x, s, around));
+        } else if !matches!(e.k, EK::Fun(..)) {
             let mut v = vec![];
             parts(e, &mut |x| v.push(x));
             v.into_iter().for_each(|x| self.take(x, s, around));
@@ -2831,10 +2865,8 @@ fn born_let<'a>(p: &Prog, values: &Vals, f: &Func, s: &Stmt, rest: &'a [Stmt]) -
         SK::Expr(e) => pushed(e)?,
         _ => return None,
     };
-    let mut n = HashMap::new();
-    count(value, &mut n);
     let keyed = matches!(&place.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
-    (n.get(v) == Some(&1) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &[at], values)).then_some((*v, at))
+    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &[at], values) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
 }
 /// How often each variable is named in an expression, also in the blocks in it: `map` or `count` of a stream is a match
 /// with a loop.
@@ -2858,13 +2890,6 @@ fn reads(b: &[Stmt], n: &mut HashMap<usize, usize>) {
 /// read out of its data, something is stored or pushed into its data (a site of its own), or one of a few built-ins that
 /// only read or reorder its items? So no other name, function, closure, parallel part or second place gets its data.
 fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
-    fn root(e: &Expr) -> Option<usize> {
-        match &e.k {
-            EK::Var(_, x) => Some(*x),
-            EK::Field(x, ..) | EK::Index(x, _) => root(x),
-            _ => None,
-        }
-    }
     /// the indices of a place
     fn inside(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals) -> bool {
         match &e.k {
@@ -2884,9 +2909,7 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
             EK::Var(_, x) => *x != v,
             EK::Field(..) | EK::Index(..) if mine(e) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, at, values),
             EK::Fun(..) => none(e, v),
-            // `sum(rows, row => stash(w, row))` gives the items to a function, which may keep them
-            EK::Call(_, _, a, Callee::Builtin(B::Sum)) if a.len() > 1 && mine(&a[0]) && !matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) => false,
-            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push | B::Insert | B::Join | B::Contains | B::Has | B::Sum | B::Sort | B::Reverse)) => {
+            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) || matches!(b, B::Push | B::Insert | B::Sort | B::Reverse) => {
                 a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values) } else { uses(x, v, at, values) })
             }
             _ => {
@@ -2909,7 +2932,8 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
                 EK::Call(_, _, a, Callee::Builtin(B::Insert)) => none(&a[0], v) && none(&a[1], v),
                 _ => false,
             },
-            SK::Return(Some(_)) if here(s) => true, // it holds v once (`alone`)
+            SK::Return(Some(_)) if here(s) => true, // it stores v once (`stores_once`)
+            SK::Let(..) if here(s) => true, // `moves_out` and `born` ask the same of it
             _ if here(s) => false,
             // plain items and texts are read out of the data
             SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) && inside(a, v, at, values),
@@ -2920,6 +2944,26 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
     })
 }
 
+/// Is variable v not named in a block?
+fn unused(b: &[Stmt], v: usize) -> bool {
+    let mut n = HashMap::new();
+    reads(b, &mut n);
+    !n.contains_key(&v)
+}
+/// Does nothing use variable v after statement `at` of the body b? None: `at` is not in b. After it comes what follows in
+/// its blocks, and in a loop around it the next round.
+fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool) -> Option<bool> {
+    for (i, s) in b.iter().enumerate() {
+        if std::ptr::eq(s, at) {
+            return Some(declared && unused(&b[i + 1..], v));
+        }
+        if let Some(ok) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared)) {
+            return Some(ok && (!declared || matches!(s.k, SK::If(..) | SK::Match(_)) && unused(&b[i + 1..], v)));
+        }
+        declared |= matches!(s.k, SK::Let(.., x) if x == v);
+    }
+    None
+}
 /// Has the value of variable `v` of `f` no other name and no part that something else has, up to the statements `at`, which
 /// store or return it? Its only `let` makes it, only new values go into it, and it is used only as `only_used` says.
 fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth: usize) -> bool {
@@ -2931,46 +2975,69 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
         }
     }
-    fn root(e: &Expr) -> Option<usize> {
-        match &e.k {
-            EK::Var(_, x) => Some(*x),
-            EK::Field(x, ..) | EK::Index(x, _) => root(x),
-            _ => None,
-        }
-    }
     let new = |e: &Expr| strict(e, values) || new_value(p, values, e, depth + 1);
     let mut made = vec![];
     lets(&f.body, v, &mut made);
     let [e] = made[..] else { return false };
-    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !new(e) || !only_used(&f.body, v, at, values) {
+    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !parts_new(p, values, f, e, depth + 1) || !only_used(&f.body, v, at, values) {
         return false;
     }
     let mut stores = vec![];
     collect(&f.body, &mut stores);
     stores.iter().filter(|(_, place, whole, ..)| !*whole && root(place) == Some(v)).all(|(.., value, _, _)| new(value))
 }
-/// Is `e`, which statement `at` of `f` stores, a variable that is `alone` and that nothing uses after it? Then its value moves.
-fn ends(p: &Prog, values: &Vals, f: &Func, e: &Expr, at: &Stmt) -> bool {
-    fn unused(b: &[Stmt], v: usize) -> bool {
-        let mut n = HashMap::new();
-        reads(b, &mut n);
-        !n.contains_key(&v)
-    }
-    // None: `at` is not in b. After it comes what follows in its blocks, and in a loop around it the next round
-    fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool) -> Option<bool> {
-        for (i, s) in b.iter().enumerate() {
-            if std::ptr::eq(s, at) {
-                return Some(declared && unused(&b[i + 1..], v));
-            }
-            if let Some(ok) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared)) {
-                return Some(ok && (!declared || matches!(s.k, SK::If(..) | SK::Match(_)) && unused(&b[i + 1..], v)));
-            }
-            declared |= matches!(s.k, SK::Let(.., x) if x == v);
+/// Is every statement that stores, returns or names the value of variable `v` of `f` the last one to use it (each in a
+/// branch of its own if there are more), and is v `alone` up to there? Then its value moves.
+fn moves_out(p: &Prog, values: &Vals, f: &Func, v: usize, depth: usize) -> bool {
+    fn find<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<(&'a Stmt, &'a Expr)>) {
+        for s in b {
+            let value = match &s.k {
+                SK::Let(.., e, _) | SK::Assign(_, _, e) | SK::Return(Some(e)) => Some(e),
+                SK::Expr(e) => pushed(e).map(|(_, x)| x),
+                _ => None,
+            };
+            out.extend(value.filter(|e| stores(e, v)).map(|e| (s, e)));
+            blocks(s).into_iter().for_each(|b| find(b, v, out));
         }
-        None
     }
-    let Some(v) = var(e) else { return false };
-    after(&f.body, v, at, false) == Some(true) && alone(p, values, f, v, &[at], 0)
+    let mut sites = vec![];
+    find(&f.body, v, &mut sites);
+    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, false) == Some(true);
+    let at: Vec<*const Stmt> = sites.iter().map(|(s, _)| *s as *const Stmt).collect();
+    depth <= 20 && !sites.is_empty() && sites.iter().all(|(s, e)| stores_once(e, v, values) && last(s)) && alone(p, values, f, v, &at, depth)
+}
+/// Is `e` new with all its parts: literals of what a call made (`new_value`) and of variables that end there (`moves_out`)?
+fn parts_new(p: &Prog, values: &Vals, f: &Func, e: &Expr, depth: usize) -> bool {
+    match &e.k {
+        _ if strict(e, values) => true,
+        EK::Struct(_, a) => a.iter().all(|i| parts_new(p, values, f, &i.val, depth)),
+        EK::Array(a) | EK::Variant(_, _, a) => a.iter().all(|x| parts_new(p, values, f, x, depth)),
+        EK::Var(_, v) => moves_out(p, values, f, *v, depth + 1),
+        _ => new_value(p, values, e, depth),
+    }
+}
+/// Does `e`, which a statement of `f` stores, have a variable in it, and does all of it move with the store?
+fn ends(p: &Prog, values: &Vals, f: &Func, e: &Expr) -> bool {
+    named(e) && movable(p, values, &e.ty) && parts_new(p, values, f, e, 0)
+}
+/// Does storing `e` store the value of a variable?
+fn named(e: &Expr) -> bool {
+    match &e.k {
+        EK::Var(..) => true,
+        EK::Struct(_, a) => a.iter().any(|i| named(&i.val)),
+        EK::Array(a) | EK::Variant(_, _, a) => a.iter().any(named),
+        _ => false,
+    }
+}
+/// Is there a part in the literal `e` that a call made? It must move, so the variables in the literal do too (`ends`), and
+/// are not made in the older arena from the start.
+fn called(e: &Expr, values: &Vals) -> bool {
+    match &e.k {
+        EK::Var(..) => false,
+        EK::Struct(_, a) => a.iter().any(|i| called(&i.val, values)),
+        EK::Array(a) | EK::Variant(_, _, a) => a.iter().any(|x| called(x, values)),
+        _ => !strict(e, values),
+    }
 }
 /// `Seconds::once`, for hot reload (hot.rs)
 pub fn once(p: &Prog, facts: &Facts) -> HashSet<String> {
@@ -2984,39 +3051,79 @@ pub fn relied_on(p: &Prog, facts: &Facts, g: usize) -> (Vec<String>, bool) {
     items.dedup();
     (items, gives_new(p, facts.values(), g, 0))
 }
+/// The answers of `gives_new` so far, by function and depth: one that calls itself in many places is looked into once.
+pub type Known = Arc<Mutex<HashMap<(usize, usize), bool>>>;
 /// Does every `return` of function `g` give a value that this call made, with no part that something else has?
 fn gives_new(p: &Prog, values: &Vals, g: usize, depth: usize) -> bool {
-    fn all<'a>(b: &'a [Stmt], out: &mut Vec<(&'a Stmt, &'a Expr)>) {
+    fn all<'a>(b: &'a [Stmt], out: &mut Vec<&'a Expr>) {
         for s in b {
             if let SK::Return(Some(e)) = &s.k {
-                out.push((s, e));
+                out.push(e);
             }
             blocks(s).into_iter().for_each(|b| all(b, out));
         }
     }
-    fn new(p: &Prog, values: &Vals, f: &Func, e: &Expr, returns: &[(&Stmt, &Expr)], depth: usize) -> bool {
-        match &e.k {
-            _ if strict(e, values) => true,
-            EK::Struct(_, v) => v.iter().all(|i| new(p, values, f, &i.val, returns, depth)),
-            EK::Array(v) | EK::Variant(_, _, v) => v.iter().all(|x| new(p, values, f, x, returns, depth)),
-            EK::Var(_, v) => {
-                let mut at: Vec<*const Stmt> = vec![];
-                returns.iter().all(|(s, e)| {
-                    let mut n = HashMap::new();
-                    count(e, &mut n);
-                    if n.contains_key(v) { at.push(*s); }
-                    n.get(v).is_none_or(|n| *n == 1 && stores(e, *v))
-                }) && alone(p, values, f, *v, &at, depth)
-            }
-            _ => new_value(p, values, e, depth + 1),
-        }
+    if let Some(x) = values.4.lock().unwrap().get(&(g, depth)) {
+        return *x;
     }
     let f = &p.funcs[g];
     let mut returns = vec![];
     all(&f.body, &mut returns);
-    f.ext.is_none() && !returns.is_empty() && returns.iter().all(|(_, e)| new(p, values, f, e, &returns, depth))
+    let x = f.ext.is_none() && !returns.is_empty() && returns.iter().all(|e| parts_new(p, values, f, e, depth));
+    values.4.lock().unwrap().insert((g, depth), x);
+    x
 }
 
+/// Does storing `e` store the value of variable `v` in one place, and is v named in it otherwise only to read a number,
+/// text or other plain value out of its data (`Room { size: len(tiles), tiles: tiles }`)?
+fn stores_once(e: &Expr, v: usize, values: &Vals) -> bool {
+    /// the indices of a place
+    fn inside(e: &Expr, v: usize, values: &Vals) -> bool {
+        match &e.k {
+            EK::Field(x, ..) => inside(x, v, values),
+            EK::Index(x, i) => inside(x, v, values) && only_read(i, v, values),
+            _ => true,
+        }
+    }
+    fn only_read(e: &Expr, v: usize, values: &Vals) -> bool {
+        let mut n = HashMap::new();
+        count(e, &mut n);
+        if !n.contains_key(&v) {
+            return true;
+        }
+        match &e.k {
+            EK::Var(..) | EK::Fun(..) | EK::Closure(..) | EK::Match(_) => false,
+            EK::Field(..) | EK::Index(..) if root(e) == Some(v) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, values),
+            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) && root(&a[0]) == Some(v) => {
+                inside(&a[0], v, values) && a[1..].iter().all(|x| only_read(x, v, values))
+            }
+            _ => {
+                let mut ok = true;
+                parts(e, &mut |x| ok &= only_read(x, v, values));
+                ok
+            }
+        }
+    }
+    fn go(e: &Expr, v: usize, values: &Vals, n: &mut usize) -> bool {
+        match &e.k {
+            EK::Var(_, x) => {
+                *n += usize::from(*x == v);
+                true
+            }
+            EK::Struct(_, a) => a.iter().all(|i| go(&i.val, v, values, n)),
+            EK::Array(a) | EK::Variant(_, _, a) => a.iter().all(|x| go(x, v, values, n)),
+            EK::Map(a) => a.iter().all(|(x, y)| go(x, v, values, n) && go(y, v, values, n)),
+            EK::Match(m) => {
+                let mut bodies = HashMap::new();
+                m.arms.iter().for_each(|a| reads(&a.body, &mut bodies));
+                !bodies.contains_key(&v) && go(&m.on, v, values, n) && m.arms.iter().all(|a| a.value.as_ref().is_none_or(|x| go(x, v, values, n)))
+            }
+            _ => only_read(e, v, values),
+        }
+    }
+    let mut n = 0;
+    go(e, v, values, &mut n) && n == 1
+}
 /// Does storing `e` store the value of variable `v`?
 fn stores(e: &Expr, v: usize) -> bool {
     match &e.k {
@@ -3069,8 +3176,8 @@ fn movable(p: &Prog, values: &Vals, t: &Ty) -> bool {
         }
         match t {
             Ty::Arr(x) => go(p, values, x, seen),
-            // boxes of map values and unsigned keys are not in the shape
-            Ty::Map(k, x) => **k != Ty::U64 && !x.is_128() && !p.is_value(x) && go(p, values, k, seen) && go(p, values, x, seen),
+            // unsigned keys are not in the shape
+            Ty::Map(k, x) => **k != Ty::U64 && go(p, values, k, seen) && go(p, values, x, seen),
             Ty::Struct(s) => p.structs[*s].tys.iter().all(|x| go(p, values, x, seen)),
             Ty::Enum(e, 0) => p.enums[*e].variants.iter().all(|v| v.tys.iter().all(|x| go(p, values, x, seen))),
             Ty::Fn(..) => fixed_fn(values, t),

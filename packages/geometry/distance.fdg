@@ -244,7 +244,11 @@ fn inside(s: Surface, x, y, z: f64) -> bool? {
 		let turns = _crossings(s, x, y, z, axis)
 		if turns<_UNSURE { return turns!=0 }
 	}
-	return _surrounded(s, x, y, z)
+	if let within = _surrounded(s, x, y, z) { return within }
+	// so near to a face that only rounding keeps it off: the angles say nothing there, and either answer will do
+	var size = abs(x)+abs(y)+abs(z)
+	for i in 0..6 { size += abs(s.bounds[i]) }
+	return squared(s, x, y, z, FAR)<=size*size*1e-28 ? false : none
 }
 
 const _UNSURE = 1<<40
@@ -542,6 +546,23 @@ fn _torus(points: [f64], corners: [int], x, big, small: f64, nu, nv: int) {
 			let c = base+(i+1)%nu*nv+(j+1)%nv
 			for p in [a, b, c, a, c, base+i*nv+(j+1)%nv] { push(corners, p) }
 		}
+	}
+}
+
+test "points of a grid that only rounding keeps off a face" {
+	for wide in [0.3, 0.6, 0.7, 1.2, 100.3, 0.0003] {
+		let points: [f64] = []
+		let corners: [int] = []
+		_box(points, corners, wide, wide, wide, wide, false)
+		let step = wide<0.001 ? 0.0001 : 0.1 // 3*0.1 is not 0.3
+		if let s = surface(points, corners) {
+			let g = Grid { x: -step, y: -step, z: -step, step: step, nx: 16, ny: 16, nz: 16, near: 0.0, most: 1<<30 }
+			if let all = grid(s, g) {
+				for i in 0..len(all) {
+					assert all[i]==f32(signed(s, g.x+f64(i%16)*step, g.y+f64(i/16%16)*step, g.z+f64(i/256)*step)??99.0)
+				}
+			} else { assert false }
+		} else { assert false }
 	}
 }
 

@@ -303,6 +303,7 @@ fn migrate_float(files: &[std::ffi::OsString]) {
 }
 
 fn main() {
+    fledge::quiet_output();
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
         println!("{}", version());
@@ -630,6 +631,9 @@ fn main() {
     if cmd != "check" && !prog.native.js.is_empty() && target.as_deref().and_then(wasm::parse).is_none_or(|k| k == wasm::Kind::Wasi) {
         let names: Vec<&str> = prog.native.js.iter().map(|j| j.0.as_str()).collect();
         fail("FDG0017", format!("this program links JavaScript ({}): build it with `fledge build --target wasm32-browser` and run the .mjs in a page or node", names.join(", ")));
+    }
+    if matches!(cmd, "run" | "build") && hot.is_none() {
+        prog.leave_tests();
     }
     // Keep actual calls visible to reload, tracing, profiling and coverage.
     if matches!(cmd, "run" | "build" | "test") && hot.is_none() && !fledge::trace()

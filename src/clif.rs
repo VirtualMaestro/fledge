@@ -702,13 +702,14 @@ fn field_leaves(p: &Prog, s: usize, f: usize) -> std::ops::Range<usize> {
 }
 
 /// Where a value struct is: in variables, or in memory that may move (an item of an array, found again with its
-/// checked index; offset in the item, type of the item), or in memory that stays (a field of a shared struct, a
-/// value in a map).
+/// checked index; offset in the item, type of the item), or in memory that stays (a field of a shared struct), or in a
+/// map (map, key, type of the key, the value found; offset in the value).
 #[derive(Clone)]
 enum Place {
     Vars(Vec<Variable>),
     Item(Value, Value, i32, Ty),
     Mem(Mem, Value, i32),
+    Entry(Value, Value, Ty, Value, i32),
 }
 
 /// Kinds of memory that never overlap, so that writing an item does not make Cranelift reload a length.
@@ -1481,6 +1482,11 @@ impl<'a> G<'_, 'a> {
     /// A struct whose field is read or written: one that `delete` may have freed is checked first (src/delete.rs).
     fn object(&mut self, x: &'a Expr) -> Value {
         let v = self.expr(x);
+        self.alive(x, v);
+        v
+    }
+    /// Stops when the object `v`, the value of `x`, was deleted.
+    fn alive(&mut self, x: &Expr, v: Value) {
         if let Ty::Struct(s) = x.ty {
             if let Some(off) = self.p.mark_at(s, true) {
                 let mark = self.load(Mem::Field, types::I32, v, off as i32 + 4);
@@ -1488,7 +1494,6 @@ impl<'a> G<'_, 'a> {
                 self.guard(gone, 35, x.sp.line, None, None);
             }
         }
-        v
     }
     /// The arena that `to` stands for, or null: the current one
     fn side(&mut self, to: Option<Target>) -> Value {
@@ -1736,14 +1741,18 @@ impl<'a> G<'_, 'a> {
             false => {
                 // a leaf has the type that reading the field gives, which may be narrower than `e`
                 let v = self.stored(e, t);
-                let want = ct(&t.val());
-                let have = self.b.func.dfg.value_type(v);
-                vec![match (have.is_int() && want.is_int(), have.bits().cmp(&want.bits())) {
-                    (true, std::cmp::Ordering::Greater) => self.b.ins().ireduce(want, v),
-                    (true, std::cmp::Ordering::Less) => self.b.ins().uextend(want, v),
-                    _ => v,
-                }]
+                vec![self.narrowed(v, t)]
             }
+        }
+    }
+    /// `v` in the register type of a `t`, in which it fits: a long may be stored in a u16, for one.
+    fn narrowed(&mut self, v: Value, t: &Ty) -> Value {
+        let want = ct(&t.val());
+        let have = self.b.func.dfg.value_type(v);
+        match (have.is_int() && want.is_int(), have.bits().cmp(&want.bits())) {
+            (true, std::cmp::Ordering::Greater) => self.b.ins().ireduce(want, v),
+            (true, std::cmp::Ordering::Less) => self.b.ins().uextend(want, v),
+            _ => v,
         }
     }
     /// Find a place to assign to; see `Place`.
@@ -1766,7 +1775,7 @@ impl<'a> G<'_, 'a> {
                 let kv = self.expr(k);
                 let p = self.map_at(m, kv, &k.ty, e.sp.line);
                 let b = self.load(Mem::Item, I, p, 0);
-                Place::Mem(Mem::Item, b, 0)
+                Place::Entry(m, kv, k.ty.clone(), b, 0)
             }
             EK::Index(a, i) => {
                 let t = self.p.place(e).clone();
@@ -1785,6 +1794,34 @@ impl<'a> G<'_, 'a> {
             Place::Vars(v) => Place::Vars(v[field_leaves(self.p, s, f)].to_vec()),
             Place::Item(a, i, o, t) => Place::Item(a, i, o + off, t),
             Place::Mem(m, p, o) => Place::Mem(m, p, o + off),
+            Place::Entry(m, k, t, b, o) => Place::Entry(m, k, t, b, o + off),
+        }
+    }
+    /// The place `pl` of `l` after `r` ran, which may have removed the item or the key, put another value there, or
+    /// deleted the object.
+    fn again(&mut self, pl: Place, l: &Expr, r: &Expr, line: usize) -> Place {
+        match pl {
+            Place::Mem(m, p, o) if !r.is_quiet(self.p) => {
+                let mut l = l;
+                while let EK::Field(x, ..) = &l.k {
+                    if self.p.value(&x.ty).is_none() {
+                        self.alive(x, p);
+                        break;
+                    }
+                    l = x;
+                }
+                Place::Mem(m, p, o)
+            }
+            Place::Item(a, i, o, t) if !r.is_quiet(self.p) => {
+                let i = self.index(Mem::Header, a, i, line);
+                Place::Item(a, i, o, t)
+            }
+            Place::Entry(m, k, t, _, o) if !r.is_quiet(self.p) => {
+                let p = self.map_at(m, k, &t, line);
+                let b = self.load(Mem::Item, I, p, 0);
+                Place::Entry(m, k, t, b, o)
+            }
+            pl => pl,
         }
     }
     /// Memory of a place, found again for an item.
@@ -1795,6 +1832,7 @@ impl<'a> G<'_, 'a> {
                 (Mem::Item, p, *o)
             }
             Place::Mem(m, p, o) => (*m, *p, *o),
+            Place::Entry(_, _, _, b, o) => (Mem::Item, *b, *o),
             Place::Vars(_) => unreachable!(),
         }
     }
@@ -2105,8 +2143,8 @@ impl<'a> G<'_, 'a> {
                         }
                         self.b.def_var(self.vars[*id], v);
                     }
-                    EK::Field(x, _, _, i) => {
-                        let x = self.object(x);
+                    EK::Field(of, _, _, i) => {
+                        let x = self.object(of);
                         let (off, t) = self.field(l, *i);
                         let v = match op {
                             Some(op) => {
@@ -2116,6 +2154,9 @@ impl<'a> G<'_, 'a> {
                             }
                             None => self.value(r, t, keep),
                         };
+                        if !r.is_quiet(self.p) {
+                            self.alive(of, x);
+                        }
                         if self.keep.of_drop(s).is_some() {
                             let old = self.get(Mem::Field, t, x, off);
                             self.drop_rest(s, keep, old, v);
@@ -3076,6 +3117,7 @@ impl<'a> G<'_, 'a> {
                 _ => {
                     let pl = self.place(l);
                     let vs = self.vexpr(r);
+                    let pl = self.again(pl, l, r, ln);
                     self.put(&pl, &t, &vs);
                 }
             }
@@ -3090,6 +3132,8 @@ impl<'a> G<'_, 'a> {
             }
             None => self.stored(r, &t),
         };
+        let v = self.narrowed(v, &t);
+        let pl = self.again(pl, l, r, ln);
         self.put(&pl, &t, &[v]);
     }
     /// The prelude functions that change a vector or matrix in place (shader/lower.rs): code here changes the
@@ -3106,11 +3150,13 @@ impl<'a> G<'_, 'a> {
         if rest.starts_with("assign_") {
             let pl = self.place(&args[0]);
             let vs = self.vexpr(&args[1]);
+            let pl = self.again(pl, &args[0], &args[1], args[0].sp.line);
             self.put(&pl, &args[0].ty, &vs);
         } else if rest.starts_with("set_") {
             let lanes: Vec<usize> = rest.rsplit('_').next().unwrap().chars().map(lane).collect();
             let pl = self.place(&args[0]);
             let vs = self.ev(&args[1]);
+            let pl = self.again(pl, &args[0], &args[1], args[0].sp.line);
             for (k, f) in lanes.into_iter().enumerate() {
                 let x = pl.clone();
                 let p = self.sub(x, si, f);
@@ -3120,18 +3166,22 @@ impl<'a> G<'_, 'a> {
             let fs: Vec<usize> = "xyzw".chars().take(st.tys.len()).map(lane).collect();
             let pl = self.place(&args[0]);
             let mut i = self.expr(&args[1]);
-            let mut to: Vec<_> = fs.iter().map(|f| (self.sub(pl.clone(), si, *f), &st.tys[*f])).collect();
             // lane args[2] of the column args[1]: the lanes of all columns, counted on
             if rest.starts_with("put_lane_") {
                 let j = self.expr(&args[2]);
                 i = self.b.ins().imul_imm_s(i, fs.len() as i64);
                 i = self.b.ins().iadd(i, j);
+            }
+            let vs = self.ev(args.last().unwrap());
+            let after = args[1..].iter().find(|x| !x.is_quiet(self.p)).unwrap_or(&args[1]);
+            let pl = self.again(pl, &args[0], after, args[0].sp.line);
+            let mut to: Vec<_> = fs.iter().map(|f| (self.sub(pl.clone(), si, *f), &st.tys[*f])).collect();
+            if rest.starts_with("put_lane_") {
                 let sv = self.p.value(&st.tys[0]).unwrap();
                 let vt = &self.p.structs[sv];
                 let ls: Vec<usize> = "xyzw".chars().take(fs.len()).map(|c| vt.fields.iter().position(|x| x.0 == c.to_string()).unwrap()).collect();
                 to = to.into_iter().flat_map(|(p, _)| ls.iter().map(move |l| (p.clone(), *l))).map(|(p, l)| (self.sub(p, sv, l), &vt.tys[l])).collect();
             }
-            let vs = self.ev(args.last().unwrap());
             let end = self.b.create_block();
             let n = to.len();
             for (k, (p, t)) in to.into_iter().enumerate() {

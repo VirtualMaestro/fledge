@@ -181,6 +181,7 @@ typedef struct sq_db {
     int64_t row_of;            // number of the sq_use that the last rowid in SQLite belongs to
     struct sq_use *row_in;     // the sq_use with `ask` set, or 0; under mu
     int64_t kept;              // the gen that sqlite.keep was given: not closed when the work that opened it is over
+    struct sq_rows *failed;    // queries that work left with a runtime error, to be ended by who enters next; under sq_mu
     struct sq_db *next;        // closed ones
 } sq_db;
 // what one piece of work has to do with one database
@@ -296,10 +297,51 @@ static sq_use *sq_used(sq_db *d, int64_t gen, int make) {
     }
     return u;
 }
+// The running queries of sqlite.query, for the same reason with a number `gen`: copies of a Rows share one query.
+// work: who began it; shared: other work has read rows of it; left: the gen of the last one that sq_rows_left ended
+typedef struct sq_rows { void *st; int64_t gen; struct sq_rows *next; sq_db *db; int64_t db_gen, left; void *work; int shared; } sq_rows;
+static sq_rows *sq_ended;
+// Those that sq_rows_left ended, in order: used again only after so many others, so that `left` still says what became
+// of the query to a reader that begins late.
+#define SQ_LEFT 1024
+static sq_rows *sq_left, **sq_left_end = &sq_left;
+static int sq_left_n;
 int32_t fdg_sqlite_enter(void *p, int64_t gen, int64_t ms);
 void *fdg_sqlite_cache_pop(void *p);
 void fdg_sqlite_db_free(void *p);
 void fdg_sqlite_late(_Bool on);
+// ends the queries r, linked by next; closed: their database is closed
+static void sq_finalize(sq_rows *r, int closed) {
+    int (*finalize)(void *) = 0;
+    *(void **)&finalize = sq_fn("sqlite3_finalize");
+    if (closed) fdg_sqlite_late(1);
+    for (sq_rows *next; r; r = next) {
+        next = r->next;
+        if (finalize) finalize(r->st);
+        pthread_mutex_lock(&sq_mu);
+        __atomic_store_n(&r->st, 0, __ATOMIC_RELEASE);
+        r->next = 0;
+        *sq_left_end = r;
+        sq_left_end = &r->next;
+        if (++sq_left_n > SQ_LEFT) {
+            sq_rows *first = sq_left;
+            sq_left = first->next;
+            sq_left_n--;
+            first->next = sq_ended;
+            sq_ended = first;
+        }
+        pthread_mutex_unlock(&sq_mu);
+    }
+    if (closed) fdg_sqlite_late(0);
+}
+// takes d->failed
+static sq_rows *sq_failed(sq_db *d) {
+    pthread_mutex_lock(&sq_mu);
+    sq_rows *r = d->failed;
+    __atomic_store_n(&d->failed, 0, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&sq_mu);
+    return r;
+}
 // The work that opened the database is over and did not close or keep it: as sqlite.close (std/sqlite.fdg) does.
 static void sq_close_left(void *p, int64_t gen) {
     sq_db *d = p;
@@ -381,6 +423,7 @@ int32_t fdg_sqlite_enter(void *p, int64_t gen, int64_t ms) {
         if (!u->calls && !u->tx) sq_release(d, u, 0);
         return 2;
     }
+    if (__atomic_load_n(&d->failed, __ATOMIC_ACQUIRE)) sq_finalize(sq_failed(d), 0);
     int r = d->left ? 1 : u->calls ? 4 : 0;
     u->calls = 1;
     d->left = 0;
@@ -453,6 +496,7 @@ void fdg_sqlite_db_free(void *p) {
     d->row_in = 0;
     pthread_mutex_unlock(&d->mu);
     __atomic_store_n(&d->gen, d->gen + 1, __ATOMIC_RELEASE);
+    sq_finalize(sq_failed(d), 1); // those that came since it was entered
     sq_release(d, sq_owner(d), 1);
     pthread_mutex_lock(&sq_mu);
     d->next = sq_closed;
@@ -460,16 +504,40 @@ void fdg_sqlite_db_free(void *p) {
     pthread_mutex_unlock(&sq_mu);
 }
 
-// The running queries of sqlite.query, for the same reason with a number `gen`: copies of a Rows share one query.
-typedef struct sq_rows { void *st; int64_t gen; struct sq_rows *next; } sq_rows;
-static sq_rows *sq_ended;
-void *fdg_sqlite_rows_new(void *st) {
+// The work that began the query is over. After a runtime error the loop did not stop it, and an open query keeps the
+// database locked for other programs. After a normal end the rows may have gone to other work. That may be so after an
+// error too: who reads them already goes on, and who begins later gets an error (fdg_sqlite_rows_left).
+int32_t tn_work_failed(void);
+void *tn_work_now(void);
+static void sq_rows_left(void *p, int64_t gen) {
+    if (!tn_work_failed()) return;
+    sq_rows *r = p;
+    sq_db *d = r->db;
+    pthread_mutex_lock(&sq_mu);
+    int open = r->gen == gen && r->st && !__atomic_load_n(&r->shared, __ATOMIC_RELAXED), closed = 0;
+    int64_t db_gen = r->db_gen;
+    if (open) {
+        r->left = gen;
+        __atomic_store_n(&r->gen, gen + 1, __ATOMIC_RELEASE);
+        closed = __atomic_load_n(&d->gen, __ATOMIC_ACQUIRE) != db_gen;
+        r->next = closed ? 0 : d->failed;
+        if (!closed) __atomic_store_n(&d->failed, r, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&sq_mu);
+    if (closed) { sq_finalize(r, 1); return; }
+    // now, if nobody has the database; else who enters it next does it
+    int got = open ? fdg_sqlite_enter(d, db_gen, 0) : 2;
+    if (got == 1) d->left = 1; // for the next user: it needs more than this
+    if (got < 2) fdg_sqlite_leave_row(d);
+}
+void *fdg_sqlite_rows_new(void *st, void *db, int64_t db_gen) {
     pthread_mutex_lock(&sq_mu);
     sq_rows *r = sq_ended;
     if (r) sq_ended = r->next;
     else if ((r = calloc(1, sizeof *r))) r->gen = 1;
-    if (r) __atomic_store_n(&r->st, st, __ATOMIC_RELEASE);
+    if (r) { r->db = db; r->db_gen = db_gen; r->work = tn_work_now(); r->shared = 0; __atomic_store_n(&r->st, st, __ATOMIC_RELEASE); }
     pthread_mutex_unlock(&sq_mu);
+    if (r) tn_work_own(sq_rows_left, r, r->gen);
     return r;
 }
 int64_t fdg_sqlite_rows_gen(void *p) {
@@ -483,13 +551,23 @@ void *fdg_sqlite_rows_st(void *p, int64_t gen, _Bool end) {
     sq_rows *r = p;
     if (!end) { // without the lock: for a row, between enter and leave, only this thread can end the query
         void *st = __atomic_load_n(&r->st, __ATOMIC_ACQUIRE);
-        return __atomic_load_n(&r->gen, __ATOMIC_ACQUIRE) == gen ? st : 0;
+        if (!st || __atomic_load_n(&r->gen, __ATOMIC_ACQUIRE) != gen) return 0;
+        if (r->work != tn_work_now()) __atomic_store_n(&r->shared, 1, __ATOMIC_RELAXED);
+        return st;
     }
     pthread_mutex_lock(&sq_mu);
     void *st = r->gen == gen ? r->st : 0;
     if (st) { __atomic_store_n(&r->gen, gen + 1, __ATOMIC_RELEASE); __atomic_store_n(&r->st, 0, __ATOMIC_RELEASE); r->next = sq_ended; sq_ended = r; }
     pthread_mutex_unlock(&sq_mu);
+    if (st) tn_work_closed(r, gen);
     return st;
+}
+// whether the query ended because the work that began it stopped with a runtime error
+_Bool fdg_sqlite_rows_left(void *p, int64_t gen) {
+    pthread_mutex_lock(&sq_mu);
+    int64_t left = ((sq_rows *)p)->left;
+    pthread_mutex_unlock(&sq_mu);
+    return left == gen;
 }
 // for statements of a closed database, which no sq_db guards any more
 static pthread_mutex_t sq_late = PTHREAD_MUTEX_INITIALIZER;
