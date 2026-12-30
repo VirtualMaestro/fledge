@@ -484,6 +484,11 @@ bad_file 'fn same[T](x: T) -> Itm {\n    return x\n}\nfn main() {\n    let f: fn
 # no lanes of a matrix column whose number is computed
 bad_file 'fn main() {\n    var m = mat3(vec3(1.0), vec3(2.0), vec3(3.0))\n    let i = len(args())\n    m[i].x2 += 2.0\n    print(m[0].x)\n}' FDG0005 'a vec3 has no `x2`; its lanes are x, y, z'
 bad_file 'fn main() {\n    var m = mat3(vec3(1.0), vec3(2.0), vec3(3.0))\n    let i = len(args())\n    m[i].zw += vec2(1.0, 2.0)\n    print(m[0].x)\n}' FDG0005 'a vec3 has no `zw`; its lanes are x, y, z'
+# a struct that holds itself, next to a shader: it overflowed the stack; it is right as long as no shader uses it
+bad_file 'struct P {\n    a: f32\n    next: P\n}\n@compute(1)\nfn cs(ps: [P], out: [float]) {\n    out[0] = ps[0].a\n}\nfn main() {\n}' FDG0014 'cannot be in a GPU buffer'
+printf 'struct N {\n    a: int\n    next: N?\n    same: N\n}\n@fragment\nfn fs(@builtin(position) p: vec4) -> vec4 {\n    return p\n}\nfn main() {\n}\n' > n.fdg
+out=$("$fledge" check n.fdg 2>&1)
+[ "$out" = '{"ok":true}' ] || { echo "FAIL a struct that holds itself next to a shader: $out"; bad=1; }
 # also when each of them makes two, or types of twice the size: the first one ends it
 bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1) + f({1: x}, n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
 bad_file 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f[A, B](x: A, y: B, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f(P { a: x, b: y }, P { a: y, b: x }, n - 1)\n}\nfn main() {\n    print(f(1, "a", 3))\n}' FDG0016 'calls itself with ever larger types'
