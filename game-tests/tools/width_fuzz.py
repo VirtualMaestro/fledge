@@ -32,7 +32,7 @@ def gen(seed):
         elif k==4: b=f'return str(contains(xs, {i(d)}))+str(find(xs, {i(d)}))'
         elif k==5: b=f'return str({l(d)} {r.choice(["<","==",">="])} {i(d)})'
         elif k==6: b=f'var x: long = {l(0)}\n\tx {r.choice("+-")}= {i(d)}\n\treturn str(x)'
-        elif k==7: b=f'let ls: [long] = [{i(d)}, {l(1)}]\n\treturn str(ls)'
+        elif k==7: b=f'let ls: [long] = [{i(d)}, {l(1)}]\n\treturn str(ls[0])+" "+str(ls[1])'
         else: b=f'return str(f64({i(d)}))+take({i(d)})'
         o.append(f'fn f{n}(a, b, c: int, p, q: long, m: Sm, xs: [int]) -> str {{\n\t{b}\n}}\n')
     vs=[(5,-3,17),(1000,77777,-2),(65536,65535,46341),(2147483,-1001,9)]

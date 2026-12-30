@@ -21,7 +21,7 @@ With 5000 this prints 5000000000 and `false`, in every mode. Without the line wi
 
 **Fix.** The mark is read from the old expression, before it is taken. That is the only line that changes in the compiler.
 
-**Tests.** `tests/ok/checked_with_vectors.fdg` has the values, a case in `tests/modes.sh` has the stop, in all modes. Both fail without the fix. I also wrote a generator of int, long, u8 and i16 expressions with `checked` and `unchecked` and compared each program with itself plus one unused function that has a vector: 11 of the first 60 programs changed before, none of 460 now. The same with all files of tests/ok that have no vector: no difference.
+**Tests.** `tests/ok/checked_with_vectors.fdg` has the values, a case in `tests/modes.sh` has the stop, in all modes. Both fail without the fix. I also wrote a generator of int, long, u8 and i16 expressions with `checked` and `unchecked` and compared each program with itself plus one unused function that has a vector: 260 of 400 programs changed before, none now. The same with all files of tests/ok that have no vector: no difference.
 
 I think it is small enough for 1.0.
 

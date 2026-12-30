@@ -3,7 +3,7 @@ result with it, also its errors. MODE=run|test|release. WITH=operator: a struct 
 import sys,os,subprocess,tempfile,re,concurrent.futures as cf
 C=os.path.abspath(sys.argv[1]); M=os.environ.get('MODE','run'); E={k:v for k,v in os.environ.items() if not k.endswith('_BASE_URL')}
 V='\nfn zz_vector(x: f64) -> f64 {\n\tlet v = vec3(1.0, 2.0, 3.0)\n\treturn x+f64(v.x+v.y)\n}\n'
-if os.environ.get('WITH')=='operator': V='\nstruct ZzP { x: int }\n\nfn +(a, b: ZzP) -> ZzP = ZzP { x: a.x+b.x }\n\ninterface ZzShown {\n\tfn shown(x: Self) -> int\n}\n\nimpl ZzShown for ZzP\n\nfn shown(x: ZzP) -> int = x.x\n\nfn zz_vector(x: f64) -> f64 = x\n'
+if os.environ.get('WITH')=='operator': V='\nstruct ZzP { x: int }\n\nfn +(a, b: ZzP) -> ZzP = ZzP { x: a.x+b.x }\n\ninterface ZzShown {\n\tfn shown(x: Self) -> int\n}\n\nimpl ZzShown for ZzP {\n\tfn shown(x: Self) -> int = x.x\n}\n\nfn zz_vector(x: f64) -> f64 = x\n'
 def go(f,add,args):
     s=open(f).read(); g=os.path.join(os.path.dirname(os.path.abspath(f)),f'zzv{os.getpid()}_{os.path.basename(f)}')
     open(g,'w').write(s+(V if add else '\nfn zz_vector(x: f64) -> f64 = x\n'))
@@ -19,7 +19,7 @@ def go(f,add,args):
             if os.path.exists(x): os.remove(x)
 def one(f):
     a,b=go(f,0,ARGS),go(f,1,ARGS)
-    if a==b: return f,'same'
+    if a==b: return f,'same' if '"tests"' in a[1] or M!='test' or '"passed"' in a[1] else 'refused '
     if a!=go(f,0,ARGS): return f,'changes by itself'
     return f,'DIFFERENT\n   '+str(a)[-300:]+'\n   '+str(b)[-300:]
 ARGS=os.environ.get('ARGS','').split()
