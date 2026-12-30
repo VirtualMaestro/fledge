@@ -98,7 +98,7 @@ class G:
     def new(self):
         r = self.r
         if r.random() < 0.5:
-            return f"array({r.choice([6, 7, 8, 16, 60])}, {self.num()})"
+            return f"array({r.choice([6, 7, 8, 16, 60] + ([1500, 2500, 4000] if os.environ.get("BIG") else []))}, {self.num()})"
         return "[" + ", ".join(self.num() for _ in range(r.randint(N, 9))) + "]"
 
     def arr(self):
