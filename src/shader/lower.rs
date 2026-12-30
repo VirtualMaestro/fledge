@@ -2247,7 +2247,10 @@ impl Lower<'_> {
                     }
                     let mut args = args;
                     for (t, a) in ts.iter_mut().zip(args.iter_mut()) {
-                        if is_int(a) && *s == S::U {
+                        if *s == S::U && *t == I1 && (is_int(a) || self.gpu) {
+                            if self.gpu {
+                                self.keep_u32(a, t, &U1); // uvec2(u, -1): the bits, as in `let all: u32 = -1`
+                            }
                             *t = U1;
                         }
                         // half3(0.5, 1.0, 0.0): f16 literals
