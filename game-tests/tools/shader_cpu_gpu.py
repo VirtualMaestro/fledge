@@ -450,26 +450,34 @@ def one(seed):
             data[n] = bytes(size * (8 if n in ("lo", "qo") else 4))
         for n, b in data.items():
             open(f"{d}/{n}", "wb").write(b)
-        # `cs` in SPIR-V has the bindings of all parameters, used or not
-        c, o = run(vkrun, f"{d}/a.spv", "cs", str(N), "1", "1", *[f"buf:{d}/{n}" for n in names])
-        if c:
-            return bad("vulkan", f"{c} {o}")
-        lines = cpu.split()
-        at = 0
-        for n in names[1:2] + names[3:]:
-            f = {"us": "I", "out": "i", "uo": "I", "fo": "f", "lo": "q", "qo": "Q"}[n]
-            b = open(f"{d}/{n}.out", "rb").read()
-            v = struct.unpack(f"<{len(b) // struct.calcsize(f)}{f}", b)
-            w = lines[at:at + len(v)]
-            at += len(v)
-            for j, (x, y) in enumerate(zip(v, w)):
-                if f == "f":
-                    y = float(y)
-                    same = x == y or abs(x - y) <= 1e-3 * max(1.0, abs(x), abs(y)) or math.isnan(x) and math.isnan(y)
-                else:
-                    same = x == int(y)
-                if not same:
-                    return bad("DIFFERS", f"{n}[{j}] (invocation {j // W}, {j % W}): GPU {x} CPU {y}")
+        def gpu(spv):
+            # `cs` in SPIR-V has the bindings of all parameters, used or not
+            c, o = run(vkrun, spv, "cs", str(N), "1", "1", *[f"buf:{d}/{n}" for n in names])
+            if c:
+                return "vulkan", f"{c} {o}"
+            lines = cpu.split()
+            at = 0
+            for n in names[1:2] + names[3:]:
+                f = {"us": "I", "out": "i", "uo": "I", "fo": "f", "lo": "q", "qo": "Q"}[n]
+                b = open(f"{d}/{n}.out", "rb").read()
+                v = struct.unpack(f"<{len(b) // struct.calcsize(f)}{f}", b)
+                w = lines[at:at + len(v)]
+                at += len(v)
+                for j, (x, y) in enumerate(zip(v, w)):
+                    if f == "f":
+                        y = float(y)
+                        same = x == y or abs(x - y) <= 1e-3 * max(1.0, abs(x), abs(y)) or math.isnan(x) and math.isnan(y)
+                    else:
+                        same = x == int(y)
+                    if not same:
+                        return "DIFFERS", f"{n}[{j}] (invocation {j // W}, {j % W}): GPU {x} CPU {y}"
+
+        found = gpu(f"{d}/a.spv")
+        if found:
+            # spirv-opt computes the constants before the driver does: when that is right, the driver was wrong
+            if found[0] == "DIFFERS" and run("spirv-opt", "-O", "--target-env=vulkan1.3", f"{d}/a.spv", "-o", f"{d}/b.spv")[0] == 0 and not gpu(f"{d}/b.spv"):
+                return seed, "ok (after spirv-opt: the driver)", ""
+            return bad(*found)
         return seed, "ok", ""
 
 

@@ -142,6 +142,7 @@ entries in one store.
 |---|---|
 | `shader_cpu_gpu.py` | random compute shaders: `run` and `--interpret` against SPIR-V on lavapipe; found `v.yx = v` and the shifts of 64-bit integers |
 | `mutant_programs.py` | the programs of `tests/ok` with small changes: the compiler must not panic, and all modes must agree |
+| `mutant_shaders.py` | shader programs with small changes, all targets: no internal error, `spirv-val` and glslang take the result |
 | `callee_fuzz.py` | functions that store what they make: the interpreter against release C under ASan |
 | `callee_fuzz_mild.py` | the same with few shared values, so that more is really freed |
 | `loop_fuzz.py` | loops that take values out with `pop` and `remove`, name them and store them; found the bug in the first version of #6 |
