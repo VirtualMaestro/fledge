@@ -168,6 +168,8 @@ entries in one store.
 | `choice_fuzz.py` | random `c ? a : b` with `?` of errors in it, two compilers side by side |
 | `commands_odd_files.py` | every command of `fledge` with empty, cut, binary and missing files |
 | `long_text_fuzz.py` | texts of 1 byte to 200 KB that are kept, grown, replaced and shared |
+| `large_growth.py` | built-ins on 300,000 items, so that they run on several threads: memory with 5 and with 20 rounds; `SAME=1`: the same output in all modes |
+| `time_growth.py` | how the processor time of a loop over n things grows: 4 times the things may not take 7 times the time |
 | `with_features.py`, `with_features_memory.py` | adds a feature that the program does not use (interface, stream, global, vector, ...): results and memory must stay |
 | `u32_fuzz.py` | numbers of every size in CPU code, with and without a vec2 |
 | `scale_ops.py` | time of an operation on n and 4n items |
