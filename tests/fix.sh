@@ -479,6 +479,11 @@ bad_file 'struct P {\n    x: int\n}\nfn m[T: ord](a: T, b: T) -> T {\n    return
 bad_file 'fn first[T](a: [T]) -> T? {\n    return none\n}\nfn main() {\n    let a: [int?] = []\n    let x = first(a)\n}' FDG0006 'int? cannot be wrapped again; use an enum of your own, in the types of first[int?]'
 bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
 bad_file 'struct N[T] {\n    x: N[[T]]?\n}\nfn main() {\n    let n: N[int] = N { x: none }\n}' FDG0016 'holds itself with ever larger types'
+# also when each of them makes two, or types of twice the size: the first one ends it
+bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1) + f({1: x}, n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
+bad_file 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f[A, B](x: A, y: B, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f(P { a: x, b: y }, P { a: y, b: x }, n - 1)\n}\nfn main() {\n    print(f(1, "a", 3))\n}' FDG0016 'calls itself with ever larger types'
+bad_file 'struct N[T] {\n    l: N[[T]]?\n    r: N[{int: T}]?\n}\nfn main() {\n    let n: N[int] = N { l: none, r: none }\n}' FDG0016 'holds itself with ever larger types'
+bad_file 'struct N[A, B] {\n    next: N[[A], N[B, A]]?\n}\nfn main() {\n    let n: N[int, str] = N { next: none }\n}' FDG0016 'holds itself with ever larger types'
 bad_file 'fn f[T](x: T) -> T {\n    return x\n}\nfn main() {\n    print(f[int, str](1))\n}' FDG0016 '`f` takes 1 type argument(s): f[T], got 2'
 bad_file 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f(p: P[int]) {\n}' FDG0016 '`P` takes 2 type argument(s): P[A, B], got 1'
 bad_file 'fn f[T](x: T) -> T {\n    return x\n}\nfn main() {\n    let g = f\n}' FDG0016 '`f` is generic, so it is no value by itself; call it in an inline function: (x) => f(x)'

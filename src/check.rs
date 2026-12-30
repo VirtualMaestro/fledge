@@ -722,6 +722,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
         s.at = if s.c { Layout::c(&s.tys) } else { Layout::new(&s.tys, 0) };
     }
+    for (i, s) in p.structs.iter().enumerate().filter(|s| s.1.by_value) {
+        c.value_ends(i, &s.fields.iter().map(|f| f.1).collect::<Vec<_>>());
+    }
     let mut syms = HashMap::new();
     // functions of impls and dispatch, and operators, are found by the types of their arguments, not by name
     let hidden: HashSet<usize> = p.impls.iter().flat_map(|m| m.fns.iter().copied()).chain(p.ifaces.iter().flat_map(|f| f.members.iter().filter_map(|m| m.dispatch))).collect();
@@ -1682,6 +1685,25 @@ impl<'a> Checker<'a> {
                 let sp = sps.get(k).copied().unwrap_or_default();
                 let m = format!("field `{n}` of value struct `{name}` is {}: a value struct holds numbers, bool, enums without values, vectors and other value structs; drop `value` to share it instead", self.name(t));
                 self.err("FDG0022", sp, m);
+            }
+        }
+    }
+    /// The value struct `i` does not hold itself, in a field or in one of a value struct there: it would have no end.
+    /// `sps`: the places of the fields, or one for all.
+    fn value_ends(&mut self, i: usize, sps: &[Span]) {
+        for k in 0..self.structs[i].1.len() {
+            let (mut todo, mut seen) = (vec![self.structs[i].1[k].1.clone()], HashSet::new());
+            while let Some(t) = todo.pop() {
+                let Ty::Struct(j) = t else { continue };
+                if j == i {
+                    let sp = sps.get(k).or(sps.first()).copied().unwrap_or_default();
+                    let m = format!("field `{}` of value struct `{}` holds a `{1}` again, so it has no end; drop `value`: other structs are shared, and can refer to one of their own type", self.structs[i].1[k].0, self.structs[i].0);
+                    self.err("FDG0022", sp, m);
+                    break;
+                }
+                if self.structs[j].2 && seen.insert(j) {
+                    todo.extend(self.structs[j].1.iter().map(|f| f.1.clone()));
+                }
             }
         }
     }
