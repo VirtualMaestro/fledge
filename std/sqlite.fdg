@@ -120,6 +120,7 @@ fn run(db: Db, sql: str, values: [Value]) -> long! {
 fn run_now(db: Db, sql: str, values: [Value]) -> long! {
 	let h = core.db_handle(db.d)
 	if len(values)==0&&!core.blank_after_first(sql) {
+		if contains(sql, chr(0)) { fail("sqlite: a zero byte in the SQL: "+sql) }
 		if core.sqlite3_exec(h, sql, core.null(), core.null(), core.null())!=0 { fail(core.err(db, sql)) }
 		return core.sqlite3_changes64(h)
 	}

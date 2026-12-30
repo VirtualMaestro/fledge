@@ -87,6 +87,7 @@ fn stmt(db: sqlite.Db, sql: str) -> ptr! {
 	let cache = db_cache(db.d)
 	let kept = cache_get(cache, sql, long(len(sql)))
 	if !is_null(kept) { return kept }
+	if contains(sql, chr(0)) { fail("sqlite: a zero byte in the SQL: "+sql) }
 	let text = dup(sql, long(len(sql)))
 	let out: [ptr] = [null()]
 	let tail: [ptr] = [null()]

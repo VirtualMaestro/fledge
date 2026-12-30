@@ -57,6 +57,7 @@ fn serve(port: int, handler: fn(Request) -> Response) -> ! {
 }
 
 fn serve_with(port: int, o: Options, handler: fn(Request) -> Response) -> ! {
+	if contains(o.cert, chr(0))||contains(o.key, chr(0)) { fail("http: a path with a zero byte") }
 	let e = core.serve(port, handler, o)
 	if e!="" { fail(e) }
 }
@@ -67,6 +68,7 @@ fn start(port: int, handler: fn(Request) -> Response) -> Server! {
 }
 
 fn start_with(port: int, o: Options, handler: fn(Request) -> Response) -> Server! {
+	if contains(o.cert, chr(0))||contains(o.key, chr(0)) { fail("http: a path with a zero byte") }
 	let id = core.start(port, handler, o)
 	if id==0 { fail(core.start_error()) }
 	return Server { id: id, port: core.port(id) }
@@ -92,6 +94,7 @@ fn stop(s: Server) {
 }
 
 fn send(r: Request) -> Response! {
+	if contains(r.url, chr(0))||contains(r.method, chr(0)) { fail("http: a URL or method with a zero byte") }
 	let a = core.send(r)
 	if a.status==0 { fail(a.error) }
 	return Response { status: a.status, headers: a.headers, body: a.body }
@@ -99,6 +102,7 @@ fn send(r: Request) -> Response! {
 
 // status and headers; the body comes with read
 fn open(r: Request) -> Stream! {
+	if contains(r.url, chr(0))||contains(r.method, chr(0)) { fail("http: a URL or method with a zero byte") }
 	let a = core.open(r)
 	if a.id==0 { fail(a.error) }
 	return Stream { id: a.id, status: a.status, headers: a.headers }

@@ -23,6 +23,7 @@ fn run(command: str, args: [str]) -> Output! {
 
 // The same, with `input` as its stdin.
 fn pipe(command: str, args: [str], input: str) -> Output! {
+	if contains(command, chr(0)) { fail("process: a command with a zero byte") }
 	var all = ""
 	for a in args {
 		if contains(a, chr(0)) {
