@@ -15,7 +15,7 @@ static int count;
 static int find(const void *b) { for (int i = 0; i < count; i++) if (have[i] == b) return i; return -1; }
 static void check(const char *what, uintptr_t b) {
     int i = find((void *)b), got = 0;
-    if (tn_texts.cap) { const tn_text_at *t = &tn_texts.at[tn_text_slot((void *)b)]; got = t->block && t->rec == recs[i < 0 ? 0 : i].owner; }
+    if (tn_texts.cap) { const tn_text_at *t = &tn_texts.at[tn_at_slot(&tn_texts, (void *)b)]; got = t->block && t->rec == recs[i < 0 ? 0 : i].owner; }
     if (got != (i >= 0)) { printf("FAIL %s: block %llx is %sin the table\n", what, (unsigned long long)b, i < 0 ? "still " : "not "); exit(1); }
     if (i >= 0 && (b - tn_ar.text_lo > tn_ar.text_span || b + 16 - tn_ar.text_lo > tn_ar.text_span)) { printf("FAIL %s: outside the range\n", what); exit(1); }
 }
@@ -29,7 +29,7 @@ int main(void) {
     static uintptr_t same[64][4];
     put(16); gone(16); // now the table has its first size
     int full = 0, n[64] = { 0 };
-    for (uintptr_t b = 16; full < 64; b += 16) { int h = (int)tn_text_home((void *)b); if (n[h] < 4) { same[h][n[h]++] = b; if (n[h] == 4) full++; } }
+    for (uintptr_t b = 16; full < 64; b += 16) { int h = (int)tn_at_home(&tn_texts, (void *)b); if (n[h] < 4) { same[h][n[h]++] = b; if (n[h] == 4) full++; } }
     for (int h = 0; h < 64; h++)
         for (int out = 0; out < 24; out++) { // all orders of taking out four
             for (int k = 0; k < 4; k++) put(same[h][k]);
@@ -98,6 +98,30 @@ int main(void) {
     }
     tn_side_exit(&loop);
     if (tn_bigs || tn_texts.n) { puts("FAIL text after exit"); return 1; }
+    // The loop of a called function replaces long texts from the loop of its caller, once or twice: the records are used again.
+    static const int32_t text[] = { 0, 1 };
+    for (int twice = 0; twice < 2; twice++) {
+        tn_str *items[4] = { 0 };
+        tn_side_enter_f(&loop);
+        for (int round = 0; round < 1000; round++) {
+            tn_side_round(&loop);
+            tn_side_enter_ks(&inner, &loop, 1);
+            char *mark = tn_mark();
+            for (int i = 0; i < 4 << twice; i++) {
+                tn_release(mark);
+                tn_side_round(&inner);
+                tn_str *s = tn_keep_new(tn_text(5000 + round % 7 * 100), &loop);
+                tn_drop_in(&loop, items[i % 4], text);
+                items[i % 4] = s;
+            }
+            tn_side_exit(&inner);
+        }
+        int records = 0;
+        for (tn_bigrec *r = loop.bigs; r; r = r->next) records++;
+        if (records > 32) { printf("FAIL loop of a function: %d records for 4 texts\n", records); return 1; }
+        tn_side_exit(&loop);
+        tn_drop_after(0);
+    }
     puts("texts table: passed");
     return 0;
 }

@@ -1763,8 +1763,8 @@ typedef struct { void **v; int32_t n, cap; } tn_fstack;
 #define TN_CLASSES (TN_SMALL / 8 + 1) // freed blocks by size, in steps of 8 bytes
 typedef struct { const void *block; const tn_bigrec *rec; } tn_text_at;
 typedef struct { tn_text_at *at; int64_t cap, n; } tn_text_table; // cap: a power of 2, or 0
-typedef struct tn_frees { tn_fstack free[TN_CLASSES]; void **pend; int64_t np, pcap; int16_t used[TN_CLASSES]; uint8_t listed[TN_CLASSES]; int32_t nused; tn_text_table owners; tn_bigrec *seen, *low; int64_t kept, dead; int on; struct tn_frees *next; } tn_frees;
-// owners and the fields after it: see tn_rec_of.
+typedef struct tn_frees { tn_fstack free[TN_CLASSES]; void **pend; int64_t np, pcap; int16_t used[TN_CLASSES]; uint8_t listed[TN_CLASSES]; int32_t nused; tn_fstack recs; tn_text_table owners; tn_bigrec *seen, *low; int64_t kept, dead; int on; struct tn_frees *next; } tn_frees;
+// owners and the fields after it: see tn_rec_of. recs: records of freed long texts, for the next ones
 TN_TLS(tn_frees *, tn_fspare, ) // lists of loops that ended, emptied, for the next loop: no calloc per loop
 #define tn_fspare TN_TL(tn_fspare)
 #define TN_FREES_ON ((tn_frees *)1)
@@ -1931,7 +1931,7 @@ static void tn_frees_back(tn_side *s) {
     if (s->f > TN_FREES_ON) {
         tn_frees *f = s->f;
         for (int32_t i = 0; i < f->nused; i++) { f->free[f->used[i]].n = 0; f->listed[f->used[i]] = 0; }
-        f->nused = 0; f->np = 0;
+        f->nused = 0; f->np = 0; f->recs.n = 0;
         if (f->on) { tn_at_none(&f->owners); f->seen = f->low = 0; f->kept = f->dead = f->on = 0; }
         f->next = tn_fspare;
         tn_fspare = f;
@@ -2204,10 +2204,27 @@ static tn_str *tn_mk(const char *s, int64_t n) {
     if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)*s : 256];
     tn_str *r = tn_text(n); tn_cp(r->d, s, n); return r;
 }
+// A long text that a loop which frees keeps: a block of its own, so that the loop can free it when a store replaces it
+static __attribute__((noinline)) void *tn_keep_long(tn_side *s, int64_t n) {
+    n = (n + 7) & ~(int64_t)7;
+    void *p = tn_tmp((size_t)n);
+    tn_frees *f = s->f;
+    if (f > TN_FREES_ON && !f->recs.n && s->lets) f = s->f1; // what the caller's loop freed, as tn_reuse_below
+    if (f > TN_FREES_ON && f->recs.n) {
+        tn_bigrec *r = f->recs.v[--f->recs.n];
+        r->owner = p; r->size = -n;
+        tn_text_made(r);
+        return p;
+    }
+    tn_use(s);
+    tn_own_big(p, -n);
+    tn_unuse(s);
+    return p;
+}
 TN_FAR tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
     int64_t n = x->len;
     if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)x->d[0] : 256];
-    tn_str *r = tn_alloc_in(s, 4 + n);
+    tn_str *r = 4 + n > TN_SMALL && s->f ? tn_keep_long(s, 4 + n) : tn_alloc_in(s, 4 + n);
     r->len = (tn_len)n;
     tn_cp(r->d, x->d, n);
     return r;
@@ -4990,6 +5007,17 @@ static inline __attribute__((always_inline)) void tn_freed_in(tn_side *s, void *
     if (__builtin_expect(s->lets != 0, 0) && !tn_young_since(p, s)) tn_note(s, p, (intptr_t)k << 1);
     else tn_freed(s->f, p, k);
 }
+// the record r of a long text that was freed, for the next long text
+static void tn_rec_spare(tn_frees *f, tn_bigrec *r) {
+    tn_fstack *l = &f->recs;
+    if (l->n == l->cap) {
+        int32_t cap = l->cap ? l->cap * 2 : 16;
+        void **v = realloc(l->v, (size_t)cap * sizeof(void *));
+        if (!v) return; // the record goes with its region
+        l->v = v; l->cap = cap;
+    }
+    l->v[l->n++] = r;
+}
 // Lists f of a loop that ended (tn_side_enter_ks) go to those of s, the loop of the caller: nothing refers to the free blocks,
 // and what waits is freed when the next round of s begins.
 #define TN_REC_NEAR 16
@@ -5001,6 +5029,7 @@ static void tn_frees_join(tn_side *s, tn_frees *f) {
         int64_t k = f->used[i];
         for (int32_t j = 0; j < f->free[k].n; j++) tn_freed(s->f, f->free[k].v[j], k);
     }
+    for (int32_t j = 0; j < f->recs.n; j++) tn_rec_spare(s->f, f->recs.v[j]);
     if (tn_note_room(&s->f, f->np)) for (int64_t i = 0; i < f->np; i += 2) if (tn_note_f(&s->f, f->pend[i], (intptr_t)f->pend[i + 1])) s->np = 1;
     if (f->dead) tn_rec_sweep(s, f);
     tn_side old = { .f = f };
@@ -5062,7 +5091,7 @@ static void tn_rec_out(tn_side *s, tn_bigrec **q) {
 static __attribute__((noinline)) void tn_rec_sweep(tn_side *s, tn_frees *f) {
     int64_t n = 0;
     for (tn_bigrec **q = &s->bigs; *q && *q != f->low;) {
-        if ((*q)->size != TN_GONE) { q = &(*q)->next; n++; continue; }
+        if ((*q)->size != TN_GONE || (*q)->owner) { q = &(*q)->next; n++; continue; }
         tn_rec_out(s, q);
     }
     f->kept = n; f->dead = 0;
@@ -5089,10 +5118,44 @@ static int tn_unbig(tn_side *s, void *owner) {
 // frees p, a value of shape d[i] (own::shape), with its parts, when this run of the loop made it
 static void tn_objc_unrec(tn_side *s, void *o, const int32_t *d, int32_t i);
 static void tn_handle_unrec(tn_side *s, void *h, const int32_t *d, int32_t i);
+// The record of a text in a block of its own that was made in the arena below s since the loop began (`own`: the loop that
+// has s, as tn_young_own), or 0
+static tn_bigrec *tn_long_of(const void *p, tn_side *s, int own) {
+    if ((uintptr_t)p - tn_ar.text_lo > tn_ar.text_span || tn_ar.text_span == UINTPTR_MAX || !tn_texts.n) return 0;
+    const tn_text_at *t = &tn_texts.at[tn_at_slot(&tn_texts, p)];
+    if (!t->block || !(own ? tn_young_own(t->rec, s) : tn_young_in(t->rec, s))) return 0;
+    tn_bigrec *r = (tn_bigrec *)t->rec; // an entry may be left over: then the record says something else
+    return r->owner == p && TN_OWN_BLOCK(r) ? r : 0;
+}
+// p, which may be such a text, is replaced
+static __attribute__((noinline)) void tn_drop_long(tn_side *s, void *p, const int32_t *d) {
+    tn_bigrec *r = tn_long_of(p, s, 0);
+    if (!r) return;
+    if (s->lets && !tn_young_since(r, s)) {
+        if (tn_note_f(&s->f1, p, (intptr_t)d + TN_NOTE_VALUE)) s->np1 = 1; // the round of the caller may hold it
+        return;
+    }
+    if (!tn_note_f(&s->f, p, (intptr_t)d + TN_NOTE_VALUE)) return;
+    s->np = 1;
+    if (s->by) s->by->np = 1;
+}
+static __attribute__((noinline)) void tn_free_long(tn_side *s, void *p, const int32_t *d, int32_t i) {
+    tn_bigrec *r = tn_long_of(p, s, 0);
+    if (!r) return;
+    if (s->lets && !tn_young_since(r, s)) { tn_note_part(s, p, d, i); return; }
+    tn_text_gone(p, r);
+    tn_tmp_free(p, (size_t)-r->size);
+    r->owner = r; r->size = TN_GONE; // with an owner: tn_rec_sweep leaves it
+    tn_rec_spare(s->f, r);
+}
 static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth) {
     if (i && p && d[i] == 7) { tn_objc_unrec(s, p, d, i); return; } // an objc.id: its record, not the object, is young
     if (i && p && d[i] == 8) { tn_handle_unrec(s, p, d, i); return; } // the same for a task, channel, mutex...
-    if (!i || !p || depth > 10000 || !tn_young_in(p, s)) return;
+    if (!i || !p || depth > 10000) return;
+    if (!tn_young_in(p, s)) {
+        if (d[i] == 1 && (uintptr_t)p - tn_ar.text_lo <= tn_ar.text_span) tn_free_long(s, p, d, i);
+        return;
+    }
     if (__builtin_expect(s->lets != 0, 0) && !tn_young_since(p, s)) { tn_note_part(s, p, d, i); return; }
     switch (d[i]) {
     case 1: tn_pend(s, p, 4 + ((tn_str *)p)->len); return;
@@ -5704,6 +5767,7 @@ static void tn_objc_unrec(tn_side *s, void *o, const int32_t *d, int32_t i) { (v
 #endif
 // a store into older data replaces p, a value of shape d (own::shape)
 TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
+    if (p && d[1] == 1 && 4 + (int64_t)((tn_str *)p)->len > TN_SMALL) { tn_drop_long(s, p, d); return; }
     if (!p || (d[1] < 7 && !tn_young_in(p, s))) return;
     if (d[1] == 1) tn_pend(s, p, 4 + ((tn_str *)p)->len); // a text never changes: no walk for its one block
     else tn_note(s, p, (intptr_t)d + TN_NOTE_VALUE);
@@ -5816,7 +5880,8 @@ static void tn_handle_unrec(tn_side *s, void *h, const int32_t *d, int32_t i) {
 // the caller is, see tn_side_enter_ks)
 TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
     if (!s) return x; // a function that takes the arena of its caller, called from elsewhere
-    if (x->len <= 1 || tn_young(x, s) || tn_young_own(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s)) || (s->over && tn_young_own(x, s->over))) return tn_keep_str_slow(x, s);
+    if (x->len <= 1 || tn_young(x, s) || tn_young_own(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s)) || (s->over && tn_young_own(x, s->over))
+        || (4 + (int64_t)x->len > TN_SMALL && (tn_long_of(x, s, 1) || (s->over && tn_long_of(x, s->over, 1))))) return tn_keep_str_slow(x, s);
     return TN_OLD(x);
 }
 // a str that a function keeps in the arena s of its caller (or, called from elsewhere, below its own loop). When that loop
@@ -6861,6 +6926,7 @@ static void tn_thread_buffers(void) {
         n = f->next;
         for (int i = 0; i < TN_CLASSES; i++) free(f->free[i].v);
         free(f->owners.at);
+        free(f->recs.v);
         free(f->pend);
         free(f);
     }
