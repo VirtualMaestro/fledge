@@ -3666,7 +3666,14 @@ impl<'a> C<'a> {
             let lanes: Vec<usize> = rest.rsplit('_').next().unwrap().chars().map(|c| lane(&c.to_string())).collect();
             let (l, again) = self.lval_for(&args[0], &args[1..]);
             let v = self.expr(&args[1]);
-            let v = self.atom(&args[1].ty, &v);
+            let mut v = self.atom(&args[1].ty, &v);
+            // `v.yx = v`: the lanes that are written first are read later
+            if lanes.len() > 1 && matches!(args[1].k, EK::Var(..) | EK::Field(..) | EK::Index(..)) {
+                self.n += 1;
+                let (t, n) = (self.ty(&args[1].ty), self.n);
+                self.line(format!("{t} t{n} = {v};"));
+                v = format!("t{n}");
+            }
             again.into_iter().for_each(|x| self.line(x));
             for (k, f) in lanes.iter().enumerate() {
                 let x = match self.p.value(&args[1].ty) {
