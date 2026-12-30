@@ -2041,8 +2041,8 @@ const HANDLE: i32 = 8;
 /// numbers that starts with 0, then the shape of `t` at index 1; a part of the value refers to its own shape by
 /// index (0 for nothing to do), so a type that holds itself needs no more room. Empty when nothing is freed.
 /// - str: STR (4 bytes of length, the text)
-/// - array: ARR, item size, shape of an item (items that are pointers)
-/// - struct: STRUCT, size, number of pointer fields, then offset and shape of each
+/// - array: ARR, item size, shape of an item (items that are pointers), its kind when the program deletes such arrays, else -1
+/// - struct: STRUCT, size, number of pointer fields, offset and shape of each, then its kind as for an array
 /// - map: MAP, 1 for str keys else 0, shape of a value, size of the box of a value (0: none)
 /// - enum with values: ENUM, number of variants, index of each variant: size, number of pointer values, offset
 ///   and shape of each
@@ -2121,7 +2121,7 @@ impl Shape<'_> {
             Ty::Obj => self.v.push(OBJ),
             Ty::Handle(..) => self.v.push(HANDLE),
             Ty::Arr(x) => {
-                self.v.extend([ARR, self.size(x) as i32, 0]);
+                self.v.extend([ARR, self.size(x) as i32, 0, self.p.deletes_data(t).map_or(-1, |k| k as i32)]);
                 let c = self.node(x);
                 self.v[i as usize + 2] = c;
             }
@@ -2137,7 +2137,7 @@ impl Shape<'_> {
                 let st = &self.p.structs[*s];
                 let f: Vec<(i32, Ty)> = (0..st.tys.len()).filter(|j| self.heap(&st.tys[*j])).map(|j| (st.vat.off[j], st.tys[j].clone())).collect();
                 self.v.extend([STRUCT, st.vat.size.max(8) as i32, f.len() as i32]);
-                self.fields(&f);
+                self.fields(&f, Some(if st.del { *s as i32 } else { -1 }));
             }
             Ty::Enum(e, _) => {
                 let vs = &self.p.enums[*e].variants;
@@ -2148,7 +2148,7 @@ impl Shape<'_> {
                     self.v[start + k] = self.v.len() as i32;
                     let f: Vec<(i32, Ty)> = (0..var.tys.len()).filter(|j| self.heap(&var.tys[*j])).map(|j| (var.vat.off[j], var.tys[j].clone())).collect();
                     self.v.extend([var.vat.size as i32, f.len() as i32]);
-                    self.fields(&f);
+                    self.fields(&f, None);
                 }
             }
             _ => unreachable!(),
@@ -2156,11 +2156,12 @@ impl Shape<'_> {
         i
     }
     /// Offsets and shapes of pointer fields: room first, as a part may refer back to this shape
-    fn fields(&mut self, f: &[(i32, Ty)]) {
+    fn fields(&mut self, f: &[(i32, Ty)], kind: Option<i32>) {
         let at = self.v.len();
         for (o, _) in f {
             self.v.extend([*o, 0]);
         }
+        self.v.extend(kind);
         for (j, (_, t)) in f.iter().enumerate() {
             let c = self.node(t);
             self.v[at + 2 * j + 1] = c;
@@ -2306,6 +2307,16 @@ impl<'a> Walk<'a> {
                 let lent = self.facts.lent[*f].params.iter().map(|k| &a[*k]).collect();
                 self.sites.push(Site { stmt: s, once: None, push: None, call: Some(e), args, lent, around: around.to_vec(), root: None, whole: false, into: None, value: e, key: None, boxed: false, text: false, place: None });
             }
+        }
+        match &e.k {
+            // `sum(rows, row => stash(w, row))`: row is as old as rows, and no other parameter of an inline function is old
+            EK::Call(_, _, a, Callee::Builtin(_)) => {
+                if let ([a, .., Expr { k: EK::Fun(v, _), .. }], Ty::Arr(_)) = (&a[..], a.first().map_or(&Ty::Void, |x| &x.ty)) {
+                    if let [x] = &v[..] { self.items.insert(x.2, a); }
+                }
+            }
+            EK::Fun(v, _) => v.iter().for_each(|x| { self.decl.entry(x.2).or_insert_with(|| around.to_vec()); }),
+            _ => {}
         }
         parts(e, &mut |x| self.calls(s, x, around));
     }
@@ -2508,8 +2519,9 @@ impl<'a> Walk<'a> {
         self.regions.contains(&l) && self.new_result(e) && movable(self.p, self.facts.values(), &e.ty)
     }
     fn keeps_as_is(&self, e: &Expr, l: *const Stmt) -> bool {
-        // a str is copied, an objc.id and a handle get a reference of the older arena (tn_keep_obj, tn_keep_handle)
-        if scalar(&e.ty) || e.ty == Ty::Str || e.ty == Ty::Obj || e.ty.counted() {
+        // a str and a value struct are copied, an objc.id and a handle get a reference of the older arena (tn_keep_obj,
+        // tn_keep_handle)
+        if scalar(&e.ty) || plain(&e.ty, self.facts.values()) || e.ty == Ty::Str || e.ty == Ty::Obj || e.ty.counted() {
             return true;
         }
         match &e.k {
@@ -2890,6 +2902,8 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
             EK::Var(_, x) => *x != v,
             EK::Field(..) | EK::Index(..) if mine(e) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, at, values),
             EK::Fun(..) => none(e, v),
+            // `sum(rows, row => stash(w, row))` gives the items to a function, which may keep them
+            EK::Call(_, _, a, Callee::Builtin(B::Sum)) if a.len() > 1 && mine(&a[0]) && !matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) => false,
             EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push | B::Insert | B::Join | B::Contains | B::Has | B::Sum | B::Sort | B::Reverse)) => {
                 a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values) } else { uses(x, v, at, values) })
             }

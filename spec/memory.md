@@ -5,6 +5,10 @@ Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 Fledge has no garbage collector and no pauses. The compiler decides when memory is freed; the program never
 waits for a collector, and freeing costs the same at every point of the run.
 
+A map that is full moves all its entries into a table of twice the size, within one `m[k] = v`: with a million entries that
+takes milliseconds. Removed keys leave their room, so a program that needs even times can put as many keys in at the
+start as it will need and remove them again.
+
 ## Regions
 
 Each thread allocates from a bump allocator: a stack of chunks, where making a value only moves a pointer.
@@ -356,6 +360,11 @@ A node that is in an array or map when the whole array or map is replaced stays 
   A function with keep loops of its own frees nothing that it replaces outside of them.
 - The box of a `T` stored into a place of type `T?` stays until the program ends or its arena goes, when the loop also
   stores a whole `T?` that exists already. After `let top = p.free`, store `top` and not the `n` of `if let n = top`.
+- What `remove` takes out of a map stays in memory when a function that stores nothing does it (`fn kill(w: World, id: int) {
+  remove(w.all, id) }`), and when the values are structs of numbers only and the loop makes nothing else. In the first case
+  write the `remove` in the loop itself.
+- A node that functions move from list to list as `Node?` (`fn take(l: List) -> Node?`) leaves its box of 16 bytes each time. An
+  object that is in two places for a moment, such as in a list and in an event, is not freed when the loop replaces it.
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed

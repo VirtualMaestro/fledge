@@ -68,6 +68,8 @@ class Client:
                 m = self.msgs.get(timeout=timeout)
             except queue.Empty:
                 fail("no %s within %d s" % (what, timeout))
+                for m in self.kept: # what came instead
+                    print("FAIL dap: got " + json.dumps(m)[:300])
                 raise SystemExit(1)
             if m is None:
                 fail("the adapter ended while waiting for " + what)

@@ -321,6 +321,47 @@ static void fdg_image_resize_row(const unsigned char *row, unsigned char *out, i
 #endif
     }
 }
+// In a picture with transparent parts a pixel counts for the colour as much as it covers: the sums of colour times alpha,
+// divided by those of alpha. dst has the plain averages already; they stay where nothing covers. Sums of 14 + 16 bits.
+static void fdg_image_resize_alpha(const unsigned char *src, int32_t sw, unsigned char *dst, int32_t dw, int32_t dh, const fdg_image_kernel *kx, const fdg_image_kernel *ky) {
+    size_t line = (size_t)dw * 4;
+    int32_t *ring = malloc(line * ky->taps * sizeof *ring), *acc = malloc(line * sizeof *acc);
+    if (!ring || !acc) fdg_image_oom();
+    int have = 0;
+    for (int y = 0; y < dh; y++) {
+        int first = ky->first[y], n = ky->count[y];
+        if (have < first) have = first;
+        for (; have < first + n; have++) {
+            int32_t *out = ring + line * (have % ky->taps);
+            for (int x = 0; x < dw; x++, out += 4) {
+                const int16_t *w = kx->w + (size_t)x * kx->taps;
+                const unsigned char *p = src + ((size_t)have * sw + kx->first[x]) * 4;
+                int32_t t[4] = { 8192, 8192, 8192, 8192 };
+                for (int j = 0; j < kx->count[x]; j++, p += 4) {
+                    int32_t f = w[j] * p[3];
+                    t[0] += p[0] * f; t[1] += p[1] * f; t[2] += p[2] * f; t[3] += 255 * f;
+                }
+                for (int c = 0; c < 4; c++) out[c] = t[c] < 0 ? 0 : t[c] >> 14;
+            }
+        }
+        memset(acc, 0, line * sizeof *acc);
+        for (int j = 0; j < n; j++) {
+            const int32_t *p = ring + line * ((first + j) % ky->taps);
+            int32_t f = ky->w[(size_t)y * ky->taps + j];
+            for (size_t i = 0; i < line; i++) acc[i] += p[i] * f;
+        }
+        unsigned char *out = dst + (size_t)y * line;
+        for (size_t i = 0; i < line; i += 4) {
+            int64_t a = acc[i + 3];
+            for (int c = 0; a > 0 && c < 3; c++) {
+                int64_t v = ((acc[i + c] < 0 ? 0 : (int64_t)acc[i + c]) * 255 + a / 2) / a;
+                out[i + c] = v > 255 ? 255 : (unsigned char)v;
+            }
+        }
+    }
+    free(acc);
+    free(ring);
+}
 // Rows are scaled to the new width first. Only those that the next output row needs are kept, in a ring.
 void fdg_image_resize(const unsigned char *src, int32_t sw, int32_t sh, unsigned char *dst, int32_t dw, int32_t dh) {
     if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
@@ -351,6 +392,9 @@ void fdg_image_resize(const unsigned char *src, int32_t sw, int32_t sh, unsigned
     }
     free(rows);
     free(ring);
+    int64_t i = 3, size = (int64_t)sw * sh * 4;
+    while (i < size && src[i] == 255) i += 4;
+    if (i < size) fdg_image_resize_alpha(src, sw, dst, dw, dh, &kx, &ky);
     fdg_image_kernel_free(kx);
     fdg_image_kernel_free(ky);
 }
@@ -378,10 +422,15 @@ void fdg_image_paste(unsigned char *dst, int32_t dw, int32_t dh, const unsigned 
             if (a == 255) { memcpy(d, s, 4); continue; }
             if (a == 0) continue;
             unsigned na = 255 - a;
+            if (d[3] != 255) {  // each colour counts as much as it covers in the result
+                unsigned da = d[3] * na, all = a * 255 + da;
+                for (int c = 0; c < 3; c++) d[c] = (unsigned char)((s[c] * a * 255 + d[c] * da + all / 2) / all);
+                d[3] = (unsigned char)((all + 127) / 255);
+                continue;
+            }
             d[0] = (unsigned char)((s[0] * a + d[0] * na + 127) / 255);
             d[1] = (unsigned char)((s[1] * a + d[1] * na + 127) / 255);
             d[2] = (unsigned char)((s[2] * a + d[2] * na + 127) / 255);
-            d[3] = (unsigned char)(a + (d[3] * na + 127) / 255);
         }
     }
 }
