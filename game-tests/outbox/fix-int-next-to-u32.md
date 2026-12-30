@@ -19,9 +19,9 @@ The checker does an int expression that becomes a long in the long type, step by
 
 Now the whole int expression is done first and then becomes a u32: `u + uint(k >> 1)`. It is written like this only when a step depends on the sign (`>>`, `/`, `%`, `abs`, `min`, `max`, or `<<` by more than 31).
 
-**On the CPU** the other half was missing. `k^u`, `k|u`, `k/u`, `k<u` and `k==u` used the negative `k` itself, the GPU uses its 32 bits. So `(k^u)>>1` and `(k|u)%10`, as in a hash, were different. The CPU takes the bits now, as `u32(k)` does.
+**On the CPU** the other half was missing. `k^u`, `k|u`, `k/u`, `k<u` and `k==u` used the negative `k` itself, the GPU uses its 32 bits. So `(k^u)>>1` and `(k|u)%10`, as in a hash, were different. The CPU takes the bits now, as `u32(k)` does. Two more of this kind: `v[i] = k` of a `uvec2` (`v.x = k` was right), and `for j in k..u`, which ran from -2 on the CPU and from 4294967294 on the GPU.
 
-The WGSL, MSL and HLSL of all samples in `tests/shaders` and `examples` is the same as on main. The new sample `tests/shaders/signs.fdg` runs on the CPU and the GPU and must agree (128 values). I ran it on lavapipe.
+The WGSL, MSL and HLSL of all samples in `tests/shaders` and `examples` is the same as on main. The new sample `tests/shaders/signs.fdg` runs on the CPU and the GPU and must agree (160 values). I ran it on lavapipe.
 
 I found it with random shaders that mix int and u32. My next pull request with more about integers in shaders contains this commit too, so they do not conflict.
 

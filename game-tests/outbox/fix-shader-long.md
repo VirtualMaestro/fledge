@@ -36,14 +36,19 @@ Then I compared random compute shaders on the CPU and on lavapipe, and a few mor
 - `-100>>u` with a u32 amount became `-100u >> u`, so the sign was lost. It is the shift of an int now, as `k>>u` is;
 - `-100/u` divided -100 on the CPU and 4294967196 on the GPU. It has the bits of a u32 in both now;
 - `q>>u` of a long with a u32 amount had the type u32: `(q>>u)+q` and `long(q<<u)` did not compile;
-- `max(q, (-4611686018427387904)<<49)`: the CPU did not wrap the constant.
+- `max(q, (-4611686018427387904)<<49)`: the CPU did not wrap the constant;
+- `abs` of the smallest long stopped the CPU. It gives itself now, as spec/numbers.md says.
+
+`1<<u` with a u32 amount stays a u32, as it is on main, so `mask&(1<<u)` needs no conversion.
 
 **Shifts by a variable.** SPIR-V and GLSL leave the result open when the amount is as large as the type or larger, and naga writes the amount as it is. SPEC.md promises the low bits, so these two targets get `n & 31` (or 63) now, unless the code says it already (`x<<(n&15)`). WGSL, HLSL and MSL define it themselves and stay as they were.
 
 **Infinity.** `1.0/0.0`, `sqrt(-1.0)` or `k/ZERO` with a constant have no value in WGSL, so they stay an error. But it is FDG0023 now and shows the line, not an internal error with the whole WGSL. MSL takes them as before.
 
+The branch contains the commit of my pull request "`u+(k>>1)` with a negative `k`", so the order in which you take them does not matter.
+
 The WGSL, MSL and HLSL written for all samples in `tests/shaders` and `examples` is the same as on main, except for two conversions in `wide`. In GLSL two samples got the mask of a shift.
 
-**Tests.** Three new samples, `wraps`, `widens` and `numbers`, run on the CPU and the GPU and must agree (512 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. Then new random shaders, with large and negative numbers as operands too: RESULT
+**Tests.** Three new samples, `wraps`, `widens` and `numbers`, run on the CPU and the GPU and must agree (608 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. Then 20,000 new random shaders, with large and negative numbers and with int next to u32: no difference between the CPU (`run`, `--interpret`) and lavapipe but for `v.yx = v`, which #192 repairs.
 
 Cheers
