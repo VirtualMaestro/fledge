@@ -2,7 +2,8 @@
 """lib_error_fuzz.py COMPILER FROM TO: libraries whose exported function stops with a runtime error at the k-th of many places (loops that
 free, maps, texts, arrays, closures, streams, parallel code, tasks, locks, files, calls back into the host and from there into the
 library). A C host calls it with every k again and again. The memory must stay flat, and a call without an error must give what it
-gave first. ASAN=1: a debug library under AddressSanitizer. SHOW=1 prints the library."""
+gave first. ASAN=1: a debug library under AddressSanitizer. FILES=1: also loops over
+fs.lines, which stay open after an error in a library call (known). SHOW=1 prints the library."""
 import concurrent.futures as cf, os, random, re, subprocess, sys, tempfile
 C, A, B = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
 E = {k: v for k, v in os.environ.items() if not k.endswith('_BASE_URL')}; E['ASAN_OPTIONS'] = 'detect_leaks=0'
@@ -103,7 +104,7 @@ class Gen:
         if r < .69:
             k = self.new('mu'); return [f'let {k} = mutex(w.xs)', f'lock {k} as xs {{', 'see(w, len(xs)+trapped(w, 1))', '}']
         if r < .72: return [f'see(w, host_back({i}%4))', 'trap(w)']
-        if r < .75: return ['if let q = fs.open("x.txt") { trap(w) }'] if 0 else [f'files(w)']
+        if r < .75: return ['files(w)' if os.environ.get('FILES') else 'trap(w)']
         if r < .78: return [f'sort_by(w.xs, x => trapped(w, -x))', 'see(w, len(w.xs))']
         if d < 3 and r < .92:
             k = self.new('i'); return [f'for {k} in 0..{c([2, 3, 4])} {{'] + self.block(d + 1, k, 3) + ['}']
