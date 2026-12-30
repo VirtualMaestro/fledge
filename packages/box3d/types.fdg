@@ -571,10 +571,11 @@ struct CompoundData {
 	shared_mesh_count: int
 	spheres: [CompoundSphere]
 	sphere_count: int
+	work: TreeWork
 }
 
 fn new_compound_data() -> CompoundData {
-	return CompoundData { version: 0, hash: 0, bounds: new_aabb(), tree_height: 0, node_count: 0, nodes: [], materials: [], material_count: 0, capsules: [], capsule_count: 0, hulls: [], hull_count: 0, shared_hull_count: 0, meshes: [], mesh_count: 0, shared_mesh_count: 0, spheres: [], sphere_count: 0 }
+	return CompoundData { version: 0, hash: 0, bounds: new_aabb(), tree_height: 0, node_count: 0, nodes: [], materials: [], material_count: 0, capsules: [], capsule_count: 0, hulls: [], hull_count: 0, shared_hull_count: 0, meshes: [], mesh_count: 0, shared_mesh_count: 0, spheres: [], sphere_count: 0, work: new_tree_work() }
 }
 
 // Stand for "no such geometry"
@@ -779,6 +780,23 @@ struct SensorQueryContext {
 }
 
 // A tree of boxes. Two siblings lie side by side.
+// Arrays that a tree keeps to work with: a query or a rebuild that made its own would leave them behind in the world
+struct TreeWork {
+	stack: [int]
+	closest: [QueryClosestItem]
+	hit: [TreeNode]
+	is_leaf: [bool]
+	// A query goes on. One that its callback starts makes arrays of its own
+	busy: bool
+	path: [int]
+	items: [RebuildItem]
+	copies: [CopyItem]
+}
+
+fn new_tree_work() -> TreeWork {
+	return TreeWork { stack: [], closest: [], hit: [], is_leaf: [], busy: false, path: [], items: [], copies: [] }
+}
+
 struct DynamicTree {
 	version: u64
 	nodes: [TreeNode]
@@ -798,10 +816,11 @@ struct DynamicTree {
 	bin_indices: [int]
 	rebuild_capacity: int
 	dfs_ordered: bool
+	work: TreeWork
 }
 
 fn new_dynamic_tree() -> DynamicTree {
-	return DynamicTree { version: 0, nodes: [], parents: [], proxies: [], node_end: 0, node_capacity: 0, pair_free_list: 0, proxy_count: 0, proxy_capacity: 0, proxy_free_list: 0, swap_nodes: [], leaf_indices: [], leaf_nodes: [], leaf_boxes: [], leaf_centers: [], bin_indices: [], rebuild_capacity: 0, dfs_ordered: false }
+	return DynamicTree { version: 0, nodes: [], parents: [], proxies: [], node_end: 0, node_capacity: 0, pair_free_list: 0, proxy_count: 0, proxy_capacity: 0, proxy_free_list: 0, swap_nodes: [], leaf_indices: [], leaf_nodes: [], leaf_boxes: [], leaf_centers: [], bin_indices: [], rebuild_capacity: 0, dfs_ordered: false, work: new_tree_work() }
 }
 
 struct Sensor {
@@ -1043,6 +1062,7 @@ let NO_PROXY = new_shape_proxy()
 struct TreeView {
 	nodes: [TreeNode]
 	proxies: [TreeProxy]
+	work: TreeWork
 }
 
 fn set_dynamic_tree(to: DynamicTree, a: DynamicTree) {
@@ -1064,6 +1084,7 @@ fn set_dynamic_tree(to: DynamicTree, a: DynamicTree) {
 	to.bin_indices = a.bin_indices
 	to.rebuild_capacity = a.rebuild_capacity
 	to.dfs_ordered = a.dfs_ordered
+	to.work = a.work
 }
 
 // Parts of a hull that is being built. Numbers name places in the arrays of the builder, -1 is "none". The vertices are in rings that
@@ -2830,6 +2851,44 @@ value struct SetItem {
 // The broad-phase is used for computing pairs and performing volume queries and ray casts.
 // This broad-phase does not persist pairs. Instead, this reports potentially new pairs.
 // It is up to the client to consume the new pairs and to track subsequent overlap.
+value struct CandidatePair {
+	shape_id_a: int
+	shape_id_b: int
+}
+
+value struct NodePair {
+	a: TreeNode
+	b: TreeNode
+}
+
+value struct IndexPair {
+	a: int
+	b: int
+}
+
+// Arrays for finding the pairs of a step. The world keeps them, so that a step makes none
+struct PairWork {
+	batch: [CandidatePair]
+	plain: [CandidatePair]
+	candidates: [CandidatePair]
+	keys: [u64]
+	hashes: [int]
+	stack: [IndexPair]
+	path: [int]
+	queue: [NodePair]
+	seeds: [NodePair]
+	// The keys of all new pairs, and room to sort them
+	found: [u64]
+	sorted: [u64]
+	starts: [int]
+}
+
+fn new_pair_work() -> PairWork {
+	let none = CandidatePair { shape_id_a: 0, shape_id_b: 0 }
+	let nodes = NodePair { a: new_tree_node(), b: new_tree_node() }
+	return PairWork { batch: array(32, none), plain: array(32, none), candidates: array(32, none), keys: array(32, 0), hashes: array(32, 0), stack: array(512, IndexPair { a: 0, b: 0 }), path: array(512, 0), queue: array(128, nodes), seeds: array(128, nodes), found: array(64, 0), sorted: array(64, 0), starts: array(256, 0) }
+}
+
 struct BroadPhase {
 	// One tree for each body type.
 	trees: [DynamicTree]
@@ -2838,6 +2897,7 @@ struct BroadPhase {
 	// Tracks shape pairs that have a Contact
 	// todo pairSet can grow quite large on the first time step and remain large
 	pair_set: HashSet
+	work: PairWork
 }
 
 struct TriangleCache {
@@ -4352,7 +4412,7 @@ fn new_set_item() -> SetItem {
 }
 
 fn new_broad_phase() -> BroadPhase {
-	return BroadPhase { trees: map(range(0, 3), _i => new_dynamic_tree()), moved_siblings: [], pair_set: new_hash_set() }
+	return BroadPhase { trees: map(range(0, 3), _i => new_dynamic_tree()), moved_siblings: [], pair_set: new_hash_set(), work: new_pair_work() }
 }
 
 fn new_triangle_cache() -> TriangleCache {
