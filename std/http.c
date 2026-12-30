@@ -1759,7 +1759,7 @@ static int hc_read_head(m_conn *c, h_buf *head, hc_head *h, volatile int *closed
         while ((got = hc_line(c, &line, closed)) && line.n == 0) {} // empty lines before an answer are allowed
         if (!got) {
             *nothing = first && c->at == 0 && c->n == 0;
-            snprintf(err, errn, closed && *closed ? "the stream was closed" : m_ms() >= c->deadline ? "timed out" : "the server closed the connection without an answer");
+            snprintf(err, errn, closed && __atomic_load_n(closed, __ATOMIC_RELAXED) ? "the stream was closed" : m_ms() >= c->deadline ? "timed out" : "the server closed the connection without an answer");
             free(line.p);
             return 0;
         }
@@ -1820,7 +1820,7 @@ static int64_t hc_body_raw(hc_own *o, char *p, size_t n, volatile int *closed, c
     case 1:
         if (o->left == 0) break;
         k = hc_get(c, p, (size_t)o->left < n ? (size_t)o->left : n, closed);
-        if (k <= 0) { snprintf(err, errn, k < 0 && !(closed && *closed) && m_ms() >= c->deadline ? "timed out" : "the connection ended %lld bytes before the end of the answer", (long long)o->left); return -1; }
+        if (k <= 0) { snprintf(err, errn, k < 0 && !(closed && __atomic_load_n(closed, __ATOMIC_RELAXED)) && m_ms() >= c->deadline ? "timed out" : "the connection ended %lld bytes before the end of the answer", (long long)o->left); return -1; }
         o->left -= k;
         return k;
     case 2:
@@ -1857,7 +1857,7 @@ static int64_t hc_body_raw(hc_own *o, char *p, size_t n, volatile int *closed, c
         break;
     case 3:
         k = hc_get(c, p, n, closed);
-        if (k < 0) { snprintf(err, errn, closed && *closed ? "the stream was closed" : m_ms() >= c->deadline ? "timed out" : "the connection failed"); return -1; }
+        if (k < 0) { snprintf(err, errn, closed && __atomic_load_n(closed, __ATOMIC_RELAXED) ? "the stream was closed" : m_ms() >= c->deadline ? "timed out" : "the connection failed"); return -1; }
         if (k > 0) return k;
         break;
     default:
