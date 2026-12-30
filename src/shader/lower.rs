@@ -1604,10 +1604,10 @@ impl Lower<'_> {
                 g
             }
             EK::Bin(..) => {
+                let paren = e.paren; // a whole `checked(..)` or `unchecked(..)` too, see Modes::bracket
                 let EK::Bin(op, mut a, mut b) = take(e).k else { unreachable!() };
                 let (ta, tb) = (self.ex(&mut a), self.ex(&mut b));
                 let (x, t) = self.bin(op, *a, ta, *b, tb, sp);
-                let paren = x.paren;
                 *e = x;
                 e.paren = paren;
                 t
