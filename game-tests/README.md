@@ -145,6 +145,7 @@ entries in one store.
 | `holders_fuzz.py` | keys, values and texts that are held while inner loops replace the map they came from (805 of 3,000 wrong before #194) |
 | `keys_fuzz.py` | larger programs of the same kind |
 | `takes_fuzz.py` | `pop` and `remove` on new values before and after their store, against `--interpret` or under ASan |
+| `stmts.py` | memory: loops of one statement, or of random pairs of them, bytes that stay per round in each mode (needs `peak` next to it) |
 | `mutant_programs.py` | the programs of `tests/ok` with small changes: the compiler must not panic, and all modes must agree |
 | `mutant_shaders.py` | shader programs with small changes, all targets: no internal error, `spirv-val` and glslang take the result |
 | `callee_fuzz.py` | functions that store what they make: the interpreter against release C under ASan |
