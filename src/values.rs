@@ -282,6 +282,24 @@ pub fn changes(p: &mut Prog) {
         f.has = f.has & !has::CHANGES | if bad { has::CHANGES } else if f.ext.is_some() { has::KNOWN } else { 0 };
     }
 }
+/// `m["unit "+str(i)] = n`: does the key take memory that nothing but a new entry of the map can keep? Then it goes back
+/// when the map has the key already (`tn_map_put_made`), so a loop that stores under the same keys does not grow.
+/// The map and a value that is no number must be there before; what else the statement makes is then only for it.
+pub fn made_key(p: &Prog, m: &Expr, key: &Expr, r: &Expr) -> bool {
+    /// a place or a literal, which takes no memory
+    fn there(e: &Expr, p: &Prog) -> bool {
+        match &e.k {
+            EK::Var(..) | EK::Str(_) => true,
+            EK::Field(x, ..) => there(x, p),
+            EK::Index(x, i) => there(x, p) && !matches!(x.ty, Ty::Str) && i.is_quiet(p),
+            _ => false,
+        }
+    }
+    let Ty::Map(_, t) = &m.ty else { return false };
+    let number = |t: &Ty| crate::fast::scalar(t) && !t.is_128() && *t != Ty::Ptr;
+    key.ty == Ty::Str && !there(key, p) && key.is_quiet(p) && there(m, p) && !p.is_value(t)
+        && (number(&r.ty) && number(t) && r.is_quiet(p) || !t.is_128() && there(r, p)) && !p.has_delete()
+}
 /// The prelude functions that change a vector or matrix in place, see shader/lower.rs.
 fn in_place(name: &str) -> bool {
     ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|s| name.starts_with(s))

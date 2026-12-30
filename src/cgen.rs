@@ -2450,6 +2450,12 @@ impl<'a> C<'a> {
                         }
                     },
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                        let mark = (keep.is_none() && crate::values::made_key(self.p, a, k, r)).then(|| {
+                            self.n += 1;
+                            let mark = format!("t{}", self.n);
+                            self.line(format!("char *{mark} = tn_mark();"));
+                            mark
+                        });
                         let m = self.expr(a);
                         let kv = self.expr(k);
                         let key = self.key(&k.ty, &kv);
@@ -2491,7 +2497,13 @@ impl<'a> C<'a> {
                                     let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
                                     self.line(format!("*({ty} *)tn_map_put_in({m}, {key}, {t}) = {rv};"));
                                 }
-                                None => self.map_put(&a.ty, &m, &key, pt, &rv),
+                                None => match mark {
+                                    Some(mark) => {
+                                        let ty = self.map_ty(pt);
+                                        self.line(format!("*({ty} *)tn_map_put_made({m}, (int64_t){kv}, {mark}) = {rv};"));
+                                    }
+                                    None => self.map_put(&a.ty, &m, &key, pt, &rv),
+                                },
                             }
                             return;
                         };
@@ -2509,6 +2521,9 @@ impl<'a> C<'a> {
                         let v = if self.boxed(pt) { self.boxit(pt, &v, keep) } else { v };
                         self.drop_old(s, keep, &format!("*(void **){p}"));
                         self.line(format!("*{p} = {v};"));
+                        if let Some(mark) = mark.filter(|_| scalar(pt)) {
+                            self.line(format!("tn_release({mark});")); // the key was there
+                        }
                         return;
                     }
                     EK::Index(a, i) => {
