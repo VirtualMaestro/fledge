@@ -1,0 +1,132 @@
+// What a round read from data that it replaces stays until the round ends: keys, tags and names of structs, chains, maps, enums and options.
+struct Node { name: str, m: {str: int}, tags: [str], next: Node? }
+struct W { top: Node?, list: [Node], by: {str: Node}, rows: [[str]], one: Node, opt: {str: int}?, byk: {str: [str]} }
+enum Ev { Nothing, Many({str: int}), Texts([str]) }
+struct E { ev: Ev }
+fn m(n: int, r: int) -> {str: int} {
+	let o: {str: int} = {}
+	for i in 0..n { o[$"k{r}.{i}"] = i }
+	return o
+}
+fn node(r: int) -> Node { return Node { name: $"n{r}", m: m(3, r), tags: [$"t{r}.0", $"t{r}.1"], next: none } }
+fn w() -> W { return W { top: node(0), list: [node(0), node(0)], by: { "x": node(0) }, rows: [["a"+str(1)]], one: node(0), opt: m(3, 0), byk: { "z": [$"q{0}"] } } }
+// struct with a map
+fn struct_with_a_map() {
+	let a = w()
+	var r = 0
+	for k in 0..4 {
+		let was = r
+		let ks = keys(a.one.m)
+		let tag = a.one.tags[1]
+		let name = a.one.name
+		for i in 0..5 { r += 1
+			a.one = node(r)
+			assert ks[2]==$"k{was}.2"&&tag==$"t{was}.1"&&name==$"n{was}" }
+	}
+}
+// list
+fn list() {
+	let a = w()
+	var r = 0
+	for k in 0..4 {
+		let was = r
+		let ks = keys(a.list[1].m)
+		let part = slice(a.list[1].tags, 1, 2)
+		for i in 0..5 { r += 1
+			a.list[1] = node(r)
+			assert ks[2]==$"k{was}.2"&&part[0]==$"t{was}.1" }
+		let ps = keys(pop(a.list).m)
+		for i in 0..5 { r += 1
+			push(a.list, node(r))
+			assert ps[0]==$"k{r-i-1}.0"
+			if i<4 { pop(a.list) } }
+	}
+}
+// chain
+fn chain() {
+	let a = w()
+	var r = 0
+	for k in 0..4 {
+		let was = r
+		var ks: [str] = []
+		if let t = a.top { ks = keys(t.m) }
+		for i in 0..5 { r += 1
+			a.top = node(r)
+			assert ks[2]==$"k{was}.2" }
+	}
+}
+// by name
+fn by_name() {
+	let a = w()
+	var r = 0
+	for k in 0..4 {
+		let was = r
+		let ks = keys(a.by["x"].m)
+		let top = keys(a.by)
+		for i in 0..5 { r += 1
+			a.by["x"] = node(r)
+			assert ks[2]==$"k{was}.2" }
+		for i in 0..5 { r += 1
+			a.by = { "x": node(r) }
+			assert top[0]=="x"&&ks[1]==$"k{was}.1" }
+	}
+}
+// enum
+fn enum() {
+	let a = E { ev: Many(m(3, 0)) }
+	var r = 0
+	for k in 0..4 {
+		let was = r
+		let ks = match a.ev { Many(x) => keys(x), Texts(t) => t, Nothing => array(0, "") }
+		for i in 0..5 { r += 1
+			a.ev = Many(m(3, r))
+			assert ks[2]==$"k{was}.2" }
+	}
+}
+// option and rows
+fn option_and_rows() {
+	let a = w()
+	var r = 0
+	for k in 0..4 {
+		a.opt = m(3, r)
+		let was = r
+		var ks: [str] = []
+		if let x = a.opt { ks = keys(x) }
+		for i in 0..5 { r += 1
+			a.opt = m(3, r)
+			assert ks[2]==$"k{was}.2" }
+		a.byk = { $"z{r}": [$"q{r}"] }
+		let zs = keys(a.byk)
+		let at = r
+		for i in 0..5 { r += 1
+			a.byk = { $"z{r}": [$"q{r}"] }
+			assert zs[0]==$"z{at}" }
+	}
+}
+// sorted, filtered, mapped, joined
+fn sorted_filtered_mapped_joined() {
+	let a = w()
+	var r = 0
+	for k in 0..4 {
+		let was = r
+		let f = filter(keys(a.one.m), x => len(x)>0)
+		let g = map(keys(a.one.m), x => x)
+		let h = unique(keys(a.one.m))
+		var b = keys(a.one.m)[0]
+		for i in 0..5 { r += 1
+			a.one.m = m(3, r)
+			assert f[2]==$"k{was}.2"&&g[1]==$"k{was}.1"&&h[0]==$"k{was}.0"&&b==$"k{was}.0" }
+		b = ""
+	}
+}
+
+fn main() {
+	struct_with_a_map()
+	list()
+	chain()
+	by_name()
+	enum()
+	option_and_rows()
+	sorted_filtered_mapped_joined()
+	print("replaced_holders ok")
+}

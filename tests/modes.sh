@@ -390,6 +390,18 @@ FLEDGE
 make call
 for m in $modes; do [ "$(go $m call | short)" = "FDG1017 2 int overflow: the result does not fit in 32 bits; use long" ] || fail "call, $m: $(go $m call)"; done
 
+# a long is wanted around `checked(x)`: what stops is still the int, also in a program with a vector, whose operators
+# src/shader/lower.rs makes new (tests/ok/checked_with_vectors.fdg has the values)
+cat > lanes.fdg <<'FLEDGE'
+fn main() {
+	print(vec3(1.0, 2.0, 3.0).x)
+	print(long(checked((len(args())+1)*2147483647)))
+	print(long(checked((len(args())+2)*2147483647)))
+}
+FLEDGE
+make lanes
+for m in $modes; do [ "$(go $m lanes | short | tr '\n' ' ')" = "1.0 2147483647 FDG1017 4 int overflow: the result does not fit in 32 bits; use long " ] || fail "lanes, $m: $(go $m lanes)"; done
+
 # wrapped values get every check: case, then the output or the code
 cat > uses.fdg <<'FLEDGE'
 fn sum_to(xs: [int], from: int, n: int) -> int {

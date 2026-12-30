@@ -525,6 +525,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         let key = l.skeys[&(l.file, s.name.clone())].clone();
         l.structs.insert(key, fs);
     }
+    let loops = super::layout::no_loops(&mut l.structs);
     // the structs of indirect arguments, from the prelude
     for (n, fs) in INDIRECT {
         if !l.structs.contains_key(*n) {
@@ -557,6 +558,21 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     let entries: Vec<usize> = p.funcs.iter().enumerate().filter(|(_, f)| p.attrs.iter().any(|a| a.on == f.sp && STAGES.contains(&a.name.as_str()))).map(|x| x.0).collect();
     let mut gpu = BTreeSet::new();
     l.reachable(p, file_of, &entries, &mut gpu);
+    if !loops.is_empty() {
+        let mut used = HashSet::new();
+        for &i in &entries {
+            l.file = file_of(p.funcs[i].sp.s);
+            for t in p.funcs[i].params.iter().map(|x| &x.2).chain(&p.funcs[i].ret) {
+                used.extend(super::layout::inside(&l.g(t), &l.structs));
+            }
+        }
+        for s in &p.structs {
+            let key = &l.skeys[&(file_of(s.sp.s), s.name.clone())];
+            for (_, k) in loops.iter().filter(|(n, _)| n == key && used.contains(key)) {
+                l.errs.push(Diag::new("FDG0013", s.fields[*k].1, format!("struct `{}` holds itself through field `{}`, so it has no size on the GPU; use an index into an array", s.name, s.fields[*k].0)));
+            }
+        }
+    }
     // the checks of entry points and layouts know a struct by its key: for them it is the name
     let keyed = l.key_names(p, file_of);
     let mut entries = vec![];
@@ -994,6 +1010,7 @@ impl Lower<'_> {
         }
         let lanes = match (at, &place.k) {
             (Place::Swz(_, l), _) => l.clone(),
+            (_, EK::Field(_, f, ..)) if f.len() > 1 => return false, // no lanes: `place` has reported it
             (_, EK::Field(_, f, ..)) => f.clone(),
             _ => String::new(),
         };
@@ -1604,10 +1621,10 @@ impl Lower<'_> {
                 g
             }
             EK::Bin(..) => {
+                let paren = e.paren; // a whole `checked(..)` or `unchecked(..)` too, see Modes::bracket
                 let EK::Bin(op, mut a, mut b) = take(e).k else { unreachable!() };
                 let (ta, tb) = (self.ex(&mut a), self.ex(&mut b));
                 let (x, t) = self.bin(op, *a, ta, *b, tb, sp);
-                let paren = x.paren;
                 *e = x;
                 e.paren = paren;
                 t
