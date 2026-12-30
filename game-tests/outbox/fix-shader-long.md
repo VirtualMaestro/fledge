@@ -12,6 +12,7 @@ Hi Alex,
 - an int or a u32 where a long goes: `let x: long = k`, `f(k)`, `S { n: k }`, `sums[i] += k` (HLSL and SPIR-V). The compiler wrote `u32(k)` there. MSL had `long x = uint(k)`, which is **wrong without any error** for a negative `k`: -3 became 4294967293;
 - `S { a: k, b: 1 }.a`: a struct that no variable, parameter or buffer holds was never declared, in any target, so MSL too;
 - `q >>= 3` of a `u64` (HLSL and SPIR-V);
+- `u32(long(7))`, `float(long(7))` and `uvec2(long(7), u)` with a constant: naga converts no literal of 64 bits;
 - `select` of two longs or `u64`s was an unknown function.
 
 Now a constant that wraps is computed by the compiler, a constant shift takes the low bits, `-u` is `u32() - u`, and widening to a long gives a long.
