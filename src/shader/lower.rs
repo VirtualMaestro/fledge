@@ -2408,7 +2408,7 @@ impl Lower<'_> {
                 if !matches!(ts[0], G::V(S::F | S::I | S::U | S::H, _)) || !matches!(ts[1], G::V(S::I | S::U, 1)) {
                     return fail(self, format!("{name}(value, lane): a number or vector, and the lane as an int or u32"));
                 }
-                if matches!(&args[1].k, EK::Neg(x) if matches!(x.k, EK::Int(_))) {
+                if matches!(args[1].k, EK::Int(..0)) {
                     self.err("FDG0030", args[1].sp, format!("always out of range: {name} takes the lane of an invocation, and lanes start at 0"));
                     return Some(ts[0].clone());
                 }
