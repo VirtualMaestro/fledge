@@ -311,6 +311,12 @@ fn text_expr(e: &Expr, id: usize, u: &mut TextUses) {
             u.calls += 1;
             a[1..].iter().for_each(|x| text_expr(x, id, u));
         }
+        // `any(q, x => ..)` of a stream is a loop: a call in it is not the last one
+        EK::Match(m) if m.arms.iter().any(|a| !a.body.is_empty()) => {
+            let before = u.calls;
+            parts(e, &mut |x| text_expr(x, id, u));
+            u.other |= u.calls > before;
+        }
         _ => parts(e, &mut |x| text_expr(x, id, u)),
     }
 }

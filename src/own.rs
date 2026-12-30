@@ -10,7 +10,7 @@
 //! The backends ask `Keep` at three places: the loop (enter, reset per round, exit), each store, each push.
 use crate::ast::*;
 use crate::names::Quickly;
-use crate::fast::{match_of, Ids, blocks, chain, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
+use crate::fast::{match_of, Ids, blocks, chain, declared, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -1664,7 +1664,10 @@ impl<'a> Origins<'a> {
         fn expr<'a>(e: &'a Expr, w: &mut Origins<'a>) {
             match &e.k {
                 EK::Fun(v, _) => w.hidden.extend(v.iter().map(|v| v.2)),
-                EK::Match(m) => w.hidden.extend(m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1)),
+                EK::Match(m) => {
+                    w.hidden.extend(m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1));
+                    w.hidden.extend(declared(m));
+                }
                 _ => {}
             }
             parts(e, &mut |x| expr(x, w));
@@ -2236,8 +2239,11 @@ impl<'a> Walk<'a> {
         if let SK::Return(v) = &s.k {
             self.returns.push((s, around.clone(), v.as_ref()));
         }
+        let cond = matches!(s.k, SK::While(..)).then_some(s as *const Stmt); // a while condition runs in each round
+        let inner: Vec<_> = around.iter().copied().chain(cond).collect();
         for (e, _) in exprs(s) {
             self.take(e, s, around);
+            self.hidden(e, &inner);
         }
         match &s.k {
             SK::Let(_, _, _, changes, _, e, id) if !changes || !self.set.contains(id) && !scalar(&e.ty) && !self.p.is_value(&e.ty) => {
@@ -2288,6 +2294,20 @@ impl<'a> Walk<'a> {
         for b in blocks(s) {
             self.block(b, around);
         }
+    }
+    /// The names in a match inside an expression are of the round, like a `let` in the body: `any(q, x => stash(w, x))` of a
+    /// stream gives new items to stash. A pattern takes its names out of the value that it looks at
+    fn hidden(&mut self, e: &'a Expr, around: &[*const Stmt]) {
+        if let EK::Match(m) = &e.k {
+            let binds: Vec<_> = m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1).collect();
+            self.binds.extend(binds.iter().map(|v| (*v, &m.on)));
+            for v in binds.into_iter().chain(declared(m)) {
+                if self.decl.insert(v, around.to_vec()).is_some() {
+                    self.twice.insert(v);
+                }
+            }
+        }
+        parts(e, &mut |x| self.hidden(x, around));
     }
     fn calls(&mut self, s: &'a Stmt, e: &'a Expr, around: &[*const Stmt]) {
         if let EK::Call(_, _, a, Callee::User(f)) = &e.k {
@@ -2556,12 +2576,16 @@ impl<'a> Walk<'a> {
     }
     /// Does a round replace a value in older data that it may free (see `frees`)? Then it needs the side arena
     /// even when it makes nothing else.
-    /// Notes each `pop` and `remove` of the expression, but not those of an inline function, whose variables are its own
+    /// Notes each `pop` and `remove` of the expression, but not those of an inline function
+    /// or of a block in a match, whose variables are their own
     fn take(&mut self, e: &'a Expr, s: &'a Stmt, around: &[*const Stmt]) {
         if let (Some(_), EK::Call(_, _, a, _)) = (taken(e), &e.k) {
             self.takes.push(Site { stmt: s, once: None, push: None, call: None, args: vec![], lent: vec![], around: around.to_vec(), root: var(&a[0]), whole: false, into: Some(&a[0]), value: e, key: None, boxed: false, text: false, place: None });
         }
-        if !matches!(e.k, EK::Fun(..)) {
+        if let EK::Match(m) = &e.k {
+            self.take(&m.on, s, around);
+            m.arms.iter().filter_map(|a| a.value.as_ref()).for_each(|x| self.take(x, s, around));
+        } else if !matches!(e.k, EK::Fun(..)) {
             let mut v = vec![];
             parts(e, &mut |x| v.push(x));
             v.into_iter().for_each(|x| self.take(x, s, around));
