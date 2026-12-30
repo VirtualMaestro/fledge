@@ -21,6 +21,6 @@ Now the struct is checked again before the write, in all backends, but only for 
 
 tests/store_gone.sh has eight more cases in five modes, and one sentence is new in spec/delete.md.
 
-This stands on top of my pull request for stores into value structs (fix-store-in-value), which has the code that looks a second time, so its commits are in here too.
+This stands on top of my pull request for stores into value structs (#161), which has the code that looks a second time, so its commits are in here too.
 
 Cheers

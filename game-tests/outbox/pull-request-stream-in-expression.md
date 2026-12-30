@@ -52,8 +52,8 @@ fn main() {
 
 `any`, `all`, `sum`, `map`, `filter` and `count` of a stream become a match with a loop in its arm. When that is not the whole value of a `let`, an assignment or a `return`, the match stands in the middle of an expression, and `fast::parts` did not go into the statements of its arms. So `own::makers` never saw the second function value, the type `fn([int])` counted as one that keeps nothing, and the loop freed the arrays.
 
-About 20 other analyses walk with `parts` too and missed the same code. Some had their own case for it, most had not. I changed `parts` itself, so all of them see it now. Four places needed a word more: what is declared in such a block is not a free variable, a check of an index in it doesn't run in every round, and `pop` in it stays as it was.
+About 20 other analyses walk with `parts` too and missed the same code. Some had their own case for it, most had not. I changed `parts` itself, so all of them see it now. Some places needed a word more: what is declared in such a block is not a free variable, a check of an index in it doesn't run in every round, `pop` in it stays as it was, its names are of the round (an item of the stream is new, not older data), and a `trim(csv)` in it is not the last use of `csv`.
 
-Test: `tests/ok/stream_inside.fdg` (in a condition, a `while`, the range of a `for`, an argument, an index, and in the function of a pipe). On main it crashes in all modes.
+Test: `tests/ok/stream_inside.fdg` (in a condition, a `while`, the range of a `for`, an argument, an index, in the function of a pipe, and with items that a function keeps). On main it crashes in all modes.
 
 Thanks
