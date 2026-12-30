@@ -26,7 +26,8 @@ fn note(a: All, k: str) {
 	a.last = k
 }
 
-test "the keys of a variable that the loop replaces" {
+// the keys of a variable that the loop replaces
+fn the_keys_of_a_variable_that_the_loop_replaces() {
 	var o = fill(4, 0)
 	let out: [str] = []
 	var r = 0
@@ -40,7 +41,8 @@ test "the keys of a variable that the loop replaces" {
 	assert join(out, ",")=="0 key 0 0,0 key 0 1,0 key 0 2,0 key 0 3,1 key 4 0,1 key 4 1,1 key 4 2,1 key 4 3,2 key 8 0,2 key 8 1,2 key 8 2,2 key 8 3"
 }
 
-test "keys in a variable of the outer round" {
+// keys in a variable of the outer round
+fn keys_in_a_variable_of_the_outer_round() {
 	let a = all(4)
 	var r = 0
 	var n = 0
@@ -59,7 +61,8 @@ test "keys in a variable of the outer round" {
 	assert n==180
 }
 
-test "one key, of a loop or of a match" {
+// one key, of a loop or of a match
+fn one_key_of_a_loop_or_of_a_match() {
 	let a = all(3)
 	var r = 0
 	for k in 0..4 {
@@ -78,7 +81,8 @@ test "one key, of a loop or of a match" {
 	assert len(a.m)==3
 }
 
-test "a called function replaces the map" {
+// a called function replaces the map
+fn a_called_function_replaces_the_map() {
 	let a = all(4)
 	var r = 0
 	for k in 0..4 {
@@ -95,7 +99,8 @@ test "a called function replaces the map" {
 	}
 }
 
-test "names and texts that were keys" {
+// names and texts that were keys
+fn names_and_texts_that_were_keys() {
 	let a = all(4)
 	var r = 0
 	for k in 0..5 {
@@ -118,7 +123,8 @@ test "names and texts that were keys" {
 	}
 }
 
-test "maps in a map" {
+// maps in a map
+fn maps_in_a_map() {
 	let a = all(1)
 	var r = 0
 	for k in 0..4 {
@@ -141,7 +147,8 @@ test "maps in a map" {
 	}
 }
 
-test "remove gives back a key that a round holds" {
+// remove gives back a key that a round holds
+fn remove_gives_back_a_key_that_a_round_holds() {
 	let a = all(6)
 	for k in 0..3 {
 		let ks = keys(a.m)
@@ -153,4 +160,15 @@ test "remove gives back a key that a round holds" {
 		}
 		assert k==0||ks[5]==(k==1 ? "new 0 5 7" : "new 1 5 9")
 	}
+}
+
+fn main() {
+	the_keys_of_a_variable_that_the_loop_replaces()
+	keys_in_a_variable_of_the_outer_round()
+	one_key_of_a_loop_or_of_a_match()
+	a_called_function_replaces_the_map()
+	names_and_texts_that_were_keys()
+	maps_in_a_map()
+	remove_gives_back_a_key_that_a_round_holds()
+	print("replaced_map_keys ok")
 }
