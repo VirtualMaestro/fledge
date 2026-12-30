@@ -16,7 +16,7 @@ fn main() {
 }
 ```
 
-Four times the length takes about sixteen times as long, and a text of 1.3 MB already keeps the program busy for about a minute. So a server or a game that normalizes a name or a chat message without a limit on its length can be stopped by one message.
+Four times the length takes about sixteen times as long, and with a text of about 1 MB the program already seems to hang. So a server or a game that normalizes a name or a chat message without a limit on its length can be stopped by one message.
 
 **Fix.** Each run of marks is sorted on its own. Up to 32 marks it is the same insertion sort as before. A longer run is sorted by counting, there are at most 256 classes, so the time grows in line with the length. The order of marks of one class stays, as the standard asks.
 
