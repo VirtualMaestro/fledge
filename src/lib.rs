@@ -83,6 +83,25 @@ pub fn die(m: String) -> ! {
     println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", diag::esc(&m));
     exit(2)
 }
+/// First thing in `main`: `println!` panics when standard output is closed or cannot be written. `fledge spec | head`
+/// closes it early, which is no error: the command ends without a word, with the code that a shell gives other programs
+/// for it. Else it says why, as a program of `fledge run` does.
+pub fn quiet_output() {
+    let old = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |i| {
+        let text = i.payload().downcast_ref::<String>().map_or("", |s| s.as_str());
+        let Some(why) = text.strip_prefix("failed printing to stdout: ").or(text.strip_prefix("failed printing to stderr: ")) else { return old(i) };
+        let (why, code) = why.rsplit_once(" (os error ").unwrap_or((why, ""));
+        // EPIPE; ERROR_BROKEN_PIPE and ERROR_NO_DATA
+        let closed: &[&str] = if cfg!(windows) { &["109)", "232)"] } else { &["32)"] };
+        if closed.contains(&code) {
+            std::process::exit(141);
+        }
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "the output could not be written: {why}");
+        std::process::exit(1);
+    }));
+}
 /// Ends the compiler; inside `fledge watch --hot` the code says whether the program had started (hot::compiling).
 pub fn exit(code: i32) -> ! {
     std::process::exit(if hot::not_started() { hot::NOT_STARTED } else { code })
