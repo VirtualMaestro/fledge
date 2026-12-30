@@ -9,7 +9,7 @@ fn half(k: int) -> u32 = k>>1
 @compute(1)
 fn signs(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], items: [Item], out: [u32]) {
 	let i = int(id.x)
-	let at = i*16
+	let at = i*20
 	let k = xs[i]
 	let u = us[i]
 	out[at] = u+(k>>1)
@@ -33,6 +33,25 @@ fn signs(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], items: 
 	out[at+13] = m>>1
 	out[at+14] = u+(-(k>>1))
 	out[at+15] = u+(k*8+1)
+	var v = uvec2(u, u)
+	v[i&1] = k>>1
+	out[at+16] = v[i&1]>>1
+	v[i&1] ^= k
+	out[at+17] = v[i&1]>>1
+	var n: u32 = 0
+	for j in (k&3)-2..u32(2) {
+		n += j+1
+	}
+	out[at+18] = n
+	n = 0
+	for j in u32(1)..(k&7)-3 {
+		if j<9 {
+			n += j
+		} else {
+			break
+		}
+	}
+	out[at+19] = n
 }
 
 fn main() {
@@ -42,7 +61,7 @@ fn main() {
 	for i in 0..8 {
 		push(items, Item { bits: 0, k: 0 })
 	}
-	let out: [u32] = array(128, 0)
+	let out: [u32] = array(160, 0)
 	for i in 0..8 {
 		signs(uvec3(u32(i), 0, 0), xs, us, items, out)
 	}

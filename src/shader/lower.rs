@@ -1347,6 +1347,8 @@ impl Lower<'_> {
                         if let Some(o) = *op {
                             let cur = self.call(format!("shader_at_{}", bt.name()), base.sp, vec![(*base).clone(), (*i).clone()]);
                             v = self.bin(o, cur, it.clone(), v, tv, s.sp).0;
+                        } else {
+                            self.keep_u32(&mut v, &tv, &it);
                         }
                         let c = self.call(format!("shader_put_{}", bt.name()), s.sp, vec![*base, *i, v]);
                         s.k = SK::Expr(c);
@@ -1368,6 +1370,10 @@ impl Lower<'_> {
             SK::For(n, _, a, b, body, _) => {
                 let (ta, tb) = (self.ex(a), self.ex(b));
                 let t = if ta == U1 || tb == U1 { U1 } else if ta == I1 || tb == I1 { I1 } else { G::Other };
+                if self.gpu && t == U1 {
+                    self.keep_u32(a, &ta, &t);
+                    self.keep_u32(b, &tb, &t);
+                }
                 self.scopes.push(HashMap::from([(n.clone(), t)]));
                 self.block(body);
                 self.scopes.pop();
