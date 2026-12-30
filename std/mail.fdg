@@ -16,6 +16,7 @@ struct Message {
 }
 
 fn send(s: Server, m: Message) -> ! {
+	if any([s.url, s.user, s.password], t => contains(t, chr(0))) { fail("the URL, user or password of the server has a zero byte") }
 	if contains(m.body, chr(0))||contains(m.subject, chr(0))||contains(m.from, chr(0))||any(m.to, a => contains(a, chr(0))) {
 		fail("the message has a zero byte, which mail cannot carry")
 	}

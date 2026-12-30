@@ -567,8 +567,9 @@ static int h_prepare(h_call *c, void *r, int stream) {
     for (int64_t i = 0; tn_module_map_entry(hm, i, &k, &v); i++) {
         h_buf line = {0};
         if (memchr(h_data(k), '\r', (size_t)h_len(k)) || memchr(h_data(k), '\n', (size_t)h_len(k)) ||
-            memchr(h_data(v), '\r', (size_t)h_len(v)) || memchr(h_data(v), '\n', (size_t)h_len(v))) {
-            snprintf(c->err, sizeof c->err, "a header with a line break: %.40s", h_data(k));
+            memchr(h_data(v), '\r', (size_t)h_len(v)) || memchr(h_data(v), '\n', (size_t)h_len(v)) ||
+            memchr(h_data(k), 0, (size_t)h_len(k)) || memchr(h_data(v), 0, (size_t)h_len(v))) {
+            snprintf(c->err, sizeof c->err, "a header with a line break or a zero byte: %.40s", h_data(k));
             return 0;
         }
         if (h_len(k) == 12 && strncasecmp(h_data(k), "content-type", 12) == 0) has_type = 1;
@@ -1940,8 +1941,9 @@ static int hc_request(h_buf *b, const char *method, const hc_url *u, const hc_ur
     for (int64_t i = 0; hm && tn_module_map_entry(hm, i, &k, &v); i++) {
         const char *kp = h_data(k), *vp = h_data(v);
         size_t kn = (size_t)h_len(k), vn = (size_t)h_len(v);
-        if (memchr(kp, '\r', kn) || memchr(kp, '\n', kn) || memchr(vp, '\r', vn) || memchr(vp, '\n', vn) || memchr(kp, ':', kn) || !kn) {
-            snprintf(err, errn, "a header with a line break, a colon in its name or no name: %.40s", kp);
+        if (memchr(kp, '\r', kn) || memchr(kp, '\n', kn) || memchr(vp, '\r', vn) || memchr(vp, '\n', vn) || memchr(kp, ':', kn) || !kn ||
+            memchr(kp, 0, kn) || memchr(vp, 0, vn)) {
+            snprintf(err, errn, "a header with a line break, a zero byte, a colon in its name or no name: %.40s", kp);
             free(users.p);
             return 0;
         }
