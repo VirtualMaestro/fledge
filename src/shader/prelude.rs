@@ -1290,8 +1290,8 @@ fn copy(name: &str, key: &str, t: &str, more: &mut Vec<String>, structs: &HashMa
             build(&g, &(0..n as usize).map(|i| part(format!("a.{}", L[i]), &v, more)).collect::<Vec<_>>())
         }
         _ => {
-            // none: a struct with an error in it
-            let fs = structs.get(key).map_or(&[][..], |x| x);
+            // a type that no file declares: the check of the program reports it where it stands
+            let Some(fs) = structs.get(key) else { return format!("fn {name}(a: {t}) -> {t} {{\n    return a\n}}") };
             let inits: Vec<String> = fs.iter().map(|(f, g)| format!("{f}: {}", part(format!("a.{f}"), g, more))).collect();
             format!("{t} {{ {} }}", inits.join(", "))
         }
