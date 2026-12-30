@@ -1540,6 +1540,16 @@ impl Lower<'_> {
             } else {
                 ta.clone()
             };
+            // a u32 is a long on the CPU and an i64 an i128: a shift uses only as many bits of the amount as the GPU does
+            if self.gpu && matches!(op, Op::Shl | Op::Shr) && matches!(ta, G::V(S::U | S::L, 1)) && tb.is_scalar() {
+                let bits = if ta == U1 { 31 } else { 63 };
+                if let EK::Int(v) = &mut b.k {
+                    *v &= bits;
+                } else {
+                    let x = take(&mut b);
+                    b = self.call(format!("shader_low_{bits}_{}", tb.name()), x.sp, vec![x]);
+                }
+            }
             let item = t == U1 && (self.is_item(&a) || self.is_item(&b));
             let e = mk(EK::Bin(op, Box::new(a), Box::new(b)), sp);
             if item {
@@ -1757,8 +1767,8 @@ impl Lower<'_> {
                         _ => t,
                     };
                     self.copy(&mut x.val, &t);
-                    // an i64 field is a long on the CPU
-                    if self.gpu && t == G::V(S::L, 1) && fields.iter().any(|f| f.0 == x.name && f.1 == t) {
+                    // an i64 field is a long on the CPU; an int or u32 becomes one first
+                    if self.gpu && matches!(t, G::V(S::L | S::I | S::U, 1)) && fields.iter().any(|f| f.0 == x.name && f.1 == G::V(S::L, 1)) {
                         let v = take(&mut x.val);
                         x.val = self.call("shader_wr_i64".into(), v.sp, vec![v]);
                     }

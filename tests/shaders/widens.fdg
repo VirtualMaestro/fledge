@@ -1,0 +1,75 @@
+// an int and a u32 where a long goes: in variables, calls, results, fields and buffers;
+// a shift of a long uses 6 bits of the amount
+// not in GLSL ES: widens
+// not in WGSL: 64-bit integers
+// not in shader model 5: 64-bit integers
+struct Entry {
+	n: long
+	k: int
+	j: int
+}
+
+fn twice(x: long) -> long = x*2
+
+fn as_long(x: int) -> long = x
+
+fn of_u32(x: u32) -> long = x
+
+@compute(1)
+fn widens(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], entries: [Entry], sums: [long], out: [long], big: [u64]) {
+	let i = int(id.x)
+	let at = i*16
+	let k = xs[i]
+	let u = us[i]
+	let a: long = k
+	let b: long = u
+	var c = long(5)
+	c = k
+	out[at] = a*3
+	out[at+1] = b+1
+	out[at+2] = c
+	out[at+3] = twice(k)
+	out[at+4] = twice(u)
+	out[at+5] = as_long(k)+of_u32(u)
+	out[at+6] = min(a, k-1)
+	out[at+7] = -a
+	let made = Entry { n: k, k: i, j: 0 }
+	out[at+8] = made.n
+	entries[i] = Entry { n: u, k: k, j: 1 }
+	out[at+9] = entries[i].n
+	entries[i].n = -7
+	out[at+10] = entries[i].n+k
+	entries[i].n += k
+	out[at+11] = entries[i].n
+	sums[i] += k
+	sums[i] += u
+	out[at+12] = sums[i]
+	out[at+13] = a<<65
+	out[at+14] = a>>-1
+	let least: long = -9223372036854775808
+	out[at+15] = least-min(a, 0)+(a<<(k&127))
+	big[i*3] = u64(k)
+	big[i*3+1] = u64(u)+k
+	big[i*3+2] = u64(a)
+}
+
+fn main() {
+	let xs = [7, -3, 0, 1, -1000, 2147483647, -2147483647, 65536]
+	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967292, 65535, 9]
+	let entries: [Entry] = []
+	for i in 0..8 {
+		push(entries, Entry { n: 0, k: 0, j: 0 })
+	}
+	let sums: [long] = array(8, 0)
+	let out: [long] = array(128, 0)
+	let big: [u64] = array(24, u64(0))
+	for i in 0..8 {
+		widens(uvec3(u32(i), 0, 0), xs, us, entries, sums, out, big)
+	}
+	for x in out {
+		print(x)
+	}
+	for x in big {
+		print(x)
+	}
+}

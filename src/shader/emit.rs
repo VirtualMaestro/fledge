@@ -1752,9 +1752,11 @@ impl E<'_> {
             SK::Assign(pl, op, v) if matches!(&pl.k, EK::Index(a, _) if matches!(&a.k, EK::Var(x, _) if self.atomic.contains(x))) => {
                 // an item that atomics use: a plain write is an atomic store
                 let EK::Index(a, i) = &pl.k else { unreachable!() };
-                let (a, i, v) = (self.ex(a), self.ex(i), self.ex(v));
+                let (a, i, val) = (self.ex(a), self.ex(i), v);
+                let v = self.ex(val);
                 let ptr = self.at_ptr(&a, &i);
                 let v = match op {
+                    Some(o @ (Op::Shl | Op::Shr)) if !m => format!("atomicLoad({ptr}) {} {}", lower::op_sym(*o), self.count(&self.gty(&pl.ty), val, &v)),
                     Some(o) => {
                         let cur = if m { format!("atomic_load_explicit({ptr}, memory_order_relaxed)") } else { format!("atomicLoad({ptr})") };
                         format!("{cur} {} {v}", lower::op_sym(*o))
@@ -1772,10 +1774,10 @@ impl E<'_> {
                 let t = self.lane_write(pl, &[], &[""], *op, v, d);
                 self.out.push_str(&t);
             }
-            SK::Assign(pl, op, v) => {
-                let (p, v) = (self.place(pl), self.ex(v));
+            SK::Assign(pl, op, val) => {
+                let (p, v) = (self.place(pl), self.ex(val));
                 let o = op.map_or("", |o| lower::op_sym(o));
-                let v = if !m && matches!(op, Some(Op::Shl | Op::Shr)) { format!("u32({})", strip(&v)) } else { strip(&v).to_string() };
+                let v = if !m && matches!(op, Some(Op::Shl | Op::Shr)) { self.count(&self.gty(&pl.ty), val, &v) } else { strip(&v).to_string() };
                 self.ind(d);
                 let _ = writeln!(self.out, "{p} {o}= {v};");
             }
@@ -2119,14 +2121,21 @@ impl E<'_> {
             self.single = false;
             return s;
         }
+        if !m && matches!(e.k, EK::Bin(..) | EK::Neg(_) | EK::Widen(_) | EK::Call(..)) {
+            if let Some((v, true)) = self.whole(e) {
+                return self.ex(&Expr { k: EK::Int(v), ..e.clone() });
+            }
+        }
         match &e.k {
             EK::Int(v) => {
                 if matches!(e.ty, Ty::Long) {
-                    format!("{v}u")
+                    // the bits of a negative number: WGSL has no `-1u`
+                    format!("{}u", if m { *v } else { *v as u32 as i128 })
                 } else if matches!(e.ty, Ty::U64) {
-                    format!("{v}{}", if m { "UL" } else { "lu" })
+                    format!("{}{}", if m { *v } else { *v as u64 as i128 }, if m { "UL" } else { "lu" })
                 } else if matches!(e.ty, Ty::I128) {
-                    let s = format!("{v}{}", if m { "L" } else { "li" });
+                    // the smallest one is no number with a minus before it: 9223372036854775808 alone is too large
+                    let s = if *v == i64::MIN as i128 { format!("{}{} - 1", v + 1, if m { "L" } else { "li" }) } else { format!("{v}{}", if m { "L" } else { "li" }) };
                     if *v < 0 {
                         format!("({s})")
                     } else {
@@ -2150,8 +2159,13 @@ impl E<'_> {
             EK::Bool(b) => b.to_string(),
             EK::Var(n, _) => self.id(n),
             EK::Widen(x) => {
+                let from = self.gty(&x.ty);
                 let x = self.ex(x);
-                if m {
+                // an i128 here is a long (rename_ty), a long is a u32
+                let to = self.gty(&e.ty);
+                if to.kind().is_some_and(S::wide) {
+                    self.cast(&to, &from, &x)
+                } else if m {
                     format!("uint({})", strip(&x))
                 } else {
                     format!("u32({})", strip(&x))
@@ -2169,12 +2183,12 @@ impl E<'_> {
                 let wide = |g: &G| g.kind().is_some_and(S::wide);
                 if !matches!(op, Op::Shl | Op::Shr) && wide(&ga) != wide(&gb) && !matches!(ea.k, EK::Int(_)) && !matches!(eb.k, EK::Int(_)) {
                     if wide(&ga) {
-                        b = format!("{}({})", self.g(&ga), strip(&b));
+                        b = self.cast(&ga, &gb, &b);
                     } else {
-                        a = format!("{}({})", self.g(&gb), strip(&a));
+                        a = self.cast(&gb, &ga, &a);
                     }
                 }
-                let b = if !m && matches!(op, Op::Shl | Op::Shr) { format!("u32({})", strip(&b)) } else { b };
+                let b = if !m && matches!(op, Op::Shl | Op::Shr) { self.count(&ga, eb, &b) } else { b };
                 // WGSL: `&&` and `||` with a small right side that reads no memory and calls no function of the program
                 // become `&` and `|`, without the branch and variable that naga writes for each short circuit. Not in
                 // MSL: Metal's compiler then orders the float work of a loop like mandel's otherwise, and with fast
@@ -2185,7 +2199,11 @@ impl E<'_> {
                 }
                 format!("({a} {} {b})", lower::op_sym(*op))
             }
-            EK::Neg(x) => format!("(-{})", self.ex(x)),
+            EK::Neg(x) => {
+                let g = self.gty(&x.ty);
+                let x = self.ex(x);
+                self.neg(&g, &x)
+            }
             EK::Not(x) => format!("(!{})", self.ex(x)),
             EK::Inv(x) => format!("(~{})", self.ex(x)),
             EK::Field(x, f, _, k) => {
@@ -2470,7 +2488,7 @@ impl E<'_> {
             EK::Call(_, _, a, Callee::User(j)) => {
                 let n = &self.p.funcs[*j].name;
                 let Some(r) = n.strip_prefix("shader_") else { return false };
-                matches!(r.split('_').next(), Some("add" | "sub" | "mul" | "div" | "rem" | "neg" | "u32" | "copy" | "i64" | "cvt" | "new" | "swz" | "fn"))
+                matches!(r.split('_').next(), Some("add" | "sub" | "mul" | "div" | "rem" | "neg" | "u32" | "copy" | "i64" | "low" | "cvt" | "new" | "swz" | "fn"))
                     && a.iter().all(|x| self.plain(x, budget))
             }
             _ => false,
@@ -2497,6 +2515,81 @@ impl E<'_> {
         let a = if self.level(ea).is_some_and(|q| q >= p && q > 0) { strip(&a).to_string() } else { a };
         let b = if self.level(eb).is_some_and(|q| q > p && q > 0) { strip(&b).to_string() } else { b };
         (a, b)
+    }
+
+    /// `x` of type `from` as a `to`. naga writes for SPIR-V a u32 that becomes an i64 with its top bit as the sign, and an
+    /// int that becomes a u64 without its sign: both go through the 64-bit type of their own sign.
+    fn cast(&self, to: &G, from: &G, x: &str) -> String {
+        let x = strip(x);
+        let via = match (to, from) {
+            (G::V(S::L, 1), G::V(S::U, 1)) if !self.msl() => "u64",
+            (G::V(S::Q, 1), G::V(S::I, 1)) if !self.msl() => "i64",
+            _ => return format!("{}({x})", self.g(to)),
+        };
+        format!("{}({via}({x}))", self.g(to))
+    }
+
+    /// The right side `e` of a shift of a `g`, written `s`. WGSL takes no constant that shifts all bits out; the language
+    /// uses the low 5 bits, 6 for 64-bit types.
+    fn count(&self, g: &G, e: &Expr, s: &str) -> String {
+        let bits = if g.kind().is_some_and(S::wide) { 64 } else { 32 };
+        match self.whole(e) {
+            Some((v, _)) if !(0..bits).contains(&v) => format!("{}u", v & (bits - 1)),
+            _ => format!("u32({})", strip(s)),
+        }
+    }
+
+    /// `-x` of a value of type `g`: WGSL has it not for u32 and u64, where it wraps.
+    fn neg(&self, g: &G, x: &str) -> String {
+        match g {
+            G::V(S::U | S::Q, _) if !self.msl() => format!("({}() - {x})", self.g(g)),
+            _ => format!("(-{x})"),
+        }
+    }
+
+    /// The value of a constant whole number, and whether it wrapped on the way, which WGSL takes for an error in a constant.
+    fn whole(&self, e: &Expr) -> Option<(i128, bool)> {
+        let G::V(k @ (S::I | S::U | S::L | S::Q), 1) = self.gty(&e.ty) else { return None };
+        // the value of the type with the low bits of `v`
+        let wrap = |v: i128| match k {
+            S::I => v as i32 as i128,
+            S::U => v as u32 as i128,
+            S::L => v as i64 as i128,
+            _ => v as u64 as i128,
+        };
+        let (v, over) = match &e.k {
+            EK::Int(v) => (*v, false),
+            EK::Neg(x) => self.whole(x).map(|(v, o)| (-v, o))?,
+            EK::Inv(x) => {
+                let (v, o) = self.whole(x)?;
+                return Some((wrap(!v), o));
+            }
+            EK::Widen(x) => self.whole(x)?,
+            // u32(-1), and the wrapping of the CPU
+            EK::Call(_, _, args, Callee::User(j)) if args.len() == 1 && matches!(self.p.funcs[*j].name.as_str(), "shader_u32" | "shader_i64" | "shader_cvt_u32_int") => self.whole(&args[0])?,
+            EK::Call(_, _, args, Callee::User(j)) if self.p.funcs[*j].name.starts_with("shader_low_") => return self.whole(&args[0]),
+            EK::Bin(op, a, b) => {
+                let ((b, y), (a, x)) = (self.whole(b)?, self.whole(a)?);
+                let bits = if k.wide() { 64 } else { 32 };
+                let shift = (b & (bits - 1)) as u32;
+                let v = match op {
+                    Op::Add => a + b,
+                    Op::Sub => a - b,
+                    Op::Mul => a.wrapping_mul(b),
+                    Op::Div => a.checked_div(b)?,
+                    Op::Rem => a.checked_rem(b)?,
+                    Op::BitAnd => a & b,
+                    Op::BitOr => a | b,
+                    Op::BitXor => a ^ b,
+                    Op::Shl => a << shift,
+                    Op::Shr => a >> shift,
+                    _ => return None,
+                };
+                (v, x || y || matches!(op, Op::Shl | Op::Shr) && b != shift as i128)
+            }
+            _ => return None,
+        };
+        Some((wrap(v), over || wrap(v) != v))
     }
 
     /// Is `e` a constant vector made of other vectors, `vec4(vec3(1.0, 0.0, 0.0), 0.0)`? naga refuses a product with a
@@ -2535,10 +2628,10 @@ impl E<'_> {
                 let (l, r) = if o == "%" { (a[0].clone(), a[1].clone()) } else { self.unparen(p, &args[0], a[0].clone(), &args[1], a[1].clone()) };
                 format!("({l} {o} {r})")
             }
-            "neg" => format!("(-{})", a[0]),
+            "neg" => self.neg(&tys[0], &a[0]),
             // wrapping, rounding and reading of the CPU: the GPU does them by itself
-            "u32" | "copy" | "i64" | "rd" | "wr" | "hr" => a[0].clone(),
-            "cvt" => format!("{}({})", self.g(&res), st(&a[0])),
+            "u32" | "copy" | "i64" | "rd" | "wr" | "hr" | "low" => a[0].clone(),
+            "cvt" => self.cast(&res, &tys[0], &a[0]),
             "new" => {
                 let t = self.g(&res);
                 let k = res.kind().unwrap();
