@@ -2088,8 +2088,10 @@ impl Parser {
         }
         // where each $"..." that is open here starts; a part of one from before the `?` ends the expression
         let (from, mut texts) = (self.cur().sp.s, vec![]);
-        // `f(x)?[0]`, `f(x)?-1` and `f(x)?(1)`: what follows the `?` could be a value of a choice as well
-        let either = |k: usize| matches!(self.t.get(k + 1), Some(t) if matches!(t.t, T::P("(" | "[" | "-"))) && self.t[k - 1].sp.e == self.t[k].sp.s;
+        // `f(x)?[0]`, `f(x)?-1` and `f(x)?(1)`: without blanks, what follows the `?` may be a value of a choice or not.
+        // Beside a `?` that can only be one of a choice it is not; two such as in `f(x)?[0]==1?(2):3` both count.
+        let either = |k: usize| matches!(self.t.get(k + 1), Some(t) if matches!(t.t, T::P("(" | "[" | "-")) && t.sp.s == self.t[k].sp.e) && self.t[k - 1].sp.e == self.t[k].sp.s;
+        let sure = !either(self.i);
         let (mut depth, mut open) = (0i32, self.colons);
         for (k, t) in self.t.iter().enumerate().skip(self.i + 1) {
             if depth == 0 && t.nl && self.depth == 0 {
@@ -2101,7 +2103,7 @@ impl Parser {
                 T::P(")" | "]" | "}") => depth -= 1,
                 // what is in a text has its own conditions, and a `?` with no value after it is the one of `f(x)?`
                 T::P(_) if !texts.is_empty() => {}
-                T::P("?") if depth == 0 && self.t.get(k + 1).is_some_and(starts) && !either(k) => open += 1,
+                T::P("?") if depth == 0 && self.t.get(k + 1).is_some_and(starts) && !(sure && either(k)) => open += 1,
                 T::P(":") if depth == 0 && open == 0 => return true,
                 T::P(":") if depth == 0 => open -= 1,
                 T::P("," | "=" | "=>") if depth == 0 => return false,
