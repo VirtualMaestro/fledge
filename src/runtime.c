@@ -3668,8 +3668,9 @@ TN_SORT(tn_sort_by8, int64_t, TN_LTU)
 typedef void tn_work(void *ctx, int64_t lo, int64_t hi, int64_t *acc, int64_t base);
 #define TN_PARTS 64
 // FIRST: later parts are not needed once *acc is not 0. AWAY: an item may take forever and another may fail. Then the
-// main thread only waits, so that it can report the failure.
-enum { TN_PAR_ALL, TN_PAR_FIRST, TN_PAR_AWAY };
+// main thread only waits, so that it can report the failure. KEEPS: the items hold what a helper makes. It lies in an
+// arena on loan (see tn_conc), which the thread that waits for the loop then owns.
+enum { TN_PAR_ALL, TN_PAR_FIRST, TN_PAR_AWAY, TN_PAR_KEEPS = 4 };
 TN_VAR struct {
     pthread_mutex_t lock;
     pthread_cond_t go, ended;
@@ -3682,6 +3683,7 @@ TN_VAR struct {
     int parts, mode, failed;
     int next, stop;             // atomic. Parts from `stop` on are not needed.
     unsigned char ready[TN_PARTS];
+    tn_lent *loans;             // what helpers made for this job
     int64_t *done, one;         // results: acc, or the address of `one` when the main thread did everything at once
 } tn_pool TN_INIT_SYNC({ .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER });
 
@@ -3745,6 +3747,40 @@ static void tn_part_run(int p) {
 static void tn_part_loop(void) {
     for (int p; (p = __atomic_fetch_add(&tn_pool.next, 1, __ATOMIC_RELAXED)) < tn_pool.parts;) tn_part_run(p);
 }
+static void tn_arena_get(tn_arena *a);
+static void tn_arena_give(tn_arena *a, const tn_bigrec *until);
+static void tn_arena_set(const tn_arena *a);
+// The parts that a helper takes. Nothing that they make stays with the helper, which never frees it: it is given back
+// here, or goes to the thread that waits.
+static tn_lent *tn_helper_parts(void) {
+    if (!(tn_pool.mode & TN_PAR_KEEPS)) {
+        char *m = tn_mark();
+        int64_t dels = tn_del_open();
+        tn_part_loop();
+        tn_release(m);
+        tn_del_close(dels);
+        return 0;
+    }
+    tn_lent *l = calloc(1, sizeof *l);
+    if (!l) { // the parts are not ready, so this thread says that the loop failed: the caller runs it alone
+        pthread_mutex_lock(&tn_pool.lock);
+        tn_pool.failed = 1;
+        __atomic_store_n(&tn_pool.stop, 0, __ATOMIC_RELAXED);
+        pthread_mutex_unlock(&tn_pool.lock);
+        return 0;
+    }
+    tn_arena mine;
+    tn_arena_get(&mine);
+    tn_arena_set(&l->a);
+    tn_loaning++;
+    tn_part_loop();
+    tn_loaning--;
+    tn_arena_give(&l->a, 0);
+    tn_arena_set(&mine);
+    if (l->a.chunk) return l;
+    free(l);
+    return 0;
+}
 static void *tn_helper(void *alt) {
     int spare = *(int *)alt; // runs only instead of the main thread
 #ifdef _WIN32
@@ -3764,8 +3800,9 @@ static void *tn_helper(void *alt) {
         if (spare && !(tn_pool.mode & TN_PAR_AWAY)) continue;
         tn_pool.busy++;
         pthread_mutex_unlock(&tn_pool.lock);
-        tn_part_loop();
+        tn_lent *l = tn_helper_parts();
         pthread_mutex_lock(&tn_pool.lock);
+        if (l) { l->up = tn_pool.loans; tn_pool.loans = l; }
         tn_pool.busy--;
         pthread_cond_signal(&tn_pool.ended);
     }
@@ -3821,6 +3858,7 @@ static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode, int64_t wan
     memset(tn_pool.ready, 0, sizeof tn_pool.ready);
     tn_pool.mode = mode;
     tn_pool.failed = tn_pool.next = 0;
+    tn_pool.loans = 0;
     tn_pool.grain = INT64_MAX / 2; // more than any loop has, and safe to add
     tn_pool.parts = 0;
     tn_pool.stop = TN_PARTS;
@@ -3836,7 +3874,15 @@ static int64_t tn_par_go(void) {
         if (tn_pool.ready[p]) p++; else pthread_cond_wait(&tn_pool.ended, &tn_pool.lock);
     while (!tn_pool.failed && tn_pool.busy) pthread_cond_wait(&tn_pool.ended, &tn_pool.lock); // parts after `stop`
     int ok = !tn_pool.failed;
+    tn_lent *l = ok ? tn_pool.loans : 0;
+    tn_pool.loans = 0; // after an error they are never freed: a helper may still write into the items
     pthread_mutex_unlock(&tn_pool.lock);
+    for (tn_lent *up; l; l = up) {
+        up = l->up;
+        l->rec = tn_own_big(l, TN_LOAN);
+        l->up = tn_loans;
+        tn_loans = l;
+    }
     return ok;
 }
 // The monotonic clock in nanoseconds, the only one of the runtime and of the standard modules. It never goes back;
