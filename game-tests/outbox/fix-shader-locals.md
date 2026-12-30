@@ -39,6 +39,7 @@ A few more, found with random edits of the samples (200,000 programs, all target
 - A struct with a half-written field that a shader uses: `check` panicked ("no entry found for key" in `prelude.rs`). This happens while one types, so an editor sees it.
 - A struct that does not exist, in a helper of a shader (`fn search() -> Found`): the same panic, now FDG0005 at its place.
 - `subgroup_broadcast(x, -1)`: internal error, now FDG0030.
+- `max(a, 3)` as a statement, where nobody takes the value: internal error, WGSL wants `_ = max(..)`. In Metal `float(n)` as a statement declares a new `n`.
 - A column of a constant matrix with a `true` or a call like `abs(1)` in it: internal error.
 
 The new sample `tests/shaders/hidden.fdg` runs on the CPU and the GPU and must agree. I ran it on lavapipe, not on Metal. The errors are in `tests/shaders.sh`. The text for all samples and examples is the same as on main in WGSL, MSL, HLSL and GLSL.
