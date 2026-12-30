@@ -1091,10 +1091,10 @@ impl Lower<'_> {
                     Some(t) => {
                         let g = self.ty(t, false);
                         tv = self.fit_half(v, &tv, &g);
-                        self.keep_u32(v, &tv, &g);
                         if (g.is_value() || tv.is_value()) && tv != G::Other && g != tv && !(tv == I1 && g == U1) {
                             self.err("FDG0006", v.sp, format!("this is a {}, not a {}", tv.name(), g.name()));
                         }
+                        self.keep_u32(v, &tv, &g);
                         g
                     }
                     None => {
