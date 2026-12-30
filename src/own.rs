@@ -2227,8 +2227,11 @@ impl<'a> Walk<'a> {
         if let SK::Return(v) = &s.k {
             self.returns.push((s, around.clone(), v.as_ref()));
         }
+        let cond = matches!(s.k, SK::While(..)).then_some(s as *const Stmt); // a while condition runs in each round
+        let inner: Vec<_> = around.iter().copied().chain(cond).collect();
         for (e, _) in exprs(s) {
             self.take(e, s, around);
+            self.hidden(e, &inner);
         }
         match &s.k {
             SK::Let(_, _, _, changes, _, e, id) if !changes || !self.set.contains(id) && !scalar(&e.ty) && !self.p.is_value(&e.ty) => {
@@ -2279,6 +2282,20 @@ impl<'a> Walk<'a> {
         for b in blocks(s) {
             self.block(b, around);
         }
+    }
+    /// The names in a match inside an expression are of the round, like a `let` in the body: `any(q, x => stash(w, x))` of a
+    /// stream gives new items to stash. A pattern takes its names out of the value that it looks at
+    fn hidden(&mut self, e: &'a Expr, around: &[*const Stmt]) {
+        if let EK::Match(m) = &e.k {
+            let binds: Vec<_> = m.arms.iter().flat_map(|a| &a.binds).map(|b| b.1).collect();
+            self.binds.extend(binds.iter().map(|v| (*v, &m.on)));
+            for v in binds.into_iter().chain(declared(m)) {
+                if self.decl.insert(v, around.to_vec()).is_some() {
+                    self.twice.insert(v);
+                }
+            }
+        }
+        parts(e, &mut |x| self.hidden(x, around));
     }
     fn calls(&mut self, s: &'a Stmt, e: &'a Expr, around: &[*const Stmt]) {
         if let EK::Call(_, _, a, Callee::User(f)) = &e.k {

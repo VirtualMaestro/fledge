@@ -95,4 +95,58 @@ test "in the function of a pipe" {
 	assert sum(a)==c&&b==d
 }
 
+// a stream of new arrays, kept by a function that stores what it gets
+struct Rows {
+	at: int
+	to: int
+}
+
+fn rows_next(g: Rows) -> [int]? {
+	if g.at>=g.to { return none }
+	g.at += 1
+	return [g.at, g.at+1, g.at+2]
+}
+
+struct Kept {
+	all: [[int]]
+	last: [int]
+}
+
+fn keep_row(k: Kept, a: [int]) -> bool {
+	push(k.all, a)
+	k.last = a
+	return false
+}
+
+fn digits(a: [[int]]) -> int {
+	var t = 0
+	for x in a { t = (t*7+x[0]+x[1]*2+x[2]*3)%1000003 }
+	return t
+}
+
+test "items that a function keeps" {
+	let k = Kept { all: [], last: [] }
+	let b = any(Rows { at: 0, to: 3 }, x => any(Rows { at: x[0], to: x[0]+2 }, y => keep_row(k, y)))
+	assert !b&&join(map(k.all, a => str(a[0])), "")=="233445"&&k.last[2]==7
+	let m = Kept { all: [], last: [] }
+	let want: [[int]] = []
+	var n = 0
+	for i in 0..300 {
+		if any(Rows { at: i, to: i+2 }, x => keep_row(m, x))||i<0 { n++ }
+		while any(Rows { at: i, to: i+1 }, x => keep_row(m, x)) { n++ }
+		push(want, [i+1, i+2, i+3])
+		push(want, [i+2, i+3, i+4])
+		push(want, [i+1, i+2, i+3])
+	}
+	assert n==0&&len(m.all)==900&&digits(m.all)==digits(want)&&m.last[2]==302
+}
+
+test "a text that is trimmed for each item" {
+	var csv = ""
+	for i in 0..2000 { csv += "  ab  " }
+	var n = 0
+	if all(Rows { at: 0, to: 2 }, x => len(trim(csv))==11995+x[0]/x[0]) { n = 1 }
+	assert n==1&&len(csv)==12000
+}
+
 fn main() {}
