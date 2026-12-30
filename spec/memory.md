@@ -370,7 +370,8 @@ A node that is in an array or map when the whole array or map is replaced stays 
   callbacks, concurrency, exports or active struct invariants keep each store in the loop.
   Other field appends and appends to individual array or map items copy the text each time. A loop that frees frees the
   old copy, so memory stays flat, but the time grows with the square of the length. For long texts, build the text in
-  a local variable or collect an array and `join` it at the end. `run --interpret` keeps every copy.
+  a local variable or collect an array and `join` it at the end. `run --interpret` keeps every copy, and so do functions
+  that call themselves (`fn emit(w: Writer, n: Node)` that appends to `w.text` and calls `emit` for each child).
 - Under `run --interpret` a text that a loop replaces in an item or an entry is freed only with that data, and so is one in
   a field that `+=` or its own old value makes. A text in a variable of the round or of the function has no such limit:
   `let t = read_file(p)` and `t = base+str(i)` stay flat at any size.
