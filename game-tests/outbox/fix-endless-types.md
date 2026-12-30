@@ -1,10 +1,10 @@
-# `check` never ends for some generics, and `run` panics on a value struct that holds itself
+# `check` never ends for some generics, and panics on a few wrong programs
 
 branch: fix-endless-types
 base: main
 
 Hi Alex,
-two things that `check` should refuse and does not.
+five wrong programs that `check` should refuse with an error.
 
 **1. Generics with ever larger types.** You have a limit for them (`DEEP`, "calls itself with ever larger types"), and it works when each instance makes one more. When it makes two, `check` runs without end:
 
@@ -38,8 +38,31 @@ fn main() {
 
 It is FDG0022 now, also when it goes through another value struct or a generic one.
 
-**Tests.** In `tests/fix.sh` and `tests/value_structs.sh`. The entry of FDG0022 in `spec/codes.md` has one more sentence.
+**3. A panic of `check`** on a generic function that is used as a value and has an unknown type in its signature. It is FDG0005 now, as without the last line:
 
-It can wait for 1.1, as you like.
+```
+fn same[T](x: T) -> Itm { return x }
+
+fn main() { let f: fn(int) -> int = same }
+```
+
+**4. A panic on lanes of a matrix column.** `m[i].x2 += 2.0` and `m[i].zw += vec2(1.0, 2.0)` of a `mat3`, when `i` is not a constant, made a helper function with lanes that do not exist. Now FDG0005: "a vec3 has no `x2`; its lanes are x, y, z".
+
+**5. A stack overflow of `check`** on a struct with a field of its own type, when the program has a shader:
+
+```
+struct P { a: f32, next: P }
+
+@compute(1)
+fn cs(ps: [P], out: [float]) { out[0] = ps[0].a }
+
+fn main() {}
+```
+
+This is FDG0014 now. A struct like this that no shader uses is fine, as before.
+
+I found 3 to 5 with random edits of real programs (your tests and packages): 12,400 programs, each in `run`, `--interpret`, `build` and `build --release`. In no case did two modes give different results.
+
+**Tests.** In `tests/fix.sh` and `tests/value_structs.sh`. The entry of FDG0022 in `spec/codes.md` has one more sentence.
 
 Cheers
