@@ -402,6 +402,13 @@ pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool
         _ => G::Other,
     }
 }
+/// A scope with the items that a loop or an inline function of CPU code goes through. Those of a [u32] have a mark (`is_item`).
+fn items<'a>(vars: impl Iterator<Item = (&'a String, &'a G)>) -> HashMap<String, G> {
+    vars.flat_map(|(n, t)| [Some((n.clone(), t.clone())), (*t == U1).then(|| (item_mark(n), U1))]).flatten().collect()
+}
+fn item_mark(n: &str) -> String {
+    format!("{n} ") // no name has a space
+}
 /// Is this `[texture2d]`, the type of a table of textures without its length?
 pub fn is_table(t: &TyEx) -> bool {
     matches!(t, TyEx::Arr(t) if matches!(&**t, TyEx::Name(n, _) if n == "texture2d"))
@@ -739,6 +746,30 @@ impl Lower<'_> {
             _ => have.clone(),
         }
     }
+    /// The type of a value read from an array or a field. Outside GPU code a u32 there is read as a long, as in all Fledge
+    /// code (SPEC.md): `x*2` does not wrap.
+    fn read(&self, t: G) -> G {
+        if t == U1 && !self.gpu { G::Other } else { t }
+    }
+    /// Is `e` the item of a [u32] that a loop or an inline function goes through? Those are longs too: `x*2` does not wrap.
+    fn is_item(&self, e: &Expr) -> bool {
+        let EK::Var(n, _) = &e.k else { return false };
+        self.scopes.iter().rev().find(|s| s.contains_key(n)).is_some_and(|s| s.contains_key(&item_mark(n)))
+    }
+    /// `e` goes into a variable, a parameter or a result of type u32: on the CPU that is a long kept below 2^32. An int may be
+    /// negative (a GPU keeps its bits), and the value of CPU code any long, such as a sum with a u32 field.
+    fn keep_u32(&mut self, e: &mut Expr, have: &G, want: &G) {
+        if *want != U1 || matches!(e.k, EK::Int(v) if (0..=u32::MAX as i128).contains(&v)) {
+            return;
+        }
+        let helper = match have {
+            G::V(S::I, 1) => "shader_cvt_u32_int",
+            G::V(S::L, 1) | G::Other if !self.gpu => "shader_u32",
+            _ => return,
+        };
+        let x = take(e);
+        *e = self.call(helper.into(), x.sp, vec![x]);
+    }
     /// Something a GPU cannot do, in a function that runs there.
     fn no_gpu(&mut self, sp: Span, what: &str) {
         if self.gpu {
@@ -927,6 +958,13 @@ impl Lower<'_> {
         let all: Vec<_> = self.funcs.iter().filter(|((f, x), _)| *f != self.file && x == short).map(|(_, v)| v).collect();
         let first = all.first()?;
         all.iter().all(|v| v.1 == first.1).then(|| (first.1.clone(), first.2))
+    }
+
+    /// The types of the parameters of the function `n`, also of `shapes.area`.
+    fn params_of(&self, n: &str) -> Option<Vec<G>> {
+        let here = self.funcs.get(&(self.file, n.to_string()));
+        let there = || n.split_once('.').and_then(|(m, short)| self.funcs.get(&((self.uses)(self.file, m)?, short.to_string())));
+        here.or_else(there).map(|f| f.0.clone())
     }
 
     fn look(&self, n: &str) -> G {
@@ -1122,6 +1160,7 @@ impl Lower<'_> {
                         if (g.is_value() || tv.is_value()) && tv != G::Other && g != tv && !(tv == I1 && g == U1) {
                             self.err("FDG0006", v.sp, format!("this is a {}, not a {}", tv.name(), g.name()));
                         }
+                        self.keep_u32(v, &tv, &g);
                         g
                     }
                     None => {
@@ -1129,7 +1168,7 @@ impl Lower<'_> {
                         if self.gpu && tv == F1 {
                             *t = Some(TyEx::Name("f32".into(), v.sp));
                         }
-                        tv
+                        if self.is_item(v) { G::Other } else { tv }
                     }
                 };
                 if g == G::RayQ && !matches!(&v.k, EK::Call(n, ..) if n == "shader_rq_new") {
@@ -1180,12 +1219,14 @@ impl Lower<'_> {
                         if let Some(o) = *op {
                             if t.is_value() || tv.is_value() || t == U1 || t == H1 || (self.gpu && t == G::V(S::L, 1)) {
                                 self.once(place);
-                                let (e, _) = self.bin(o, place.clone(), t.clone(), take(val), tv, val.sp);
+                                let (e, tv) = self.bin(o, place.clone(), t.clone(), take(val), tv, val.sp);
                                 *val = e;
+                                self.keep_u32(val, &tv, &t);
                                 *op = None;
                             }
                         } else {
                             let tv = self.fit_half(val, &tv, &t);
+                            self.keep_u32(val, &tv, &t);
                             if (t.is_value() || tv.is_value()) && t != tv && t != G::Other && tv != G::Other {
                                 self.err("FDG0006", val.sp, format!("this is a {}, not a {}", tv.name(), t.name()));
                             }
@@ -1271,7 +1312,7 @@ impl Lower<'_> {
                     _ => G::Other,
                 };
                 self.no_gpu(s.sp, "`for x in items`");
-                self.scopes.push(HashMap::from([(n.clone(), t)]));
+                self.scopes.push(items(std::iter::once((&*n, &t))));
                 self.block(body);
                 self.scopes.pop();
             }
@@ -1279,6 +1320,7 @@ impl Lower<'_> {
                 let t = self.ex(e);
                 let r = self.ret.clone();
                 let t = self.fit_half(e, &t, &r);
+                self.keep_u32(e, &t, &r);
                 if (t.is_value() || r.is_value()) && t != r && t != G::Other && r != G::Other {
                     self.err("FDG0006", e.sp, format!("this is a {}, but the function returns {}", t.name(), r.name()));
                 }
@@ -1364,7 +1406,7 @@ impl Lower<'_> {
                         }
                     },
                     // outside GPU code a u32 field or item takes a long that must fit, as everywhere (SPEC.md)
-                    G::St(s) => Place::Plain(Some(self.field_ty(s, name)).filter(|t| *t != U1 || self.gpu).unwrap_or(G::Other)),
+                    G::St(s) => Place::Plain(self.read(self.field_ty(s, name))),
                     _ => Place::Plain(G::Other),
                 }
             }
@@ -1373,7 +1415,7 @@ impl Lower<'_> {
                 let ti = self.ex(i);
                 lane_index(i, &ti, &t);
                 match t {
-                    G::Buf(t) | G::Arr(t, _) => Place::Plain(if *t == U1 && !self.gpu { G::Other } else { *t }),
+                    G::Buf(t) | G::Arr(t, _) => Place::Plain(self.read(*t)),
                     t @ (G::V(_, 2..) | G::M(_)) if lit_index(i, t.lanes()).is_some() => {
                         let k = lit_index(i, t.lanes()).unwrap();
                         let EK::Index(a, _) = take(e).k else { unreachable!() };
@@ -1492,7 +1534,11 @@ impl Lower<'_> {
             } else {
                 ta.clone()
             };
+            let item = t == U1 && (self.is_item(&a) || self.is_item(&b));
             let e = mk(EK::Bin(op, Box::new(a), Box::new(b)), sp);
+            if item {
+                return (e, G::Other);
+            }
             if t == U1 && matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Shl) {
                 return (self.call("shader_u32".into(), sp, vec![e]), t);
             }
@@ -1568,6 +1614,8 @@ impl Lower<'_> {
                 if t.is_value() {
                     let x = take(a);
                     *e = self.call(format!("shader_neg_{}", t.name()), sp, vec![x]);
+                } else if self.is_item(a) {
+                    return G::Other;
                 } else if t == U1 {
                     let x = take(e);
                     *e = self.call("shader_u32".into(), sp, vec![x]);
@@ -1581,6 +1629,9 @@ impl Lower<'_> {
             // a u32 is a long on the CPU: without this ~x is negative
             EK::Inv(a) => {
                 let t = self.ex(a);
+                if self.is_item(a) {
+                    return G::Other;
+                }
                 if t == U1 {
                     let x = take(e);
                     *e = self.call("shader_u32".into(), sp, vec![x]);
@@ -1614,9 +1665,7 @@ impl Lower<'_> {
                         *e = self.call("shader_rd_i64".into(), sp, vec![x]);
                         *t
                     }
-                    // outside GPU code an item of a [u32] is a long, as in all Fledge code (tests/ok/sizes.fdg)
-                    G::Buf(t) if !self.gpu && *t == U1 => G::Other,
-                    G::Buf(t) | G::Arr(t, _) => *t,
+                    G::Buf(t) | G::Arr(t, _) => self.read(*t), // tests/ok/sizes.fdg
                     // v[1] is v.y, m[3] the field of the column
                     G::V(_, 2..) | G::M(_) if lit_index(i, t.lanes()).is_some() => {
                         let k = lit_index(i, t.lanes()).unwrap();
@@ -1668,13 +1717,12 @@ impl Lower<'_> {
                     }
                     G::St(s) => {
                         let s = s.clone();
-                        // the same for a u32 field outside GPU code
                         let f = self.field_ty(&s, name);
                         if self.gpu && f == G::V(S::L, 1) {
                             let x = take(e);
                             *e = self.call("shader_rd_i64".into(), sp, vec![x]);
                         }
-                        Some(f).filter(|t| *t != U1 || self.gpu).unwrap_or(G::Other)
+                        self.read(f)
                     }
                     _ => G::Other,
                 }
@@ -1737,8 +1785,7 @@ impl Lower<'_> {
             EK::Fun(ps, body) => {
                 self.no_gpu(sp, "an inline function");
                 let item = std::mem::replace(&mut self.fun_item, G::Other);
-                let sc = ps.iter().map(|p| (p.0.clone(), item.clone())).collect();
-                self.scopes.push(sc);
+                self.scopes.push(items(ps.iter().map(|p| (&p.0, &item))));
                 self.in_fun += 1;
                 let v = self.ex(body);
                 self.in_fun -= 1;
@@ -1836,11 +1883,12 @@ impl Lower<'_> {
                 }
             }
             // f16 parameters take float literals, rounded; not f32 values
-            if let Some(ps) = self.funcs.get(&(self.file, name.clone())).map(|f| f.0.clone()) {
+            if let Some(ps) = self.params_of(&name) {
                 for (k, a) in args.iter_mut().enumerate() {
                     if let (Some(t), Some(w)) = (ts.get(k), ps.get(k)) {
                         let t = t.clone();
                         self.fit_half(a, &t, w);
+                        self.keep_u32(a, &t, w);
                     }
                 }
             }
@@ -2044,8 +2092,13 @@ impl Lower<'_> {
                     return g;
                 }
                 G::V(S::U, 1) => {
-                    if args.len() != 1 || !matches!(ts[0], G::V(_, 1)) {
+                    if args.len() != 1 || !(matches!(ts[0], G::V(_, 1)) || ts[0] == G::Other && !self.gpu) {
                         self.err("FDG0006", sp, "u32(x) takes one number");
+                        return U1;
+                    }
+                    // a long of CPU code, such as `p.n+1` with a u32 field
+                    if ts[0] == G::Other {
+                        rewrite(self, "shader_u32".into(), args);
                         return U1;
                     }
                     // a literal beyond an int (u32(3000000000)) is a long on the CPU, as a u32 is

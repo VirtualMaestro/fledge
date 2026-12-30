@@ -3687,6 +3687,7 @@ impl<'a> Checker<'a> {
                     let before = self.errs.len();
                     for (k, a) in args.iter_mut().enumerate() {
                         match ps.get(k) {
+                            Some(t) if n == "shader_u32" => self.want(a, t, "the value of a u32"), // src/shader/lower.rs `keep_u32`
                             Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
                             None => self.expr(a, None),
                         }
