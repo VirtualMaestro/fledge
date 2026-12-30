@@ -70,6 +70,8 @@ fn main() {
 
 Loop over the field or a variable (`let q = input(j)`) to keep it open.
 - The program's end by a runtime error calls no `stop`.
+- A runtime error in a task or a handler ends only that work, and calls no `stop` either. What `fs.lines`, `fs.files`,
+  `csv.open`, `sqlite.query` and `postgres.query` opened there is closed all the same.
 - A `next` that returns a `T!` is FDG0006.
 - Loops over the same `q` inside each other share it: each `next` takes one item.
 - Arrays, ranges, strings, channels and the types of `collections` loop as before. `parallel for` takes no stream.

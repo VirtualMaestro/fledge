@@ -1,4 +1,4 @@
-# Fledge 1.0: handoff (28 Dec 2026)
+# Fledge 1.0: handoff (30 Dec 2026)
 
 The state of the 1.0 effort, for whoever picks it up: what is in main, what is left until the tag, what needs a decision,
 the known limits, the owner's decisions, the rules, and how to resume. Older states of this file are in git
@@ -29,13 +29,15 @@ Where the work is done:
   and the 24 hours of random tests. Before any work there read `~/Projects/fledge-wt/RULES.md`; "Resuming" below has the commands.
 - **A Windows PC with real GPUs** was used once for tests. Ask the owner before using it.
 
-## State on 28 Dec
+## State on 30 Dec
 
-- CI is green on 919b15cd (#61), and on Intel Macs on 5ff0e30a (#61 with the shader work). #68 was green on all systems but Macs.
-  The run on main after #68 waits for machines.
-- One issue is open, #72: three small programs whose frame loops still grow. It is for 1.1 by its own words.
-- No open pull requests but those that came after this text.
-- The planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
+- All of the planned work for 1.0 is in main. What is left is checking, measuring and the release itself.
+- 29 and 30 Dec: the owner wants as much as possible in 1.0 («Давай максимально все в 1.0») and the tag still on 3 to 5 January. So
+  #133 and #175 brought more than fifty pull requests into main, each with its own commits, after full CI, all tests on the Mac and random
+  programs on both. They are merge commits: if the random tests after the freeze find a fault in one of them, revert that part alone.
+- For 1.1 (the owner, 30 Dec): #149, the package box3d, and #151, vector types found by a second round of checking. With them wait #160
+  (arrays on the stack), #177 (long texts in loops), #180 (memory of box3d) and #182 (a parallel `map`), which change what is freed and when.
+- Issues 72, 90, 97, 111, 119, 127, 147 and 169 are limits or small wishes for 1.1; the docs name the limits.
 
 ### In main since 25 Dec
 
@@ -75,41 +77,27 @@ CHANGELOG.md has the changes that users see.
 
 | When | What |
 |---|---|
-| 28 Dec, end of day | The last risky changes (compiler, runtime, memory, object layout, maps). The owner has read spec/strings.md and spec/values.md (28 Dec, no remarks): what they say cannot change in 1.x |
-| 28 Dec, evening | Release rehearsal on all six targets, when #68 is in main and its CI is green: `gh workflow run release.yml --ref main -f draft=false`. It publishes nothing. The last green one was on 20 Dec (ae084d49) |
-| Night to 29 Dec, or the next quiet night | The full benchmark run on the Mac, about 9 hours: "The benchmark run" below. It is set for 01:00 on 29 Dec. Nothing lands in main while it runs |
-| 29 Dec | Full CI on all systems: `gh workflow run ci.yml --ref main -f systems=all`. Again the long runs on fresh main: tests/soak.py, and tests/threads.sh at 128 threads |
-| 30 Dec, end of day | All other work in main, then the freeze: only repairs from here on |
-| 31 Dec to 2 Jan | On the frozen commit: `bench/final.sh`, full CI, 24 hours of random tests, 4 hours of http and websocket, another rehearsal |
+| 30 Dec, end of day | All other work in main, then the freeze: only repairs from here on. The owner has read spec/strings.md and spec/values.md (28 Dec, no remarks): what they say cannot change in 1.x |
+| 31 Dec to 2 Jan | On the frozen commit: `bench/final.sh`, full CI, 24 hours of random tests, 4 hours of http and websocket, another rehearsal, tests/soak.py, tests/threads.sh at 128 threads |
 | 2 to 3 Jan | The evidence (`tools/release_evidence.py check`) and the readiness report; lost benchmark rows with their reasons |
 | 3 to 5 Jan | The owner's written yes, the release commit, the tag v1.0.0 and its release run |
 
 The benchmark run was put off on 26, 27 and 28 Dec because the Mac was busy, so the tables in main are still those
 of 24 Dec and before: 308 of 1,248 rows lost, 940 won or tied (bench/LOSSES.md).
 
-## In flight on 28 Dec, evening
+## In flight on 30 Dec, evening
 
-- **CI on main**: it has to become green on the merge of #71 or later, with the jobs of Intel Macs, which run every four hours
-  (`gh workflow run ci.yml --ref main` starts all of them at once). Of the pushes that
-  wait only the newest gets a run, so look at the run of the newest commit.
-- **Release rehearsal** on all six targets: run 52317996700 on 5e5ea62b (before #70 and #71) was red on aarch64-apple-darwin. The suite
-  took longer than 50 minutes there, and tests/link_order.sh and tests/interp_lite.sh compared the order files with a binary of
-  the profile dist. The limits are higher now, and both skip that comparison there.
-  On x86_64-apple-darwin tests/embed.sh was red: its last part needs the runtime as an object of its own, and tools/embed_lib.sh packs
-  libfledge.a as one object since 22 Dec. That part is skipped for such a library; ci.yml still runs it on every system.
-  tests/debug.sh was red there too (ci.yml runs the part graphics of tests/parts, with debug.sh and growth.sh, on no Intel Mac): clang 17
-  keeps the line after the breakpoint only in a copy of the code that the run does not take. The release test now also stops at the print.
-  Run 52348496477 (with those repairs) was red on aarch64-apple-darwin in tests/growth.sh: process.run and process.pipe start 16,000
-  programs in one run and hit the limit of 240 s. It is 600 s now.
-  Start another one, and again on the frozen commit. It passed when build, test and install are green for the six systems, and install with glibc 2.34
-  (the list is `job_lists.release` in ACCEPTANCE.json); the jobs draft and install-from-release must be skipped.
+- **CI on main**: full CI by hand (`gh workflow run ci.yml --ref main -f systems=all`) was green on eb87036a on 28 Dec (run 52268588653). Start
+  it again on the frozen commit.
+- **Release rehearsal** on all six targets: green on 3694ea13 on 28 Dec (run 52368759580). Start it again on the frozen commit. It passed
+  when build, test and install are green for the six systems, and install with glibc 2.34 (the list is `job_lists.release` in
+  ACCEPTANCE.json); the jobs draft and install-from-release must be skipped.
 - **Before the release commit**: read the section 1.0 of CHANGELOG.md again after the last merges. What each box of the checklist
   still needs is in RELEASE-1.0.md, "What the boxes wait for" (state of 27 Dec). `DOWNLOADS` in tools/site.py stays False, as 1.0
   is only a tag.
-- **The benchmark run** starts by itself on 29 Dec (the owner, 28 Dec: «Сегодня ночью бери»):
-  `/Volumes/KINGSTON/fledge-build/night-1229c.sh`, its pid, log, exit code and output folder beside it as `night-1229c.pid`, `.log`,
-  `.rc` and `.out`. At 00:55 it sets HOLD, stops the AIVERSE and nemi runners when they have no job (the owner allowed it for this night),
-  builds main and measures from 01:00, or from the end of the AIVERSE job that began at 23:26 (the owner lets it finish; the last start is 06:00). When it ends it removes HOLD and starts both runners again. Merge nothing from 00:55 until then.
+- **The benchmark run**: two nights gave only parts. On 29 Dec it ended after 69 of 115 steps (8f97fd65; a fault of the script, repaired
+  in #117), on 30 Dec other programs of the Mac took cores (400b6e0e; 10 clean steps of 52,
+  `/Volumes/KINGSTON/fledge-build/night-1230-repeat.md`). The run on the frozen commit replaces both. Agree its night with the owner.
 
 ## The benchmark run
 
@@ -135,8 +123,8 @@ How to run it:
    `bench/final.sh COMMIT --out /Volumes/KINGSTON/fledge-build/final-COMMIT`. It has 115 steps; `--list` prints them.
 3. Exit code 5 means that the Mac is not quiet, and 1 that some steps failed. In both cases run it again with the same `--out`:
    finished steps are left out. The other codes are in the head of the script.
-4. `/Volumes/KINGSTON/fledge-build/night-1229c.sh` does all of this at night: it builds at 00:55, starts at 01:00 and tries again
-   every 15 minutes until 04:30. Copy it, change the dates and the file names in it, start it detached with nohup, and keep
+4. `/Volumes/KINGSTON/fledge-build/night-1230.sh` does all of this at night: it waits until the CI runners have no job, stops them,
+   measures and starts them again. Put /opt/homebrew/bin first in PATH, else an x86-64 Ruby stops some steps. Copy it, change the dates and the file names in it, start it detached with nohup, and keep
    the Mac awake with `caffeinate -ims`. `pmset -g assertions` shows that.
 
 After it: the script merges the tables, charts and bench/LOSSES.md into the worktree and commits nothing. Look at the failed steps,
@@ -159,6 +147,14 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
   is linked without them on Apple silicon, so hello world should need about 6 MB there instead of 3.7. It does not touch 1.0, which users
   build from source.
 - TechEmpower db and fortunes still lose.
+- Windows x64: MinGW gcc has no native thread variables, so each read of those of src/runtime.c (`tn_ks`, `tn_stack_lo`, TN_TLS) goes
+  through `__emutls_get_address`. A trial on 30 Dec (i9-14900K, 59161f1c, not a quiet machine): brainfuck of kostya 27 s, 3 s from the
+  same C with clang. For 1.1: either clang for MinGW in `CCS` (src/lib.rs), where the runtime, the C of the modules and the program
+  must all come from the same kind of compiler, as the two keep thread variables in different places; or the block of thread
+  variables that macOS has (TN_TLB) for Windows. Both change the runtime, so neither went in on the day of the freeze.
+- lldb-dap hangs when the program that it debugs lies on an external disk: run tests/debug.sh with TMPDIR on the system disk.
+- `contains(xs, checked(a+b))` with ints counts in 64 bits as soon as the program uses a vector type, so the check does not stop there
+  (found by the random programs on 30 Dec; older than 1.0's last repairs).
 
 Branches for 1.1, not for main before the tag: task-cancel (`cancel(t)` that ends waits; asking a task to stop is in 1.0),
 opt-pointer, map-cache, geometry-solids, verify, ai-bench, demo-aiverse, selfhost-probe, lent-wip.

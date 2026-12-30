@@ -205,7 +205,7 @@ fn sync(path: str) -> ! {
 // Gives a file or folder these permission bits, such as 0o600 = 384: what `mode` of info says. On Windows only whether its owner
 // may write (0o200) counts.
 fn set_mode(path: str, mode: int) -> ! {
-	if core.set_mode(path, mode)!=0 {
+	if core.set_mode(core.whole(path), mode)!=0 {
 		fail(core.why("set the permissions of", path))
 	}
 }
@@ -220,7 +220,7 @@ struct Lock {
 // Takes it now or fails: it does not wait. The file is made if it is not there, stays after `unlock`, and is no use for data.
 // The end of the program gives it back too, also a crash.
 fn lock(path: str) -> Lock! {
-	let at = core.lock(path)
+	let at = core.lock(core.whole(path))
 	if at<0 { fail(core.why("lock", path)) }
 	return Lock { path: path, at: at, open: true }
 }
