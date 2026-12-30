@@ -1975,6 +1975,7 @@ impl<'a> C<'a> {
         let find = move |a: V, i: V| unsafe {
             let mut p = match key {
                 Some(kind) => *(tn_map_at(ptr(a), bits(i), kind, ln) as *const P),
+                None if item && cfg!(target_pointer_width = "32") => *(at::<KU32>(a, i, ln) as *const P), // wasm32 (the playground)
                 None if item => *(at::<KU64>(a, i, ln) as *const P),
                 None => {
                     if let Some((_, ln)) = live.filter(|(at, _)| *(ptr(a).add(*at) as *const i32) < 0) {

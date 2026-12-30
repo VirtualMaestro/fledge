@@ -1321,6 +1321,7 @@ impl<'c, 'a> Bc<'c, 'a> {
     /// `root.path.field = r`, where the last struct is a value and `r` may put another one in its place, see `value_place`.
     fn assign_value(&mut self, root: &Expr, path: &[usize], (off, t): (u32, &Ty), op: Option<Op>, r: &Expr, line: u32) {
         let k = kind(t);
+        let ptr = kind(&root.ty); // of a value struct: here it is a pointer, of 32 bits on wasm32
         let (a, i) = match &root.k {
             EK::Index(a, i) if self.c.p.value(&root.ty).is_some() => (self.ex(a, None), Some(self.ex(i, None))),
             _ => (self.ex(root, None), None),
@@ -1330,13 +1331,13 @@ impl<'c, 'a> Bc<'c, 'a> {
             let mut at = a;
             if let Some(i) = i {
                 at = s.tmp();
-                s.emit(I::LdX64(at, a, i));
+                s.emit(if ptr == KU64 { I::LdX64(at, a, i) } else { I::LdX(at, a, i, ptr) });
             } else {
                 s.live(root, a);
             }
             for off in path {
                 let from = std::mem::replace(&mut at, s.tmp());
-                s.emit(I::LdF64(at, from, *off as u32));
+                s.emit(if ptr == KU64 { I::LdF64(at, from, *off as u32) } else { I::LdF(at, from, *off as u32, ptr) });
             }
             at
         };
