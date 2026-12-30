@@ -36,7 +36,7 @@ Where the work is done:
   #133 and #175 brought more than fifty pull requests into main, each with its own commits, after full CI, all tests on the Mac and random
   programs on both. They are merge commits: if the random tests after the freeze find a fault in one of them, revert that part alone.
 - For 1.1 (the owner, 30 Dec): #149, the package box3d, and #151, vector types found by a second round of checking. With them wait #160
-  (arrays on the stack), #177 (long texts in loops) and #180 (memory of box3d), which change what is freed and when.
+  (arrays on the stack), #177 (long texts in loops), #180 (memory of box3d) and #182 (a parallel `map`), which change what is freed and when.
 - Issues 72, 90, 97, 111, 119, 127, 147 and 169 are limits or small wishes for 1.1; the docs name the limits.
 
 ### In main since 25 Dec
