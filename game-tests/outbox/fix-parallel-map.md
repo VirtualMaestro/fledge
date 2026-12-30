@@ -46,7 +46,7 @@ fn main() {
 
 **The fix.** A helper now works in an arena on loan, as `tn_work_on` does it for `parallel for`. When the loop has ended, the loan goes to the thread that waited for it, as a `TN_LOAN` record in the arena where the result is, so it goes when the result goes. For `any`, `sum` and the others whose items keep nothing, a helper releases what it made at the end of its parts. The compiler says which of the two it is (`TN_PAR_KEEPS`).
 
-A loan now has a list of its chunks by address (`tn_lend`, `tn_lent_has`). Until now a lookup went through all records of a loan, and there is one record for each map. With loans from `map` that would have been very slow: 3 times 200,000 rows with a map each, whose texts are kept, took over two minutes. With the list it is 0.2 s, about what it was before. `parallel for` gets the same.
+A loan now has a list of its chunks by address (`tn_lend`, `tn_lent_has`). Until now a lookup went through all records of a loan, and there is one record for each map. With loans from `map` a program that keeps texts of many rows with maps in them would have become quadratic. `parallel for` gets the same.
 
 If a part fails, nothing changes: the caller runs the loop itself, and the loans stay as they are, because a helper may still write into the items.
 
