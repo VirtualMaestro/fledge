@@ -4,6 +4,6 @@ buf us u32 0 1 4294967295 2147483648 77 4294967292 65535 9
 buf entries i32 zeros 32
 buf sums i64 zeros 8
 buf out i64 zeros 128
-buf big u64 zeros 24
+buf big u64 zeros 32
 compare out tol=0
 compare big tol=0

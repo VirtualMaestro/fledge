@@ -17,6 +17,7 @@ fn of_u32(x: u32) -> long = x
 
 @compute(1)
 fn widens(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], entries: [Entry], sums: [long], out: [long], big: [u64]) {
+	let least: long = -9223372036854775808
 	let i = int(id.x)
 	let at = i*16
 	let k = xs[i]
@@ -44,13 +45,13 @@ fn widens(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], entrie
 	sums[i] += k
 	sums[i] += u
 	out[at+12] = sums[i]
-	out[at+13] = a<<65
-	out[at+14] = a>>-1
-	let least: long = -9223372036854775808
+	out[at+13] = (a<<65)+select(a, b, k>0)+(k<<u)
+	out[at+14] = (a>>-1)-(-least>>1)
 	out[at+15] = least-min(a, 0)+(a<<(k&127))
-	big[i*3] = u64(k)
-	big[i*3+1] = u64(u)+k
-	big[i*3+2] = u64(a)
+	big[i*4] = u64(k)
+	big[i*4+1] = u64(u)+k
+	big[i*4+2] = u64(a)
+	big[i*4+3] = select(u64(u), 5, k>0)
 }
 
 fn main() {
@@ -62,7 +63,7 @@ fn main() {
 	}
 	let sums: [long] = array(8, 0)
 	let out: [long] = array(128, 0)
-	let big: [u64] = array(24, u64(0))
+	let big: [u64] = array(32, u64(0))
 	for i in 0..8 {
 		widens(uvec3(u32(i), 0, 0), xs, us, entries, sums, out, big)
 	}

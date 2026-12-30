@@ -1512,7 +1512,11 @@ impl Lower<'_> {
             }
             // the shift of an int stays one, so its sign too, whatever the kind of the amount
             (G::V(S::I, 1), G::V(S::U, 1)) if matches!(op, Op::Shl | Op::Shr) => {
-                let x = take(&mut b);
+                // int(x) of the CPU stops where a u32 is too large for an int. 6 bits: the int may become a long
+                let mut x = take(&mut b);
+                if !is_int(&x) {
+                    x = self.call("shader_low_63_u32".into(), x.sp, vec![x]);
+                }
                 b = mk(EK::Call("int".into(), x.sp, vec![x], Callee::Unresolved), sp);
                 (ta, I1)
             }
@@ -1635,6 +1639,9 @@ impl Lower<'_> {
                 } else if t == U1 {
                     let x = take(e);
                     *e = self.call("shader_u32".into(), sp, vec![x]);
+                } else if self.gpu && t == G::V(S::L, 1) && !is_int(a) {
+                    let x = take(e);
+                    *e = self.call("shader_i64".into(), sp, vec![x]);
                 }
                 t
             }
@@ -2228,7 +2235,7 @@ impl Lower<'_> {
         }
         if let Some(&(_, n, k)) = FUNCS.iter().find(|f| f.0 == name) {
             // 64-bit integers: Fledge's own min, max and abs, also in GPU code
-            if ts.is_empty() || ts.iter().any(|t| !matches!(t, G::V(..) | G::M(_)) || t.kind().is_some_and(S::wide)) {
+            if ts.is_empty() || ts.iter().any(|t| !matches!(t, G::V(..) | G::M(_)) || t.kind().is_some_and(S::wide) && !(name == "select" && self.gpu)) {
                 // not shader types, as max(array): Fledge's built-in, or the checker reports it
                 if let EK::Call(_, _, a, _) = &mut e.k {
                     *a = args;
@@ -2533,6 +2540,12 @@ impl Lower<'_> {
             },
             Fk::Select => {
                 let c = ts[2].clone();
+                // a literal next to a 64-bit integer is one
+                for (i, j) in [(0, 1), (1, 0)] {
+                    if is_int(&args[i]) && ts[j].kind().is_some_and(S::wide) {
+                        ts[i] = ts[j].clone();
+                    }
+                }
                 if ts[0] != ts[1] || !matches!(ts[0], G::V(..)) || c.kind() != Some(S::B) || (c.lanes() != 1 && c.lanes() != ts[0].lanes()) {
                     return fail(self, "select(if_false, if_true, condition): two values of one type, and a bool or a bvec of their size".into());
                 }

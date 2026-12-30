@@ -2,6 +2,12 @@
 const TOP = 1<<31
 const FAR = 35
 
+// a struct that no variable holds
+struct Made {
+	n: int
+	m: u32
+}
+
 @compute(1)
 fn wraps(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], marks: [int], out: [int]) {
 	let i = int(id.x)
@@ -12,8 +18,8 @@ fn wraps(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], marks: 
 	out[at+1] = (1<<31)+1
 	out[at+2] = k&TOP
 	out[at+3] = k<<40
-	out[at+4] = k>>32
-	out[at+5] = k>>-1
+	out[at+4] = (k>>32)^(k<<ivec2(3, 40).y)
+	out[at+5] = (k>>-1)^(k>>u)
 	out[at+6] = k<<FAR
 	out[at+7] = 1<<33
 	let all: u32 = -1
@@ -36,7 +42,7 @@ fn wraps(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], marks: 
 	out[at+16] = marks[i]
 	out[at+17] = bitcast_int(u<<(i*9))
 	out[at+18] = bitcast_int(u>>(k&63))
-	out[at+19] = bitcast_int(max(u, u32(-3)))
+	out[at+19] = bitcast_int(Made { n: k, m: max(u, u32(-3)) }.m)^Made { n: i, m: u }.n
 }
 
 fn main() {

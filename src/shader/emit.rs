@@ -782,6 +782,14 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
         for t in p.funcs[f].locals.iter().chain([&p.funcs[f].ret_ty]) {
             add_ty(p, t, &mut sseen, &mut sorder);
         }
+        // a struct that no variable holds: S { a: x, b: 1 }.a
+        for s in &p.funcs[f].body {
+            lower::walk_stmt(s, &mut |x| {
+                if let EK::Struct(..) = &x.k {
+                    add_ty(p, &x.ty, &mut sseen, &mut sorder);
+                }
+            }, &mut |_| {});
+        }
     }
     for en in &es {
         if en.stage == Stage::Fragment {
@@ -2535,6 +2543,8 @@ impl E<'_> {
         let bits = if g.kind().is_some_and(S::wide) { 64 } else { 32 };
         match self.whole(e) {
             Some((v, _)) if !(0..bits).contains(&v) => format!("{}u", v & (bits - 1)),
+            // a constant that only WGSL computes: ivec2(3, 40).y
+            None if fixed(self.p, e) => format!("(u32({}) & {}u)", strip(s), bits - 1),
             _ => format!("u32({})", strip(s)),
         }
     }
@@ -2899,6 +2909,18 @@ fn arith(op: Op) -> Option<u8> {
     }
 }
 
+/// Does `e` have only literals in it, through vectors and structs too?
+fn fixed(p: &Prog, e: &Expr) -> bool {
+    let mut all = true;
+    lower::walk_expr(e, &mut |x| {
+        all &= match &x.k {
+            EK::Var(..) | EK::Index(..) => false,
+            EK::Call(_, _, _, Callee::User(j)) => p.funcs[*j].name.starts_with("shader_"),
+            _ => true,
+        }
+    });
+    all
+}
 fn strip(x: &str) -> &str {
     if x.starts_with('(') && x.ends_with(')') {
         let inner = &x[1..x.len() - 1];
