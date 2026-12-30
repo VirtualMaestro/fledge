@@ -1,0 +1,21 @@
+// Long texts and maps replaced in one loop: the records of both kinds are used again, and none is given out twice
+struct Item { id: int, text: str, tags: {int: int} }
+
+fn long(r: int) -> str {
+	let a = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	return join(array(70+r%5, a), "")+str(r)
+}
+
+fn main() {
+	let rounds = int("20000")
+	let items = map(range(0, 60), i => Item { id: i, text: long(i), tags: {i: i} })
+	var h: long = 0
+	for r in 0..rounds {
+		for i in 0..len(items) {
+			if (i+r)%3==0 { items[i].text = long(r+i) }
+			if (i*7+r)%2==0 { items[i].tags = {i: r, r: i} }
+		}
+		for e in items { h = (h*31+len(e.text)+e.text[len(e.text)-1]+len(e.tags))%1000000007 }
+	}
+	print(h)
+}
