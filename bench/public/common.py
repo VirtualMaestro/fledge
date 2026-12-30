@@ -65,19 +65,29 @@ def digest(b):
 def prepare(suite, tasks=None, compiled_only=False):
     os.makedirs(suite.OUT, exist_ok=True)
     usable = {}
+    # the programs that could not be built: when the built ones are only taken, these have no file or an empty one
+    page, sealed = os.path.join(suite.OUT, "failed.json"), builds.sealed(suite.OUT)
+    failed = json.load(open(page)) if sealed and os.path.exists(page) else []
     for t in tasks or suite.TASKS:
         for col, c in suite.COLUMNS.items():
+            if sealed and [t, col] in failed:
+                print(f"build failed earlier: {t} {col}")
+                continue
             if (compiled_only and c.kind == "interp") or not c.has(t):
                 continue
             ok = True
-            for b in [] if builds.sealed(suite.OUT) else c.build(t):
+            for b in [] if sealed else c.build(t):
                 r = sh(b, timeout=1800)
                 if r.returncode:
                     print(f"build failed: {t} {col}: {r.stderr.decode(errors='replace')[-400:]}")
+                    failed.append([t, col])
                     ok = False
                     break
             if ok:
                 usable.setdefault(t, {})[col] = c.cmd(t)
+    if not sealed:
+        with open(page, "w") as f:
+            json.dump(failed, f)
     return usable
 
 
