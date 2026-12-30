@@ -2130,8 +2130,13 @@ impl E<'_> {
             return s;
         }
         if !m && matches!(e.k, EK::Bin(..) | EK::Neg(_) | EK::Widen(_) | EK::Call(..)) {
-            if let Some((v, true)) = self.whole(e) {
-                return self.ex(&Expr { k: EK::Int(v), ..e.clone() });
+            // nor does naga convert a constant of 64 bits
+            let wide = |x: &Expr| self.gty(&x.ty).kind().is_some_and(S::wide);
+            let cast = matches!(&e.k, EK::Call(_, _, a, _) if a.len() == 1 && wide(&a[0]) != wide(e));
+            if let Some((v, over)) = self.whole(e) {
+                if over || cast {
+                    return self.ex(&Expr { k: EK::Int(v), ..e.clone() });
+                }
             }
         }
         match &e.k {
@@ -2583,8 +2588,9 @@ impl E<'_> {
             }
             EK::Widen(x) => self.whole(x)?,
             // u32(-1), and the wrapping of the CPU
-            EK::Call(_, _, args, Callee::User(j)) if args.len() == 1 && matches!(self.p.funcs[*j].name.as_str(), "shader_u32" | "shader_i64" | "shader_cvt_u32_int") => self.whole(&args[0])?,
+            EK::Call(_, _, args, Callee::User(j)) if args.len() == 1 && matches!(self.p.funcs[*j].name.as_str(), "shader_u32" | "shader_i64") || self.p.funcs[*j].name.starts_with("shader_cvt_") => self.whole(&args[0])?,
             EK::Call(_, _, args, Callee::User(j)) if self.p.funcs[*j].name.starts_with("shader_low_") => return self.whole(&args[0]),
+            EK::Call(_, _, args, Callee::Builtin(B::Int | B::Long)) => self.whole(&args[0])?,
             // to WGSL `abs(1)` is a number without a type, and so without 32 bits: `abs(1)<<31` would not wrap
             EK::Call(_, _, args, Callee::Builtin(b @ (B::Abs | B::Min | B::Max))) => self.whole_fn(match b { B::Abs => "abs", B::Min => "min", _ => "max" }, args)?,
             EK::Call(_, _, args, Callee::User(j)) if self.p.funcs[*j].name.starts_with("shader_fn_") => self.whole_fn(self.p.funcs[*j].name.split('_').nth(2)?, args)?,
