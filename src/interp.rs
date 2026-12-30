@@ -1015,7 +1015,16 @@ unsafe fn at<K: Kd>(x: V, i: V, line: i64) -> P {
 pub fn late_change(p: &Prog, f: usize, args: &[Expr]) -> bool {
     let vectors = p.funcs[f].name.starts_with("shader_") && p.funcs[f].sp.e == 0;
     let last = if vectors { args.iter().rposition(|x| !x.is_quiet(p)) } else { None };
-    last.is_some_and(|k| args[..k].iter().any(|x| matches!(x.k, EK::Field(..) | EK::Index(..))))
+    last.is_some_and(|k| args[..k].iter().any(shared_vector))
+}
+/// Whether this argument may be the vector of a field, item or map entry itself, also through `c ? u.at : u.to`. What a call or
+/// a literal gives is new, and a variable keeps its value.
+fn shared_vector(x: &Expr) -> bool {
+    match &x.k {
+        EK::Var(..) | EK::Struct(..) | EK::CallFn(..) | EK::Call(_, _, _, Callee::User(_)) => false,
+        EK::Call(_, _, _, Callee::Builtin(b)) => !matches!(b, B::Copy | B::Pop | B::Remove),
+        _ => true,
+    }
 }
 fn load_item<K: Kd>(a: O, i: O, ln: i64) -> E {
     pair!(a, i, |m, x, i| unsafe { K::ld(at::<K>(x, i, ln)) })
@@ -2025,7 +2034,7 @@ impl<'a> C<'a> {
             .map(|k| {
                 let x = self.expr(&args[k]);
                 let late = args[k + 1..].iter().any(|x| !x.is_quiet(self.p));
-                match plan(self.p, &args[k].ty).filter(|_| late && !stores && matches!(args[k].k, EK::Field(..) | EK::Index(..))) {
+                match plan(self.p, &args[k].ty).filter(|_| late && !stores && shared_vector(&args[k])) {
                     Some(pl) => Box::new(move |m: &mut M| unsafe { copy_plan(&pl, ptr(x(m))) as usize as V }) as E,
                     None => x,
                 }
