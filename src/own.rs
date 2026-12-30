@@ -2139,6 +2139,10 @@ impl Shape<'_> {
             Ty::Map(k, x) => {
                 let boxed = x.is_128() || self.p.is_value(x);
                 self.v.extend([MAP, (**k == Ty::Str) as i32, 0, if boxed { box_size(self.p, x) as i32 } else { 0 }]);
+                // the text keys go too: `str` is one of the types that are freed, so what holds a text (`keys(m)`) counts
+                if **k == Ty::Str && self.node(k) == 0 && !self.moves {
+                    self.v[i as usize + 1] = 0;
+                }
                 if !boxed {
                     let c = self.node(x);
                     self.v[i as usize + 2] = c;
