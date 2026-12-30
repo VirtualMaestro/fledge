@@ -719,6 +719,21 @@ impl Lower<'_> {
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
+    /// `xs[0][3]` of a vec3 is always wrong. For a variable the checker says it (src/bounds.rs), with more to go by.
+    fn lane_there(&mut self, a: &Expr, i: &Expr, t: &G) {
+        let k = match &i.k {
+            EK::Int(k) => *k,
+            EK::Neg(x) => match x.k {
+                EK::Int(k) => -k,
+                _ => return,
+            },
+            _ => return,
+        };
+        let n = t.lanes() as i128;
+        if matches!(t, G::V(_, 2..) | G::M(_)) && !(0..n).contains(&k) && !matches!(a.k, EK::Var(..)) {
+            self.err("FDG0030", i.sp, format!("always out of range: the index is {k} here, but the {} has {n} {}, 0 to {}", if matches!(t, G::M(_)) { "matrix" } else { "vector" }, if matches!(t, G::M(_)) { "columns" } else { "lanes" }, n - 1));
+        }
+    }
     /// `e` of type `have` where a `want` goes: a float literal where an f16 goes is rounded as the GPU keeps it;
     /// an f32 for an f16, or the other way round, is an error (FDG0006). Gives the type `e` has then.
     fn fit_half(&mut self, e: &mut Expr, have: &G, want: &G) -> G {
@@ -1420,6 +1435,7 @@ impl Lower<'_> {
                 let t = self.ex(a);
                 let ti = self.ex(i);
                 lane_index(i, &ti, &t);
+                self.lane_there(a, i, &t);
                 match t {
                     G::Buf(t) | G::Arr(t, _) => Place::Plain(self.read(*t)),
                     t @ (G::V(_, 2..) | G::M(_)) if lit_index(i, t.lanes()).is_some() => {
@@ -1656,6 +1672,7 @@ impl Lower<'_> {
                 let t = self.ex(a);
                 let ti = self.ex(i);
                 lane_index(i, &ti, &t);
+                self.lane_there(a, i, &t);
                 self.index_ty = ti;
                 match t {
                     G::Arr(t, _) if self.gpu && *t == G::Tex => {

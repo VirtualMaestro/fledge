@@ -328,6 +328,7 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             let (w, made) = emit::coded(p, Target::Glsl(v), None)?;
             let slots = made.iter().flat_map(|e| &e.resources).filter_map(|r| Some((r.code.clone(), r.slot?))).collect();
             lacks(&w, "GLSL ES", "--target msl, spirv or hlsl")?;
+            one_lane(&w, "GLSL ES")?;
             let structs = emit::struct_map(p, true);
             let mut es = vec![];
             let all: Vec<_> = emit::entries(p, &structs, true).into_iter().flatten().collect();
@@ -365,6 +366,7 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             let (w, made) = emit::coded(p, t, entry)?;
             let name = if sm == 50 { "HLSL of shader model 5.0 (Direct3D 11)" } else { "HLSL of shader model 3.0 (Direct3D 9)" };
             lacks(&w, name, "--target hlsl")?;
+            one_lane(&w, name)?;
             if naga_out::wide(&w) {
                 return Err(format!("FDG0023: {name} has no 64-bit integers (long, u64); use --target hlsl"));
             }
@@ -489,6 +491,16 @@ pub fn resources(p: &Prog, t: Target, entry: Option<&str>) -> Result<String, Str
 
 fn no_addresses(name: &str) -> String {
     format!("FDG0023: {name} has no buffer addresses (load_u32 and load_float of a buffer_address); use --target msl or spirv, or put the arrays into one buffer and keep offsets into it")
+}
+/// FDG0023 if a shader of the WGSL `w` loads and stores one image of a format that the target `name` can only do one of with.
+fn one_lane(w: &str, name: &str) -> Result<(), String> {
+    for x in w.split("texture_storage_2d<").skip(1) {
+        let f = x.split_once(", read_write>").map_or("", |x| x.0);
+        if !f.contains(['>', '\n']) && !matches!(f, "" | "r32float" | "r32uint" | "r32sint") {
+            return Err(format!("FDG0023: {name} loads and stores one image only with the formats r32float, r32uint and r32sint, and this one is {f}; load from one image and store to another, or use --target msl, spirv or hlsl"));
+        }
+    }
+    Ok(())
 }
 /// FDG0023 if the WGSL `w` written for the target `name` uses what that target lacks: ray queries, mesh shaders.
 fn lacks(w: &str, name: &str, other: &str) -> Result<(), String> {

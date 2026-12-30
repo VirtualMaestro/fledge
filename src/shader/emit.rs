@@ -139,6 +139,11 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             for (i, x) in n.iter().enumerate() {
                 wg[i] = x.unwrap();
             }
+            // naga takes no more, and no GPU does
+            if let Some(n) = wg.iter().find(|n| **n > 16384) {
+                out.push(Err(Diag::new("FDG0015", sa.sp, format!("a workgroup of {n}: it is the group of invocations that share @workgroup memory, at most 16384 in each direction, and most GPUs take 128 to 1024 in all; how many groups run is up to the dispatch"))));
+                continue;
+            }
         }
         let st = match stage {
             Stage::Vertex => "vertex",
@@ -644,12 +649,75 @@ fn written(body: &[Stmt]) -> HashSet<String> {
                 SK::While(_, b) | SK::For(.., b, _) | SK::Each(_, _, _, b, _) => go(b, out),
                 SK::Match(m) => m.arms.iter().for_each(|a| go(&a.body, out)),
                 SK::Conc(_) => {}
+                // `v[k] = 1.0` and `v.yx = a` of a vector or matrix, see shader/lower.rs
+                SK::Expr(Expr { k: EK::Call(n, _, a, _), .. }) if ["shader_set_", "shader_put_", "shader_assign_"].iter().any(|x| n.starts_with(x)) => {
+                    out.extend(lower::root(&a[0]).map(String::from));
+                }
                 _ => {}
             }
         }
     }
     let mut out = HashSet::new();
     go(body, &mut out);
+    out
+}
+
+/// `p` where no local of a function has the name of another one that it hides. WGSL has the parameters in the scope of the
+/// body, so `var k = k+1` would name one thing twice there; and in Metal `int a = a + 1;` of an inner block reads the new a.
+fn unhidden(p: &Prog) -> Option<Prog> {
+    #[derive(Default)]
+    struct Names {
+        /// in reach, all of the function, and the new ones by the id of the local
+        seen: Vec<String>,
+        all: HashSet<String>,
+        new: HashMap<usize, String>,
+    }
+    impl Names {
+        fn local(&mut self, n: &mut String, id: usize) {
+            if self.seen.contains(n) {
+                *n = (1..).map(|i| format!("{n}_{i}")).find(|x| !self.all.contains(x)).unwrap();
+                self.all.insert(n.clone());
+                self.new.insert(id, n.clone());
+            }
+            self.seen.push(n.clone());
+        }
+        fn block(&mut self, b: &mut [Stmt]) {
+            let depth = self.seen.len();
+            for s in b {
+                match &mut s.k {
+                    SK::Let(n, .., id) => self.local(n, *id),
+                    SK::For(n, _, _, _, body, id) | SK::Each(n, _, _, body, id) => {
+                        self.local(n, *id);
+                        self.block(body);
+                        self.seen.pop();
+                    }
+                    SK::If(_, a, b) => {
+                        self.block(a);
+                        self.block(b);
+                    }
+                    SK::While(_, b) => self.block(b),
+                    _ => {}
+                }
+            }
+            self.seen.truncate(depth);
+        }
+    }
+    let mut out: Option<Prog> = None;
+    for (i, f) in p.funcs.iter().enumerate() {
+        let mut names = Names { seen: f.params.iter().map(|x| x.0.clone()).collect(), all: names_in(f), ..Default::default() };
+        let mut body = f.body.clone();
+        names.block(&mut body);
+        if !names.new.is_empty() {
+            crate::conc::walk(&mut body, &mut |e| {
+                if let EK::Var(n, id) = &mut e.k {
+                    if let Some(x) = names.new.get(id) {
+                        n.clone_from(x);
+                    }
+                }
+            }, &mut |_| {});
+            out.get_or_insert_with(|| p.clone()).funcs[i].body = body;
+        }
+    }
     out
 }
 
@@ -688,6 +756,8 @@ pub struct Resource {
 
 /// The text for `t`, and its entry points.
 pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String, Vec<Made>), String> {
+    let other = unhidden(p);
+    let p = other.as_ref().unwrap_or(p);
     let structs = struct_map(p, true);
     let mut es = vec![];
     for e in entries(p, &structs, true) {
@@ -2504,7 +2574,7 @@ impl E<'_> {
     fn nested(&self, e: &Expr) -> bool {
         fn constant(p: &Prog, e: &Expr) -> bool {
             match &e.k {
-                EK::Int(_) | EK::Float(_) => true,
+                EK::Int(_) | EK::Float(_) | EK::Bool(_) => true,
                 EK::Neg(a) | EK::Widen(a) => constant(p, a),
                 EK::Bin(_, a, b) => constant(p, a) && constant(p, b),
                 EK::Call(_, _, args, Callee::User(j)) => p.funcs[*j].name.starts_with("shader_") && args.iter().all(|x| constant(p, x)),

@@ -635,6 +635,29 @@ for t in wgsl:WGSL glsl:"GLSL ES"; do
 done
 out=$("$fledge" shader "$here/half.fdg" --target glsl --entry shade 2>&1)
 case $out in *'"FDG0023"'*"f16"*) ;; *) fail "glsl of an f16 buffer: $out" ;; esac
+# one image that is loaded and stored: GLSL ES and shader model 5 have it for 3 formats
+printf '@compute(1)\nfn cs(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) c: image2d) {\n\tstore(c, ivec2(id.xy), load(c, ivec2(id.xy))*2.0)\n}\n\nfn main() {}\n' >"$dir/both.fdg"
+for t in glsl hlsl50; do
+    out=$("$fledge" shader "$dir/both.fdg" --target $t)
+    case $out in *'"FDG0023"'*"rgba16float"*) ;; *) fail "$t loads and stores an rgba16float: $out" ;; esac
+done
+# always out of range: the same error as from check, no internal one
+wrong() {
+    printf 'const BIG = 2\n\n@compute(%s)\nfn cs(xs: [int], vs: [vec3], ms: [mat3]) {\n\t%s\n}\n\nfn main() {}\n' "$1" "$2" >"$dir/wrong.fdg"
+    out=$("$fledge" shader "$dir/wrong.fdg" --target spirv -o "$dir/wrong.spv")
+    case $out in *"\"$3\""*"$4"*) ;; *) fail "$2: $out" ;; esac
+    out=$("$fledge" check "$dir/wrong.fdg")
+    case $out in *"\"$3\""*"$4"*) ;; *) fail "check: $2: $out" ;; esac
+}
+wrong 1 'xs[0] = xs[-1]' FDG0030 "the index is -1 here"
+wrong 1 'vs[0].x = vs[0][3]' FDG0030 "the vector has 3 lanes, 0 to 2"
+wrong 1 'vs[0][-1] = 1.0' FDG0030 "the vector has 3 lanes, 0 to 2"
+wrong 1 'ms[0][4] = vs[0]' FDG0030 "the matrix has 3 columns, 0 to 2"
+wrong 100000 'xs[0] = 1' FDG0015 "a workgroup of 100000"
+# a mistake in a struct of a shader: an error, no panic
+printf 'struct Found {\n\tif x>1 {\n\tat: ivec3\n}\n\nfn f(a: Found) -> Found {\n\treturn a\n}\n\n@compute(1)\nfn cs(out: [int]) {\n\tlet a = f(Found { at: ivec3(1) })\n\tout[0] = a.at.x\n}\n' >"$dir/half.fdg"
+out=$("$fledge" check "$dir/half.fdg" 2>&1)
+case $out in *panicked*) fail "check of half a struct: $out" ;; *'"FDG0002"'*) ;; *) fail "check of half a struct: $out" ;; esac
 expect FDG0006 "f16" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [f16], xs: [float]) {

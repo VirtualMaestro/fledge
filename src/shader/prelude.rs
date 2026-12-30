@@ -1290,7 +1290,8 @@ fn copy(name: &str, key: &str, t: &str, more: &mut Vec<String>, structs: &HashMa
             build(&g, &(0..n as usize).map(|i| part(format!("a.{}", L[i]), &v, more)).collect::<Vec<_>>())
         }
         _ => {
-            let fs = &structs[key];
+            // none: a struct with an error in it
+            let fs = structs.get(key).map_or(&[][..], |x| x);
             let inits: Vec<String> = fs.iter().map(|(f, g)| format!("{f}: {}", part(format!("a.{f}"), g, more))).collect();
             format!("{t} {{ {} }}", inits.join(", "))
         }
