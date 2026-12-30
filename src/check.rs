@@ -719,7 +719,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
         c.define(&f.name, f.sp);
         // a function named like a built-in replaces it
-        if c.funcs.contains_key(&f.name) || c.gfuncs.contains_key(&f.name) {
+        if c.funcs.here(&f.name) || c.gfuncs.here(&f.name) {
             c.err("FDG0004", f.sp, format!("function `{}` is already defined", f.name));
         } else {
             c.funcs.insert(f.name.clone(), (i, ps, f.ret_ty.clone()));

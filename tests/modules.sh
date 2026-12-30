@@ -65,6 +65,12 @@ for n in $names; do "$fledge" run "$n.fdg"; done > "$dir/one" 2>&1
 "$fledge" build --release everything.fdg -o all > "$dir/log" && ./all > "$dir/out" 2>&1
 cmp "$dir/one" "$dir/out" || { fail "release build of all files"; head -c 600 "$dir/log"; }
 
+# two files may each have a function whose name begins like those of the shader prelude
+mkdir "$dir/s"; cd "$dir/s" || exit 1
+printf 'struct Loc {\n\tid: int\n}\n\nfn shader_set_int(l: Loc, v: int) -> int = l.id*v\n' > render.fdg
+printf 'use render\n\nfn shader_set_int(v: int) -> int = v+1\n\nfn main() {\n\tprint(shader_set_int(1), render.shader_set_int(render.Loc { id: 4 }, 5))\n}\n' > main.fdg
+[ "$("$fledge" run main.fdg 2>&1)$("$fledge" run --interpret main.fdg 2>&1)" = "2 202 20" ] || fail "shader_ names in two files: $("$fledge" run main.fdg 2>&1 | head -c 400)"
+
 # errors and fixes, in a small folder
 mkdir "$dir/e" "$dir/e/net"; cd "$dir/e" || exit 1
 cat > shapes.fdg <<'FLEDGE'

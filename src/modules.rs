@@ -930,7 +930,35 @@ impl Files {
                 s.name = format!("{i}_{}", s.name);
             }
         }
+        self.shader_names(&mut prog);
         Ok(prog)
+    }
+    /// The backends know the functions of the shader prelude by their names: `shader_set_vec3_1(v, x)` changes v in place. A function
+    /// of the program that is called like that, `shader_set_int(s, at, v)`, gets another name here.
+    fn shader_names(&self, p: &mut Prog) {
+        let own = |f: &Func| f.name.starts_with("shader_") && self.src.get(f.sp.s..f.sp.e).is_some_and(|t| t.starts_with("shader_"));
+        let mut new: HashMap<usize, String> = HashMap::new();
+        let found: Vec<usize> = (0..p.funcs.len()).filter(|i| own(&p.funcs[*i]) && !p.attrs.iter().any(|a| a.on.s == p.funcs[*i].sp.s)).collect();
+        for i in found {
+            let mut n = p.funcs[i].name.replacen("shader_", "Shader_", 1);
+            while p.funcs.iter().any(|f| f.name == n) {
+                n.insert(0, '_');
+            }
+            p.funcs[i].name.clone_from(&n);
+            new.insert(i, n);
+        }
+        if new.is_empty() {
+            return;
+        }
+        for f in &mut p.funcs {
+            crate::lift::each_expr(&mut f.body, &mut |e| {
+                if let EK::Call(n, _, _, Callee::User(f)) = &mut e.k {
+                    if let Some(x) = new.get(f) {
+                        n.clone_from(x);
+                    }
+                }
+            });
+        }
     }
     /// `objc.sel("name")` with a literal calls `sel_lit` of std/objc/internal/core.fdg, whose C side keeps the selector by the address of
     /// the literal, as clang's selector references do. It compares the name too: fledge_free frees literals.
