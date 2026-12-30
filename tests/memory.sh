@@ -216,8 +216,8 @@ $cc -O1 -fwrapv -w "$tmp/endless_x.c" -o "$tmp/endless_x" $link -lm -pthread 2> 
 for n in 100 400 1600; do out=$("$tmp/endless_x" $n 2>&1 | tr '\n' ' '); [ "$out" = "0 64 " ] || fail "endless, $n rounds: wanted 0 wrong and 64 slots, got $out"; done
 
 # 4. a runtime error in a loop that frees: what the loop kept goes with the call, also large texts and arrays, and nested loops
-mkdir -p "$tmp/errors"
-cat > "$tmp/errors/er.fdg" <<'F'
+mkdir -p "$tmp/loop_errors"
+cat > "$tmp/loop_errors/er.fdg" <<'F'
 struct Out {
 	text: str
 	parts: [str]
@@ -252,7 +252,7 @@ fn step(size, bad: int) -> int {
 	return n
 }
 F
-cat > "$tmp/errors/host.c" <<'C'
+cat > "$tmp/loop_errors/host.c" <<'C'
 #include <stdio.h>
 #include <sys/resource.h>
 #include "er.h"
@@ -277,15 +277,15 @@ int main(void) {
     return 0;
 }
 C
-if "$fledge" build --release --lib static "$tmp/errors/er.fdg" -o "$tmp/errors/liber.a" > "$tmp/errors/log" 2>&1 && (cd "$tmp/errors" && $cc -O1 -w host.c liber.a -lm -lpthread $([ "$(uname)" = Linux ] && echo -ldl) -o host 2>> log); then
-    out=$("$tmp/errors/host" 2>&1)
+if "$fledge" build --release --lib static "$tmp/loop_errors/er.fdg" -o "$tmp/loop_errors/liber.a" > "$tmp/loop_errors/log" 2>&1 && (cd "$tmp/loop_errors" && $cc -O1 -w host.c liber.a -lm -lpthread $([ "$(uname)" = Linux ] && echo -ldl) -o host 2>> log); then
+    out=$("$tmp/loop_errors/host" 2>&1)
     [ "$out" = 107941200 ] && echo "errors in loops: flat" || fail "errors in loops: $out"
-else fail "errors in loops: $(tail -5 "$tmp/errors/log")"; fi
+else fail "errors in loops: $(tail -5 "$tmp/loop_errors/log")"; fi
 # the same in a debug library, which keeps freed memory for FDG1031
-if "$fledge" build --lib static --asan "$tmp/errors/er.fdg" -o "$tmp/errors/liber.a" > "$tmp/errors/log" 2>&1 && (cd "$tmp/errors" && sed -i.bak 's/i < 600/i < 30/' host.c && $cc -O1 -w -fsanitize=address host.c liber.a -lm -lpthread $([ "$(uname)" = Linux ] && echo -ldl) -o host 2>> log); then
-    out=$("$tmp/errors/host" 2> "$tmp/errors/log" | head -1)
-    [ "$out" = 5406060 ] || fail "errors in loops, debug library: $out $(grep -v FDG1001 "$tmp/errors/log" | head -8)"
-else fail "errors in loops, debug library: $(tail -5 "$tmp/errors/log")"; fi
+if "$fledge" build --lib static --asan "$tmp/loop_errors/er.fdg" -o "$tmp/loop_errors/liber.a" > "$tmp/loop_errors/log" 2>&1 && (cd "$tmp/loop_errors" && sed -i.bak 's/i < 600/i < 30/' host.c && $cc -O1 -w -fsanitize=address host.c liber.a -lm -lpthread $([ "$(uname)" = Linux ] && echo -ldl) -o host 2>> log); then
+    out=$("$tmp/loop_errors/host" 2> "$tmp/loop_errors/log" | head -1)
+    [ "$out" = 5406060 ] || fail "errors in loops, debug library: $out $(grep -v FDG1001 "$tmp/loop_errors/log" | head -8)"
+else fail "errors in loops, debug library: $(tail -5 "$tmp/loop_errors/log")"; fi
 
 # programs that make hundreds of MB of garbage (1.3 GB for big_arrays) and keep little: the bound is 100 MB (the system allocator keeps some freed blocks)
 for f in tests/memory/*.fdg; do
