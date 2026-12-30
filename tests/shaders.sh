@@ -659,6 +659,10 @@ wrong 100000 'xs[0] = 1' FDG0015 "a workgroup of 100000"
 printf '@compute(1)\nfn cs(xs: [int]) {\n\tif atomic_exchange(xs[-1], 1)==0 {\n\t\txs[0] = 1\n\t}\n}\n\nfn main() {}\n' >"$dir/wrong.fdg"
 out=$("$fledge" shader "$dir/wrong.fdg" --target hlsl)
 case $out in *'"FDG0030"'*"always out of range"*) ;; *) fail "atomic_exchange(xs[-1], 1): $out" ;; esac
+# a conversion whose value nobody takes: `int(x);` declares an x in C++
+printf '@compute(1)\nfn cs(xs: [float], n: int) {\n\tfloat(n)\n\txs[0] = float(n)\n}\n\nfn main() {}\n' >"$dir/cast.fdg"
+out=$("$fledge" shader "$dir/cast.fdg" --target msl)
+[[ $out == *"(void)float(n);"* ]] || fail "a conversion as a statement: $out"
 # a mistake in a struct of a shader: an error, no panic
 printf 'struct Found {\n\tif x>1 {\n\tat: ivec3\n}\n\nfn f(a: Found) -> Found {\n\treturn a\n}\n\n@compute(1)\nfn cs(out: [int]) {\n\tlet a = f(Found { at: ivec3(1) })\n\tout[0] = a.at.x\n}\n' >"$dir/half.fdg"
 out=$("$fledge" check "$dir/half.fdg" 2>&1)

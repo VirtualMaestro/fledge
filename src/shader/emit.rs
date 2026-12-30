@@ -1856,8 +1856,14 @@ impl E<'_> {
                 }
                 let x = self.ex(e);
                 self.ind(d);
-                let discard = !m && matches!(&e.k, EK::Call(_, _, _, Callee::User(j)) if self.p.funcs[*j].ret_ty != Ty::Void);
-                let _ = writeln!(self.out, "{}{x};", if discard { "_ = " } else { "" });
+                let value = match &e.k {
+                    EK::Call(_, _, _, Callee::User(j)) => self.p.funcs[*j].ret_ty != Ty::Void,
+                    EK::Call(_, _, _, Callee::Builtin(_)) => e.ty != Ty::Void,
+                    _ => false,
+                };
+                // `int(x);` declares an `x` in C++
+                let cast = m && value && x.split('(').next() == Some(&self.g(&self.gty(&e.ty)));
+                let _ = writeln!(self.out, "{}{x};", if cast { "(void)" } else if !m && value { "_ = " } else { "" });
             }
             _ if always(s).is_some() => {
                 self.ind(d);

@@ -21,6 +21,9 @@ fn halves(v: vec3, k: int) -> vec3 {
 @compute(1)
 fn hidden(@builtin(global_invocation_id) id: uvec3, xs: [int], vs: [vec3], ms: [mat3], out: [float]) {
 	let id = int(id.x)
+	// a call whose value nobody takes
+	max(xs[id], 3)
+	halves(vs[id], 1)
 	let at = id*10
 	let k = xs[id]
 	out[at] = float(grown(k))
