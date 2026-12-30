@@ -715,20 +715,18 @@ impl Lower<'_> {
     /// `e` of type `have` where a `want` goes: a float literal where an f16 goes is rounded as the GPU keeps it;
     /// an f32 for an f16, or the other way round, is an error (FDG0006). Gives the type `e` has then.
     fn fit_half(&mut self, e: &mut Expr, have: &G, want: &G) -> G {
-        fn lit(e: &mut Expr) -> Option<&mut f64> {
+        fn round(e: &mut Expr) {
             match &mut e.k {
-                EK::Float(v) => Some(v),
-                EK::Neg(x) => match &mut x.k {
-                    EK::Float(v) => Some(v),
-                    _ => None,
-                },
-                _ => None,
+                EK::Float(v) => *v = round_f16(*v),
+                EK::Neg(x) => round(x),
+                EK::Match(m) => m.arms.iter_mut().filter_map(|a| a.value.as_mut()).for_each(round),
+                _ => {}
             }
         }
         match (have, want) {
             (h, w) if *h == F1 && *w == H1 => {
-                if let Some(v) = lit(e) {
-                    *v = round_f16(*v);
+                if is_float(e) {
+                    round(e);
                     return H1;
                 }
                 self.err("FDG0006", e.sp, "this is a float (f32), not an f16; convert it: f16(x)");
@@ -1319,8 +1317,10 @@ impl Lower<'_> {
         }
     }
 
-    fn matching(&mut self, m: &mut Match) {
+    /// Gives the type of the arms if all are the same number.
+    fn matching(&mut self, m: &mut Match) -> G {
         self.ex(&mut m.on);
+        let mut all = None;
         for a in &mut m.arms {
             let mut sc = HashMap::new();
             for p in &a.pats {
@@ -1333,10 +1333,12 @@ impl Lower<'_> {
             self.scopes.push(sc);
             self.block(&mut a.body);
             if let Some(v) = &mut a.value {
-                self.ex(v);
+                let t = self.ex(v);
+                all = if all.is_none_or(|x| x == t) && t.is_scalar() { Some(t) } else { Some(G::Other) };
             }
             self.scopes.pop();
         }
+        all.unwrap_or(G::Other)
     }
 
     /// The left side of an assignment.
@@ -1422,8 +1424,7 @@ impl Lower<'_> {
 
     /// `a op b` for typed, lowered operands.
     fn bin(&mut self, op: Op, a: Expr, ta: G, b: Expr, tb: G, sp: Span) -> (Expr, G) {
-        let lit = |e: &Expr| matches!(e.k, EK::Int(_));
-        let flit = |e: &Expr| matches!(e.k, EK::Float(_)) || matches!(&e.k, EK::Neg(x) if matches!(x.k, EK::Float(_)));
+        let (lit, flit) = (is_int, is_float);
         let (mut a, mut b) = (a, b);
         // a float literal next to an f16 or halfN is an f16; else f16 and f32 do not mix
         let (ta, tb) = match (ta.kind(), tb.kind()) {
@@ -1749,8 +1750,7 @@ impl Lower<'_> {
                 if self.gpu {
                     self.err("FDG0013", sp, "`match` cannot run on the GPU, and this function runs there (spec/shaders.md); write select(if_false, if_true, condition), which computes both values, or set a `var` in an `if`");
                 }
-                self.matching(m);
-                G::Other
+                self.matching(m)
             }
             EK::CallFn(f, args) => {
                 self.no_gpu(sp, "a call of a function value");
@@ -2067,11 +2067,11 @@ impl Lower<'_> {
                     }
                     let mut args = args;
                     for (t, a) in ts.iter_mut().zip(args.iter_mut()) {
-                        if lit(a) && *s == S::U {
+                        if is_int(a) && *s == S::U {
                             *t = U1;
                         }
                         // half3(0.5, 1.0, 0.0): f16 literals
-                        if *s == S::H && *t == F1 && matches!(a.k, EK::Float(_)) {
+                        if *s == S::H && *t == F1 && is_float(a) {
                             *t = self.fit_half(a, &F1, &H1);
                         }
                     }
@@ -2114,7 +2114,7 @@ impl Lower<'_> {
                     return G::Other;
                 }
                 for (k, a) in args.iter().enumerate().skip(1) {
-                    if ts[k] != t && !matches!(a.k, EK::Int(_)) {
+                    if ts[k] != t && !is_int(a) {
                         self.err("FDG0006", a.sp, format!("this is a {}, but the item is a {}", ts[k].name(), t.name()));
                         return G::Other;
                     }
@@ -2184,7 +2184,7 @@ impl Lower<'_> {
             };
             let mut args = args;
             for (t, a) in ts.iter().zip(args.iter_mut()) {
-                if *t == H1 && matches!(a.k, EK::Float(_)) {
+                if *t == H1 && is_float(a) {
                     self.fit_half(a, &F1, &H1);
                 }
             }
@@ -2397,7 +2397,8 @@ impl Lower<'_> {
     /// integer literals to u32 or report them as floats.
     fn func_ty(&mut self, name: &str, k: Fk, ts: &mut [G], args: &[Expr], sp: Span) -> Option<G> {
         let wide = ts.iter().max_by_key(|t| t.lanes()).cloned().unwrap();
-        let kind = ts.iter().zip(args).find(|(_, a)| !matches!(a.k, EK::Int(_))).and_then(|(t, _)| t.kind()).unwrap_or(S::I);
+        // that of the first argument that is not a literal: min(0.1, h) as min(h, 0.1)
+        let kind = ts.iter().zip(args).find(|(_, a)| !is_int(a) && !is_float(a)).or_else(|| ts.iter().zip(args).find(|(_, a)| is_float(a))).and_then(|(t, _)| t.kind()).unwrap_or(S::I);
         let fail = |l: &mut Self, m: String| {
             l.err("FDG0006", sp, m);
             None
@@ -2409,7 +2410,7 @@ impl Lower<'_> {
                         return fail(self, format!("{name} takes numbers or vectors of one size"));
                     }
                     // a float literal next to an f16: an f16 (call_inner rounds it)
-                    if kind == S::H && *t == F1 && matches!(a.k, EK::Float(_)) {
+                    if kind == S::H && *t == F1 && is_float(a) {
                         *t = H1;
                     }
                     if let EK::Int(v) = a.k {
@@ -2418,9 +2419,9 @@ impl Lower<'_> {
                             self.errs.push(d);
                             return None;
                         }
-                        if kind == S::U {
-                            *t = U1;
-                        }
+                    }
+                    if kind == S::U && is_int(a) {
+                        *t = U1;
                     }
                 }
                 let s = ts[0].kind().unwrap();
@@ -2438,7 +2439,7 @@ impl Lower<'_> {
                 let kind = v.kind().unwrap_or(S::B);
                 if kind == S::H {
                     for (t, a) in ts.iter_mut().zip(args) {
-                        if *t == F1 && matches!(a.k, EK::Float(_)) {
+                        if *t == F1 && is_float(a) {
                             *t = H1;
                         }
                     }
@@ -2490,6 +2491,19 @@ fn lit_index(i: &Expr, n: u8) -> Option<usize> {
         EK::Int(k) if (0..n as i128).contains(&k) => Some(k as usize),
         _ => None,
     }
+}
+/// Is `e` a literal that `f` takes, or `c ? a : b` of such ones?
+fn chosen(e: &Expr, f: &dyn Fn(&Expr) -> bool) -> bool {
+    match &e.k {
+        EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_some_and(|v| chosen(v, f))),
+        _ => f(e),
+    }
+}
+fn is_int(e: &Expr) -> bool {
+    chosen(e, &|e| matches!(e.k, EK::Int(_)))
+}
+fn is_float(e: &Expr) -> bool {
+    chosen(e, &|e| matches!(&e.k, EK::Float(_)) || matches!(&e.k, EK::Neg(x) if matches!(x.k, EK::Float(_))))
 }
 /// The offset of `sample`, after lowering: ivec2(dx, dy) of integer literals from -8 to 7.
 fn const_offset(e: &Expr) -> Option<(i128, i128)> {

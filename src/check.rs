@@ -60,6 +60,8 @@ pub struct Checker<'a> {
     pub warns: Vec<Diag>,
     /// the type of the `let` being checked, when it is written `float` or `f32`: a fix of FDG2003 makes it f64
     f32_at: Option<Span>,
+    /// inside so many copies that are checked ahead, see `ahead`
+    ahead: u32,
     /// name, fields, and whether it is a `value struct`
     structs: Vec<(String, Vec<(String, Ty)>, bool)>,
     snames: Names<usize>,
@@ -436,6 +438,35 @@ fn is_literal(e: &Expr) -> bool {
         _ => false,
     }
 }
+/// Only f64 numbers as written, so that it can be an f32?
+fn float_literal(e: &Expr) -> bool {
+    match &e.k {
+        EK::Float(_) => true,
+        EK::Neg(x) => float_literal(x),
+        EK::Bin(op, l, r) => matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) && float_literal(l) && float_literal(r),
+        // sqrt(2.0), max(0.5, 1e9): of literals only, so the same in f32
+        EK::Call(_, _, a, Callee::Builtin(B::Sqrt | B::Floor | B::Abs | B::Min | B::Max)) => e.ty == Ty::Float && !a.is_empty() && a.len() <= 2 && a.iter().all(float_literal),
+        EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_some_and(float_literal)),
+        _ => false,
+    }
+}
+/// The two values of `c ? a : b`.
+fn choice(m: &Match) -> Option<[&Expr; 2]> {
+    match &m.arms[..] {
+        [a, b] if matches!(a.pats[..], [Pat { k: PK::Lit(_), .. }]) && matches!(b.pats[..], [Pat { k: PK::Rest, .. }]) => Some([a.value.as_ref()?, b.value.as_ref()?]),
+        _ => None,
+    }
+}
+/// Does a `? :` or a `match` give the value of `e`, or a part of it? An expected type is a rule for each arm.
+fn chooses(e: &Expr) -> bool {
+    match &e.k {
+        EK::Match(_) => true,
+        EK::Neg(x) | EK::Inv(x) => chooses(x),
+        EK::Bin(op, l, r) => !op.is_cmp() && (chooses(l) || chooses(r)),
+        EK::Call(_, _, a, _) if is_call(e, "min") || is_call(e, "max") || is_call(e, "abs") => a.iter().any(chooses),
+        _ => false,
+    }
+}
 /// The values that `e` can have, from those of its parts.
 fn range(e: &Expr) -> Rg {
     let all = e.ty.rg();
@@ -565,6 +596,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         grow: true,
         warns: vec![],
         f32_at: None,
+        ahead: 0,
         globals: Names::new(&links),
         gtys: vec![],
         gstruct: None,
@@ -867,17 +899,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
 impl<'a> Checker<'a> {
     /// Make `e`, an f64 literal or an expression of only such literals, an f32. False if it is something else.
     fn to_f32(&mut self, e: &mut Expr) -> bool {
-        fn lit(e: &Expr) -> bool {
-            match &e.k {
-                EK::Float(_) => true,
-                EK::Neg(x) => lit(x),
-                EK::Bin(op, l, r) => matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) && lit(l) && lit(r),
-                // sqrt(2.0), max(0.5, 1e9): of literals only, so the same in f32
-                EK::Call(_, _, a, Callee::Builtin(B::Sqrt | B::Floor | B::Abs | B::Min | B::Max)) => e.ty == Ty::Float && !a.is_empty() && a.len() <= 2 && a.iter().all(lit),
-                _ => false,
-            }
-        }
-        if !lit(e) {
+        if !float_literal(e) {
             return false;
         }
         match &mut e.k {
@@ -909,10 +931,44 @@ impl<'a> Checker<'a> {
                     self.to_f32(x);
                 }
             }
+            EK::Match(m) => {
+                for x in m.arms.iter_mut().filter_map(|a| a.value.as_mut()) {
+                    self.to_f32(x);
+                }
+            }
             _ => unreachable!(),
         }
         e.ty = Ty::F32;
         true
+    }
+    /// The type of `e`, checked on a copy, without a trace of that; None when it has errors, or inside so many other
+    /// copies that the time would double with each.
+    fn ahead(&mut self, e: &Expr) -> Option<Ty> {
+        if self.ahead > 2 {
+            return None;
+        }
+        let lens = (self.errs.len(), self.warns.len(), self.needs.len(), self.locals.len(), self.ranges.len(), self.used.as_ref().map_or(0, |u| u.len()));
+        let unwrapped = self.unwrapped.clone();
+        let mut e = e.clone();
+        self.ahead += 1;
+        self.expr(&mut e, None);
+        self.ahead -= 1;
+        // a warning (FDG2xxx) is no error
+        let ok = self.errs[lens.0..].iter().all(|d| d.code.starts_with("FDG2"));
+        self.errs.truncate(lens.0);
+        self.warns.truncate(lens.1);
+        self.needs.truncate(lens.2);
+        self.locals.truncate(lens.3);
+        self.ranges.truncate(lens.4);
+        if let Some(u) = &mut self.used {
+            u.truncate(lens.5);
+        }
+        self.unwrapped = unwrapped;
+        ok.then_some(e.ty)
+    }
+    /// Does a `? :` or `match` in `e` give an f32 or f64? Then `long(e)` expects no integer of its arms.
+    fn chooses_float(&mut self, e: &Expr) -> bool {
+        chooses(e) && matches!(self.ahead(e), Some(Ty::Float | Ty::F32 | Ty::Bool | Ty::Str))
     }
     /// An f64 literal beside an f32 becomes an f32: `x * 2.0`.
     /// Are the arguments f32, and none of them f64, without errors?
@@ -925,7 +981,7 @@ impl<'a> Checker<'a> {
             self.expr(&mut x, None);
             match x.ty {
                 Ty::F32 => f32 = true,
-                Ty::Float if matches!(x.k, EK::Float(_) | EK::Neg(_)) => {}
+                Ty::Float if matches!(x.k, EK::Float(_) | EK::Neg(_)) || matches!(x.k, EK::Match(_)) && float_literal(&x) => {}
                 _ => ok = false,
             }
         }
@@ -1104,9 +1160,10 @@ impl<'a> Checker<'a> {
         Ty::Void
     }
     /// The type of a variable, or of fields and items of one, or of a call of a function that is not generic, or of
-    /// `a ?? b` (that of b), before it is checked; nothing else.
+    /// `a ?? b` (that of b) or `c ? a : b`, before it is checked; nothing else.
     fn peek(&self, e: &Expr) -> Option<Ty> {
         match &e.k {
+            EK::Match(m) => choice(m)?.iter().find_map(|x| self.peek(x)),
             EK::Call(n, _, a, Callee::Unresolved) if n == "??" && a.len() == 2 => self.peek(&a[1]),
             EK::Call(n, _, a, Callee::Unresolved) => {
                 let n = match (n.contains('.'), a.first()) {
@@ -1132,8 +1189,11 @@ impl<'a> Checker<'a> {
         }
     }
     /// The file and name of the struct that `e` gives, if it is one of a standard module, before `e` is checked:
-    /// a variable, a field or item of one, a call of a function that returns such a struct, or `a ?? b` of one.
+    /// a variable, a field or item of one, a call of a function that returns such a struct, or `a ?? b` or `c ? a : b` of one.
     fn peek_struct(&self, e: &Expr) -> Option<(usize, String)> {
+        if let EK::Match(m) = &e.k {
+            return choice(m)?.iter().find_map(|x| self.peek_struct(x));
+        }
         if let EK::Call(n, _, a, Callee::Unresolved) = &e.k {
             if n == "??" && a.len() == 2 {
                 return self.peek_struct(&a[1]);
@@ -4843,7 +4903,8 @@ impl<'a> Checker<'a> {
             B::I128 | B::U128 => {
                 let t = if b == B::I128 { Ty::I128 } else { Ty::U128 };
                 let number = matches!(a[0].k, EK::Int(0..) | EK::Huge(_));
-                self.expr(&mut a[0], Some(if number { &t } else { &Ty::I128 }));
+                let hint = Some(if number { &t } else { &Ty::I128 }).filter(|_| !self.chooses_float(&a[0]));
+                self.expr(&mut a[0], hint);
                 if let Ty::Param(..) = a[0].ty {
                     self.need(&a[0].ty.clone(), "num", &format!("`{n}`"), a[0].sp);
                     return t;
@@ -4863,7 +4924,8 @@ impl<'a> Checker<'a> {
                 // u64(-1) keeps the bits, like u64(x)
                 let t = match (b, &a[0].k) {
                     (B::U64, EK::Int(0..)) => Some(Ty::U64),
-                    (B::U64 | B::Long, _) => Some(Ty::Long), // all of it is then computed as a long
+                    // all of it is then computed as a long; the arms of a choice may be floats
+                    (B::U64 | B::Long, _) if !self.chooses_float(&a[0]) => Some(Ty::Long),
                     _ => None,
                 };
                 self.expr(&mut a[0], t.as_ref());
@@ -4987,6 +5049,10 @@ impl<'a> Checker<'a> {
                 let (x, y) = (&mut x[0], &mut y[0]);
                 if is_literal(x) && !is_literal(y) {
                     self.expr(y, None);
+                    self.expr(x, Some(&y.ty.clone()));
+                } else if float_literal(x) && chooses(y) && !float_literal(y) {
+                    // max(0.5, c ? a : b): an f64 would be a rule for each arm
+                    self.expr(y, hint.filter(|t| **t == Ty::F32));
                     self.expr(x, Some(&y.ty.clone()));
                 } else {
                     self.expr(x, hint.filter(|t| **t == Ty::F32));
