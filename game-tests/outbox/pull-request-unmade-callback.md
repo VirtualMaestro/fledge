@@ -32,7 +32,7 @@ Peak memory:
 | `planning.plan`, 400,000 times (above) | 316 MB | 13 MB |
 | tests/memory/no_callback.fdg | 500 MB | 13 MB |
 
-`planning.split_task`, `planning.tick` and `sampling` stop growing in the same way.
+`planning.split_task` and `planning.tick` stop growing in the same way.
 
 To check that the first rule is safe I built a compiler that traps in each call of such a type and ran the tests of `tests/ok`, `packages` and `std` with it: none was reached.
 
