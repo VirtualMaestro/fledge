@@ -6,6 +6,9 @@ static unsigned long long cut_at;
 void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }
 // the runtime's room for a text that C writes: here plain memory, valid until the next field
 char *tn_module_room(int64_t n) { static char *b; free(b); b = malloc((size_t)n + 1); b[n] = 0; return b; }
+// this program is one work that closes all it opens
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen) { (void)close; (void)p; (void)gen; return 0; }
+void tn_work_closed(void *p, int64_t gen) { (void)p; (void)gen; }
 #ifdef _WIN32
 wchar_t *tn_wide(const char *s) { // the runtime's; the one path here is ASCII
     size_t n = strlen(s) + 1;

@@ -31,8 +31,8 @@ FDG = {"bf-bench": "bf", "bf-mandel": "bf", "primes": "primes"}
 
 
 def normalize(t, out):
-    """Go prints the primes as [a b c], the others as [a, b, c]"""
-    return out.replace(b",", b"").strip() if t == "primes" else out
+    """Go prints the primes as [a b c], the others as [a, b, c], and Node.js and Bun put blanks and new lines between them"""
+    return b" ".join(out.translate(None, b"[],").split()) if t == "primes" else out
 
 
 def prog(t):
