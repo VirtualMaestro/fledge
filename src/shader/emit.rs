@@ -2207,6 +2207,10 @@ impl E<'_> {
                         a = self.cast(&gb, &ga, &a);
                     }
                 }
+                // to WGSL a number shifted by a constant has no type, so more than 32 bits: 5<<ivec2(30, 1).x
+                if !m && matches!(op, Op::Shl | Op::Shr) && ga == G::V(S::I, 1) && self.whole(ea).is_some() && self.whole(eb).is_none() && fixed(self.p, eb) {
+                    a = format!("i32({})", strip(&a));
+                }
                 let b = if !m && matches!(op, Op::Shl | Op::Shr) { self.count(&ga, eb, &b) } else { b };
                 // WGSL: `&&` and `||` with a small right side that reads no memory and calls no function of the program
                 // become `&` and `|`, without the branch and variable that naga writes for each short circuit. Not in
