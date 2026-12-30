@@ -2588,6 +2588,19 @@ impl E<'_> {
         let (v, over) = match &e.k {
             EK::Int(v) => (*v, false),
             EK::Call(_, _, a, _) if a.len() == 1 && matches!(a[0].k, EK::Bool(_)) => (matches!(a[0].k, EK::Bool(true)) as i128, false),
+            // long(1.5)
+            EK::Call(_, _, a, c) if matches!(a[..], [Expr { k: EK::Float(_), .. }]) => {
+                let EK::Float(v) = a[0].k else { return None };
+                let cast = match c {
+                    Callee::Builtin(b) => matches!(b, B::Int | B::Long),
+                    Callee::User(j) => ["shader_u32", "shader_i64", "shader_cvt_"].iter().any(|x| self.p.funcs[*j].name.starts_with(x)),
+                    _ => false,
+                };
+                if !cast || !(0.0..2147483648.0).contains(&v) {
+                    return None;
+                }
+                (v as i128, false)
+            }
             EK::Neg(x) => self.whole(x).map(|(v, o)| (-v, o))?,
             EK::Inv(x) => {
                 let (v, o) = self.whole(x)?;
