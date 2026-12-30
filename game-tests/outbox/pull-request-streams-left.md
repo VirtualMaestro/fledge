@@ -25,4 +25,6 @@ Calls into a library (`build --lib`) are not work in this sense, and a stream ma
 
 Test: a new part of `tests/stream.sh`: a query that changes hands, and a server with 150 failing requests for each kind and at most 100 open files. spec/streams.md has two new lines. I also ran 8 clients at once with failing queries, transactions and own connections under the address and thread sanitizers, all clean.
 
+It does not need #170, but a query that does not open still crashes without it, so please take that one first.
+
 Cheers
