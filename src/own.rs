@@ -1215,8 +1215,8 @@ fn reach(p: &Prog, t: &Ty, all: &mut (HashSet<String>, bool)) {
 /// A function that takes the arena of its caller: what a store there replaces (`all.cur = parse(line)`) can be freed like
 /// in a keep loop of the caller (spec/memory.md, "Replaced values"), when the caller lets it (`Keep::dcalls`). Outside its
 /// own keep loops only plain stores of fields, array items and map values (`m[k] = t`: the key stays), of texts
-/// also with `+=`: not of numbers with an operator and not of boxed ones. In them `frees` planned the stores; with the leave of the caller they also free what its loop
-/// made before (tn_side_enter_ks), so the place must be older than the function there too. A function that it calls stores
+/// also with `+=`: not of numbers with an operator and not of boxed ones. In them `frees` planned the stores; with the
+/// leave of the caller they also free what its loop made before (tn_side_enter_ks), so the place must be older than the function there too. A function that it calls stores
 /// only new values into older data (`dyn_ok`), so none that it stores gets a second place there.
 /// Returns false when the function must never get the leave: then no type stands for what its loops would free with it.
 fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Ids, k: &mut Keep) -> bool {
