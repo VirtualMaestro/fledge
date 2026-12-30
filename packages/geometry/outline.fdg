@@ -126,8 +126,9 @@ fn _rounded(x: f64) -> long {
 	return long(down)+(x-down>=0.5 ? 1 : 0)
 }
 
-// seen: one number for each of the w*h pixels, 0 where nothing is. At most `corners` corners (4 to 32), as x and y of each, on a grid
+// seen: one number for each of the w*h pixels, 0 where nothing is. About `corners` corners (4 to 32), as x and y of each, on a grid
 // of `units` steps in a pixel (1 to 256). Empty: the polygon does not save the part `saving` of the rectangle, or the sizes are wrong.
+// When fewer than 8 corners are asked for, there can be some more, as the polygon ends at the edges of the picture: look at the length.
 fn around(seen: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
 	if w<=0||h<=0||w>32768||h>32768||len(seen)!=long(w)*h||units<1||units>256||!(saving>=0.0&&saving<=1.0) { return [] }
 	let most = min(max(corners, 4), 32)
