@@ -249,11 +249,52 @@ test "resize averages what it covers" {
 	assert big.width==5&&image.get(big, 4, 6)==0x204060FF
 }
 
+fn opaque(a: image.Image) -> image.Image {
+	for i in 0..a.width*a.height {
+		a.pixels[i*4+3] = 255
+	}
+	return a
+}
+
+fn near(a: long, b: long) -> bool = all(range(0, 4), k => abs((a>>(k*8)&255)-(b>>(k*8)&255))<=1)
+
+test "transparent parts do not darken" {
+	// the edge of a red figure on nothing stays red
+	let a = image.new(8, 8, 0)
+	for y in 0..8 {
+		for x in 0..3 {
+			image.set(a, x, y, 0xFF2010FF)
+		}
+	}
+	for size in [[2, 2], [5, 3], [1, 1], [13, 9]] {
+		let b = image.resize(a, size[0], size[1])
+		for y in 0..b.height {
+			for x in 0..b.width {
+				let c = image.get(b, x, y)
+				assert (c&255)<4||near(c, 0xFF201000|(c&255))
+			}
+		}
+	}
+	assert near(image.get(image.resize(a, 1, 1), 0, 0), 0xFF201058)
+	// the same size changes nothing, also colours under alpha 0
+	let b = made(4, 17, 9)
+	image.set(b, 3, 3, 0x11223300)
+	assert same(image.resize(b, 17, 9), b)
+	let sheet = image.new(4, 2, 0)
+	image.paste(sheet, image.new(2, 2, 0xFF000080), 0, 0)
+	assert image.get(sheet, 0, 0)==0xFF000080&&image.get(sheet, 2, 0)==0
+	// half green on half red: 128 of 255, then 127/255 of what is below
+	image.paste(sheet, image.new(1, 1, 0x00FF0080), 0, 0)
+	assert near(image.get(sheet, 0, 0), 0x55AA00C0)
+	image.paste(sheet, image.new(1, 1, 0x11223300), 1, 0)
+	assert image.get(sheet, 1, 0)==0xFF000080
+}
+
 test "resized pictures keep their pixels" {
 	// checksums of the first version of this filter, which had no vector code and kept the whole middle picture
 	var sums: [long] = []
 	for size in [[1, 1], [7, 50], [40, 27], [61, 33], [100, 5], [130, 90]] {
-		let b = image.resize(made(4, 61, 33), size[0], size[1])
+		let b = image.resize(opaque(made(4, 61, 33)), size[0], size[1])
 		assert len(b.pixels)==size[0]*size[1]*4
 		var s: long = 0
 		for v in b.pixels {
@@ -261,7 +302,7 @@ test "resized pictures keep their pixels" {
 		}
 		push(sums, s)
 	}
-	let old: [long] = [3911490, 493439615254, 399933154686, 746462286226, 634926831243, 178537640734]
+	let old: [long] = [3911618, 395084838594, 1065016151105, 509376362670, 946542506931, 117721743178]
 	for i in 0..len(old) {
 		assert sums[i]==old[i]
 	}
