@@ -647,7 +647,7 @@ TN_TLS(sigjmp_buf *, tn_guard, ) // without the signal mask: macOS restores it f
 // own; `end` gets that when the work is over, also after a runtime error.
 // `own`: what the work opened and did not close or keep (a database, a stream), closed when it is over.
 typedef struct tn_owned { struct tn_owned *next; void (*close)(void *, int64_t); void *p; int64_t gen; } tn_owned;
-typedef struct { void *v[2]; void (*end[2])(void *); tn_owned *own; } tn_doing;
+typedef struct { void *v[2]; void (*end[2])(void *); tn_owned *own; int failed; } tn_doing; // failed: a runtime error ended it
 TN_TLS(tn_doing *, tn_doing_now, )
 #define tn_doing_now TN_TL(tn_doing_now)
 TN_TLS(tn_doing, tn_main_doing, )
@@ -670,6 +670,8 @@ TN int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen) {
     w->own = o;
     return 1;
 }
+// For `close` above: whether the work ended by a runtime error. Then no `stop` of a loop over a stream ran.
+TN int32_t tn_work_failed(void) { return tn_doing_now && tn_doing_now->failed; }
 // the running work, to tell it from other work on the same thread; null: main
 TN void *tn_work_now(void) { return tn_doing_now; }
 // p (with gen) was closed: the running work forgets it, so that work that opens and closes many does not keep a list.
@@ -6225,7 +6227,7 @@ TN const char *tn_guarded(void (*f)(void *), void *arg) {
     tn_doing w = {{0}, {0}}, *volatile outer = tn_doing_now, *volatile mine = &w;
     volatile int held = tn_held_now();
     volatile int64_t dels = tn_del_open(); // the caller frees what the call makes: no `delete` after it finds places there
-    if (sigsetjmp(j, 0)) { tn_guard = before; tn_caught(); tn_unlock_to(held); tn_sides_back(sides); tn_doing_now = outer; tn_work_end(mine); tn_del_close(dels); return tn_err; }
+    if (sigsetjmp(j, 0)) { tn_guard = before; tn_caught(); tn_unlock_to(held); tn_sides_back(sides); tn_doing_now = outer; mine->failed = 1; tn_work_end(mine); tn_del_close(dels); return tn_err; }
     tn_guard = &j;
     tn_doing_now = &w;
     f(arg);
@@ -7306,6 +7308,7 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
         tn_sides_back(sides);
         char *e = strdup(tn_err);
         tn_doing_now = outer;
+        mine->failed = 1;
         tn_work_end(mine);
         if (!e) tn_panic(10, 0, 0, 0);
         return e;

@@ -530,6 +530,11 @@ static int fs_read(const char *dir, size_t dl, int top, struct fs_entries *l) {
     return 0;
 }
 
+// A stream that a task or a handler left open, as after a runtime error in the loop, is closed when that work is over
+// (src/runtime.c). Nothing else can have it: a `ptr` stays with its task.
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen);
+void tn_work_closed(void *p, int64_t gen);
+
 // ---------- the files below a folder, one by one (fs.walk, fs.walk_info, fs.files) ----------
 // The paths of all files below a folder, at any depth, sorted per folder, a folder's files where it stands among
 // its names; links to folders are not followed, folders below that cannot be read are left out. Only the folders
@@ -578,6 +583,12 @@ static int fs_level_push(fs_files *w, const char *dir, size_t dl, int top) {
     w->n++;
     return 0;
 }
+static void fs_files_free(fs_files *w) {
+    while (w->n) fs_level_end(&w->v[--w->n]);
+    free(w->v);
+    free(w);
+}
+static void fs_files_left(void *w, int64_t gen) { (void)gen; fs_files_free(w); }
 // info: the details of each file too (walk_info, files), read with the folder
 void *fdg_fs_files(const char *dir, int32_t info) {
     tn_cap_path(dir, 0);
@@ -590,14 +601,14 @@ void *fdg_fs_files(const char *dir, int32_t info) {
         free(w);
         return 0;
     }
+    tn_work_own(fs_files_left, w, 0);
     return w;
 }
 void fdg_fs_files_close(void *p) {
     fs_files *w = p;
     if (!w) return;
-    while (w->n) fs_level_end(&w->v[--w->n]);
-    free(w->v);
-    free(w);
+    tn_work_closed(w, 0);
+    fs_files_free(w);
 }
 static _Thread_local const char *fs_file;
 // The next file for fdg_fs_file, its details in out as fdg_fs_item_info gives them: 1; 0 at the end, -1 when
@@ -1240,6 +1251,13 @@ typedef struct {
     size_t cap, i, n;
 } fs_lines;
 
+static void fs_lines_free(fs_lines *l) {
+    if (l->f) fclose(l->f);
+    free(l->b);
+    free(l);
+}
+static void fs_lines_left(void *l, int64_t gen) { (void)gen; fs_lines_free(l); }
+
 void *fdg_fs_lines(const char *path) {
     tn_cap_path(path, 0);
     int fd = open(path, O_RDONLY | O_BINARY);
@@ -1253,15 +1271,15 @@ void *fdg_fs_lines(const char *path) {
     fs_lines *l = calloc(1, sizeof *l);
     if (!l) { fclose(f); errno = ENOMEM; fs_fail(); return 0; }
     l->f = f;
+    tn_work_own(fs_lines_left, l, 0);
     return l;
 }
 
 void fdg_fs_lines_close(void *p) {
     fs_lines *l = p;
     if (!l) return;
-    if (l->f) fclose(l->f);
-    free(l->b);
-    free(l);
+    tn_work_closed(l, 0);
+    fs_lines_free(l);
 }
 
 static _Thread_local const char *fs_line;

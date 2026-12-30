@@ -1,7 +1,7 @@
 #!/bin/bash
 # `for r in q` over streams (spec/streams.md): a generic stream of another module in all modes, the messages for
 # values that are no streams, and that long loops over sqlite, csv, fs.lines and regex run in constant memory in all
-# modes. SHOW=1 prints the numbers.
+# modes; that a runtime error in a handler leaves none open. SHOW=1 prints the numbers.
 # tests/ok/stream_loop.fdg has the rest. Usage: tests/stream.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
 fledge=$(realpath "${1:-target/release/fledge}")
@@ -77,5 +77,17 @@ for kind in ("sqlite", "csv", "lines", "regex"):
         print(f"FAIL {kind}: other output in some mode: {outs}"); bad = 1
 sys.exit(bad)
 PY
+
+# a runtime error in a loop inside a handler: no file and no query stays open
+want=$'lines 3\nfiles 3\ncsv 3\nown 3\nbegin 4\nquery 4\nrows changed by another connection: 4'
+f=tests/stream/left.fdg
+"$fledge" build --release $f -o "$tmp/left" >/dev/null || fail "build --release $f"
+i=0
+for m in "$fledge run $f" "$tmp/left"; do
+    i=$((i + 1))
+    got=$(ulimit -n 100 2>/dev/null; $m 150 "$tmp/left$i" 2> "$tmp/log" | tr -d '\r')
+    [ "$got" = "$want" ] || fail "$m: $got $(grep -v FDG1001 "$tmp/log" | head -3)"
+done
+
 [ $bad = 0 ] && echo "streams: all passed"
 exit $bad

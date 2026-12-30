@@ -201,7 +201,7 @@ fn query_now(db: Db, sql: str, values: [Value]) -> Rows! {
 	let st = core.stmt(db, sql)?
 	core.bind(db, st, sql, values)?
 	core.cache_take(core.db_cache(db.d), sql, long(len(sql)))
-	let r = core.rows_new(st)
+	let r = core.rows_new(st, db.d, db.gen)
 	if core.is_null(r) {
 		core.sqlite3_finalize(st)
 		fail("sqlite: out of memory in: "+sql)
