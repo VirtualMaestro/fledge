@@ -181,6 +181,7 @@ entries in one store.
 | `kept.sh`, `hook.c` | which functions made the memory that a program still holds at its end |
 | `live.sh`, `mtrack.c` | the large blocks that are still there at the end, by call stack |
 | `shuffle_items.py` | the functions, structs and constants of a file in another order: the same output (`PEAK=1`: and the same memory) |
+| `coverage_fuzz.py`, `debug_fuzz.py` | `test --coverage` names exactly the lines that never ran; gdb stops on every line of a `-g` build in the order in which they run and shows the right value |
 
 `packages/*_model.py` check the packages (geometry, spatial, navigation, grid and others) against plain search with exact numbers;
 `box3d/` has scenes for the physics engine and a program that repeats them in the C library. `embed/memory` watches a host in C. `embed/objects` gives random operations
