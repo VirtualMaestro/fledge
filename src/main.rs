@@ -300,6 +300,7 @@ fn migrate_float(files: &[std::ffi::OsString]) {
 }
 
 fn main() {
+    fledge::quiet_output();
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
         println!("{}", version());
