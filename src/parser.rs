@@ -17,6 +17,9 @@ pub struct Parser {
     fixed: Option<(String, Span)>,
     /// > 0 inside ( ) or [ ], where line breaks are ignored
     depth: usize,
+    /// how many `:` of `c ? a : b` around the expression are still to come, see at_ternary; and that of the next `expr`
+    colons: usize,
+    colons_next: usize,
     /// struct literals are not allowed directly in if/while/for headers
     no_struct: bool,
     nest: usize,
@@ -234,7 +237,7 @@ impl Parser {
         }
         // only a script needs them (script_main), and most files are none
         let ids = if may_be_script(&t) { names(&t) } else { vec![] };
-        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces, modes: vec![], script: vec![], top_lets: vec![], item_toks: vec![], in_branch: 0, ids }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, colons: 0, colons_next: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces, modes: vec![], script: vec![], top_lets: vec![], item_toks: vec![], in_branch: 0, ids }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -2046,6 +2049,14 @@ impl Parser {
     }
 
     fn expr(&mut self) -> R<Expr> {
+        // brackets and blocks start again at 0: only the two sides of `c ? a : b` set colons_next
+        let next = std::mem::take(&mut self.colons_next);
+        let outer = std::mem::replace(&mut self.colons, next);
+        let r = self.expr_in();
+        self.colons = outer;
+        r
+    }
+    fn expr_in(&mut self) -> R<Expr> {
         self.deeper()?;
         let mut e = self.bin(1)?;
         if self.at("?") && self.cur().nl && self.depth == 0 {
@@ -2054,8 +2065,10 @@ impl Parser {
         if self.at("?") && self.at_ternary() {
             // `c ? a : b`: a match on the bool c, so every backend already has it
             let q = self.bump().sp;
+            self.colons_next = self.colons + 1;
             let a = self.expr()?;
             let colon = self.expect(":", "between the two values of `c ? a : b`")?;
+            self.colons_next = self.colons;
             let b = self.expr()?;
             let sp = e.sp.to(b.sp);
             let arm = |pk: PK, v: Expr, sp: Span| Arm { pats: vec![Pat { k: pk, sp }], body: vec![], value: Some(v), sp, keys: vec![], rest: false, binds: vec![] };
@@ -2067,7 +2080,7 @@ impl Parser {
         Ok(e)
     }
     /// Is the `?` here the one of `c ? a : b`, and not `f(x)?`? A value follows on the same line, and then a `:`
-    /// before the expression ends.
+    /// before the expression ends, one more than the other `c ? a : b` around it and in it need.
     fn at_ternary(&self) -> bool {
         let starts = |t: &Tok| !t.nl && matches!(t.t, T::Id(_) | T::Int(_) | T::Float(_) | T::Str(_) | T::Fmt(..) | T::Kw("true" | "false") | T::P("(" | "[" | "!" | "-" | "~"));
         if !starts(self.next()) {
@@ -2075,7 +2088,9 @@ impl Parser {
         }
         // where each $"..." that is open here starts; a part of one from before the `?` ends the expression
         let (from, mut texts) = (self.cur().sp.s, vec![]);
-        let (mut depth, mut open) = (0i32, 0);
+        // `f(x)?[0]`, `f(x)?-1` and `f(x)?(1)`: what follows the `?` could be a value of a choice as well
+        let either = |k: usize| matches!(self.t.get(k + 1), Some(t) if matches!(t.t, T::P("(" | "[" | "-"))) && self.t[k - 1].sp.e == self.t[k].sp.s;
+        let (mut depth, mut open) = (0i32, self.colons);
         for (k, t) in self.t.iter().enumerate().skip(self.i + 1) {
             if depth == 0 && t.nl && self.depth == 0 {
                 return false;
@@ -2086,7 +2101,7 @@ impl Parser {
                 T::P(")" | "]" | "}") => depth -= 1,
                 // what is in a text has its own conditions, and a `?` with no value after it is the one of `f(x)?`
                 T::P(_) if !texts.is_empty() => {}
-                T::P("?") if depth == 0 && self.t.get(k + 1).is_some_and(starts) => open += 1,
+                T::P("?") if depth == 0 && self.t.get(k + 1).is_some_and(starts) && !either(k) => open += 1,
                 T::P(":") if depth == 0 && open == 0 => return true,
                 T::P(":") if depth == 0 => open -= 1,
                 T::P("," | "=" | "=>") if depth == 0 => return false,
