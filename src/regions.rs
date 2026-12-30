@@ -128,8 +128,10 @@ pub fn free_parts(p: &mut Prog) {
         let mut w = Cuts { p, facts: &facts, plan: &plan, out: vec![], calls: vec![] };
         w.block(&f.body, whole);
         for g in w.calls {
-            // a function that keeps nothing frees what it made itself, and so does one of `pkeep`
-            let own = !facts.info(g).0.keeps || facts.pkeep[g] || facts.info(g).1;
+            // a tidy function frees what it made itself, and so does one of `pkeep`; one that keeps nothing but gives
+            // back data leaves its work with that data
+            let (info, tidy) = facts.info(g);
+            let own = tidy || facts.pkeep[g] || !(info.keeps || info.makes);
             if may(g) && (!own || crate::splice::everything()) && !std::mem::replace(&mut called[g], true) {
                 todo.push((g, true));
             }
