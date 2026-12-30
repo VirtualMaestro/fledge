@@ -1496,6 +1496,16 @@ impl Lower<'_> {
             (G::V(S::I, 1), G::V(k @ (S::U | S::L | S::Q), _)) if lit(&a) => (G::V(*k, 1), tb.clone()),
             _ => (ta, tb),
         };
+        // an int next to a u32 is one, so the bits of a negative int count: not in + - * &, where the result is cut. The
+        // whole int expression is done before it is one: in `u+(k>>1)` the shift is that of an int
+        let cut = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::BitAnd);
+        if self.gpu && !matches!(op, Op::Shl | Op::Shr) {
+            for (e, t, other) in [(&mut a, &ta, &tb), (&mut b, &tb, &ta)] {
+                if (t, other) == (&I1, &U1) && !lit(e) && (!cut || by_sign(e)) {
+                    self.keep_u32(e, t, other);
+                }
+            }
+        }
         // in GPU code an int or u32 next to a 64-bit integer becomes one; the amount of a shift stays
         let (ta, tb) = match (&ta, &tb) {
             (G::V(k @ (S::L | S::Q), 1), G::V(n @ (S::I | S::U), 1)) if self.gpu && !matches!(op, Op::Shl | Op::Shr) => {
@@ -1757,6 +1767,9 @@ impl Lower<'_> {
                         _ => t,
                     };
                     self.copy(&mut x.val, &t);
+                    if self.gpu && t == I1 && fields.iter().any(|f| f.0 == x.name && f.1 == U1) {
+                        self.keep_u32(&mut x.val, &t, &U1);
+                    }
                     // an i64 field is a long on the CPU
                     if self.gpu && t == G::V(S::L, 1) && fields.iter().any(|f| f.0 == x.name && f.1 == t) {
                         let v = take(&mut x.val);
@@ -2556,6 +2569,17 @@ fn chosen(e: &Expr, f: &dyn Fn(&Expr) -> bool) -> bool {
     match &e.k {
         EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_some_and(|v| chosen(v, f))),
         _ => f(e),
+    }
+}
+/// Whether an int expression gives other bits when a u32 does its steps.
+fn by_sign(e: &Expr) -> bool {
+    match &e.k {
+        EK::Bin(Op::Shl, a, n) => by_sign(a) || !matches!(n.k, EK::Int(0..=31)),
+        EK::Bin(op, a, b) => matches!(op, Op::Shr | Op::Div | Op::Rem) || by_sign(a) || by_sign(b),
+        EK::Neg(x) | EK::Inv(x) => by_sign(x),
+        EK::Call(n, ..) => matches!(n.as_str(), "abs" | "min" | "max"),
+        EK::Match(m) => m.arms.iter().any(|a| a.value.as_ref().is_some_and(by_sign)),
+        _ => false,
     }
 }
 fn is_int(e: &Expr) -> bool {

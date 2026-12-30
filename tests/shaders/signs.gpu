@@ -1,0 +1,6 @@
+compute signs 8 1 1
+buf xs i32 7 -7 0 -1 -1000 268435455 -268435455 65536
+buf us u32 0 1 4294967295 2147483648 77 4294967292 65535 9
+buf items i32 zeros 16
+buf out u32 zeros 128
+compare out tol=0
