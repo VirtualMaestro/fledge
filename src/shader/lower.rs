@@ -1569,17 +1569,10 @@ impl Lower<'_> {
         let tb = if shift { tb } else { long(self, &mut b, tb, &ta) };
         // -1>>u is the shift of an int
         let minus = shift && lit(&a) && !chosen(&a, &|e| matches!(e.k, EK::Int(v) if v >= 0));
-        // an int next to a u32 is one, so the bits of a negative int count: not in + - * &, where the result is cut. The
-        // whole int expression is done before it is one: in `u+(k>>1)` the shift is that of an int
-        let cut = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::BitAnd);
         if self.gpu && !shift {
             for (e, t, other) in [(&mut a, &ta, &tb), (&mut b, &tb, &ta)] {
                 if (t, other) == (&I1, &U1) {
-                    if is_int(e) {
-                        self.u32_lit(e);
-                    } else if !cut || by_sign(e) {
-                        self.keep_u32(e, t, other);
-                    }
+                    self.u32_lit(e);
                 }
             }
         }
@@ -1589,6 +1582,16 @@ impl Lower<'_> {
             (G::V(S::I, 1), G::V(k @ (S::U | S::L | S::Q), _)) if lit(&a) && !(minus && *k != S::L) => (G::V(*k, 1), tb.clone()),
             _ => (ta, tb),
         };
+        // an int next to a u32 is one, so the bits of a negative int count: not in + - * &, where the result is cut. The
+        // whole int expression is done before it is one: in `u+(k>>1)` the shift is that of an int
+        let cut = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::BitAnd);
+        if self.gpu && !shift {
+            for (e, t, other) in [(&mut a, &ta, &tb), (&mut b, &tb, &ta)] {
+                if (t, other) == (&I1, &U1) && !lit(e) && (!cut || by_sign(e)) {
+                    self.keep_u32(e, t, other);
+                }
+            }
+        }
         // in GPU code an int or u32 next to a 64-bit integer becomes one; the amount of a shift stays
         let (ta, tb) = match (&ta, &tb) {
             (G::V(k @ (S::L | S::Q), 1), G::V(n @ (S::I | S::U), 1)) if self.gpu && !matches!(op, Op::Shl | Op::Shr) => {
