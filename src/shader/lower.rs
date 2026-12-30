@@ -295,6 +295,10 @@ fn mk(k: EK, sp: Span) -> Expr {
     };
     Expr { k, sp, ty: Ty::Err, paren: false, height, rg: ANY }
 }
+/// `int(shader_low_63_u32(x))`: the amount of a shift that has its low bits only already.
+fn low_63(e: &Expr) -> bool {
+    matches!(&e.k, EK::Call(n, _, a, _) if n == "int" && matches!(&a[0].k, EK::Call(n, ..) if n.starts_with("shader_low_")))
+}
 fn take(e: &mut Expr) -> Expr {
     std::mem::replace(e, mk(EK::Bool(false), e.sp))
 }
@@ -765,6 +769,19 @@ impl Lower<'_> {
     /// `e` goes into a variable, a parameter or a result of type u32: on the CPU that is a long kept below 2^32. An int may be
     /// negative (a GPU keeps its bits), and the value of CPU code any long, such as a sum with a u32 field.
     fn keep_u32(&mut self, e: &mut Expr, have: &G, want: &G) {
+        // an i64 of GPU code is an i128 on the CPU: an int expression that becomes one wraps too, and a u32 one is done
+        // before it does
+        if self.gpu && *want == G::V(S::L, 1) && !is_int(e) && !matches!(e.k, EK::Var(..)) {
+            match have {
+                G::V(S::I, 1) => self.wrap_wide(e),
+                G::V(S::U, 1) => {
+                    let x = take(e);
+                    *e = self.call("shader_cvt_i64_u32".into(), x.sp, vec![x]);
+                }
+                _ => {}
+            }
+            return;
+        }
         if *want != U1 || matches!(e.k, EK::Int(v) if (0..=u32::MAX as i128).contains(&v)) {
             return;
         }
@@ -775,6 +792,37 @@ impl Lower<'_> {
         };
         let x = take(e);
         *e = self.call(helper.into(), x.sp, vec![x]);
+    }
+    /// The checker does an int expression that becomes a long in the long type, each step of it (`Checker::widen`): so
+    /// each step wraps.
+    fn wrap_wide(&mut self, e: &mut Expr) {
+        let sp = e.sp;
+        let wraps = match &mut e.k {
+            EK::Bin(op, a, b) if !op.is_cmp() && !matches!(op, Op::And | Op::Or) => {
+                self.wrap_wide(a);
+                if !matches!(op, Op::Shl | Op::Shr) {
+                    self.wrap_wide(b);
+                }
+                matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Shl)
+            }
+            EK::Neg(a) if !is_int(a) => {
+                self.wrap_wide(a);
+                true
+            }
+            EK::Inv(a) => {
+                self.wrap_wide(a);
+                false
+            }
+            EK::Call(n, _, a, _) if matches!(n.as_str(), "min" | "max" | "abs") => {
+                a.iter_mut().for_each(|x| self.wrap_wide(x));
+                false
+            }
+            _ => false,
+        };
+        if wraps && !is_int(e) {
+            let x = take(e);
+            *e = self.call("shader_i64".into(), sp, vec![x]);
+        }
     }
     /// Something a GPU cannot do, in a function that runs there.
     fn no_gpu(&mut self, sp: Span, what: &str) {
@@ -1545,7 +1593,8 @@ impl Lower<'_> {
                 ta.clone()
             };
             // a u32 is a long on the CPU and an i64 an i128: a shift uses only as many bits of the amount as the GPU does
-            if self.gpu && matches!(op, Op::Shl | Op::Shr) && matches!(ta, G::V(S::U | S::L, 1)) && tb.is_scalar() {
+            // (6 bits for an int: it may become a long, `let a: long = k<<n`)
+            if self.gpu && matches!(op, Op::Shl | Op::Shr) && matches!(ta, G::V(S::U | S::L | S::I, 1)) && tb.is_scalar() && !low_63(&b) {
                 let bits = if ta == U1 { 31 } else { 63 };
                 if let EK::Int(v) = &mut b.k {
                     *v &= bits;
@@ -1776,6 +1825,7 @@ impl Lower<'_> {
                     self.copy(&mut x.val, &t);
                     // an i64 field is a long on the CPU; an int or u32 becomes one first
                     if self.gpu && matches!(t, G::V(S::L | S::I | S::U, 1)) && fields.iter().any(|f| f.0 == x.name && f.1 == G::V(S::L, 1)) {
+                        self.keep_u32(&mut x.val, &t, &G::V(S::L, 1));
                         let v = take(&mut x.val);
                         x.val = self.call("shader_wr_i64".into(), v.sp, vec![v]);
                     }

@@ -706,7 +706,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
             return Err(format!("there is no entry point `{name}`"));
         }
     }
-    if matches!(t, Target::Wgsl | Target::Hlsl) {
+    if matches!(t, Target::Wgsl | Target::Spirv | Target::Hlsl) {
         // one count for all resources there (and in SPIR-V and HLSL, which come from it)
         for en in &es {
             let mut seen: HashMap<u32, &str> = HashMap::new();
@@ -1480,7 +1480,7 @@ impl E<'_> {
                     let glob = if m { id.clone() } else { self.global(&name, &x.name) };
                     self.rename.insert(x.name.clone(), glob.clone());
                     // the texts for GLSL ES and FXC are made from WGSL too, but number each kind apart: naga_out.rs
-                    let (b, mi) = (if matches!(self.t, Target::Wgsl | Target::Hlsl) { x.slot.unwrap_or(x.binding) } else { x.binding }, x.metal);
+                    let (b, mi) = (if matches!(self.t, Target::Wgsl | Target::Spirv | Target::Hlsl) { x.slot.unwrap_or(x.binding) } else { x.binding }, x.metal);
                     if !self.direct {
                         let size = match (k, &x.g) {
                             (PKind::Uniform, g) => layout::size_align(g, self.structs).ok().map(|s| s.0.next_multiple_of(s.1)),
@@ -2545,8 +2545,14 @@ impl E<'_> {
             Some((v, _)) if !(0..bits).contains(&v) => format!("{}u", v & (bits - 1)),
             // a constant that only WGSL computes: ivec2(3, 40).y
             None if fixed(self.p, e) => format!("(u32({}) & {}u)", strip(s), bits - 1),
+            // SPIR-V and GLSL leave the result of a larger amount open, and naga writes the amount as it is
+            None if matches!(self.t, Target::Spirv | Target::Glsl(_)) && !self.small_count(e, bits) => format!("(u32({}) & {}u)", strip(s), bits - 1),
             _ => format!("u32({})", strip(s)),
         }
+    }
+    /// Whether `e` is `x&15`, below `bits` whatever x is.
+    fn small_count(&self, e: &Expr, bits: i128) -> bool {
+        matches!(&e.k, EK::Bin(Op::BitAnd, a, b) if [a, b].iter().any(|x| self.whole(x).is_some_and(|(v, _)| (0..bits).contains(&v))))
     }
 
     /// `-x` of a value of type `g`: WGSL has it not for u32 and u64, where it wraps.

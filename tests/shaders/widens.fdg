@@ -19,7 +19,7 @@ fn of_u32(x: u32) -> long = x
 fn widens(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], entries: [Entry], sums: [long], out: [long], big: [u64]) {
 	let least: long = -9223372036854775808
 	let i = int(id.x)
-	let at = i*16
+	let at = i*20
 	let k = xs[i]
 	let u = us[i]
 	let a: long = k
@@ -48,6 +48,13 @@ fn widens(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], entrie
 	out[at+13] = (a<<65)+select(a, b, k>0)+(k<<u)
 	out[at+14] = (a>>-1)-(-least>>1)
 	out[at+15] = least-min(a, 0)+(a<<(k&127))
+	// each step of an int expression that becomes a long is one of 64 bits, and wraps as one
+	out[at+16] = (-(i*0+long(3)))<<((ivec2(3, 64).y>>1)/(min(i&0, -1)|1))
+	let far: long = max(k, 255)<<int(u>>1)
+	out[at+17] = far>>1
+	let square: long = (k<<33)*(k<<33)+(k<<62)
+	out[at+18] = square
+	out[at+19] = Entry { n: k<<40, k: 0, j: 0 }.n
 	big[i*4] = u64(k)
 	big[i*4+1] = u64(u)+k
 	big[i*4+2] = u64(a)
@@ -62,7 +69,7 @@ fn main() {
 		push(entries, Entry { n: 0, k: 0, j: 0 })
 	}
 	let sums: [long] = array(8, 0)
-	let out: [long] = array(128, 0)
+	let out: [long] = array(160, 0)
 	let big: [u64] = array(32, u64(0))
 	for i in 0..8 {
 		widens(uvec3(u32(i), 0, 0), xs, us, entries, sums, out, big)

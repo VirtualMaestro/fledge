@@ -315,7 +315,7 @@ impl Target {
 
 /// A single entry for hosts that always load SPIR-V under the name main.
 pub fn spirv_main(p: &Prog, entry: &str) -> Result<Vec<u8>, String> {
-    naga_out::spirv(&emit::selected(p, Target::Wgsl, Some(entry))?, true)
+    naga_out::spirv(&emit::selected(p, Target::Spirv, Some(entry))?, true)
 }
 
 /// Shader code of the checked program `p` for `t`: text, or the bytes of SPIR-V. `entry`: only this entry
@@ -352,7 +352,7 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             naga_out::validate(&w)?;
             Ok(w.into_bytes())
         }
-        Target::Spirv => naga_out::spirv(&emit::selected(p, Target::Wgsl, entry)?, false),
+        Target::Spirv => naga_out::spirv(&emit::selected(p, Target::Spirv, entry)?, false),
         Target::Hlsl => {
             let w = emit::selected(p, Target::Hlsl, entry)?;
             if w.contains(emit::WGSL_ADDR) {
