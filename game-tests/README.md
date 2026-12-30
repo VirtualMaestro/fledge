@@ -162,6 +162,11 @@ entries in one store.
 | `rename_fuzz.py` | `fledge rename` of any name to a new or a used one: the program must still do the same |
 | `impact_fuzz.py` | a change of one place: every test that now fails must be named by `fledge impact` |
 | `nesting_time.py` | time of check, run and build for a form that stands in itself 6 to 18 times deep |
+| `modules_fuzz.py` | programs of several files with the same names in each, against one file with unique names |
+| `lib_error_fuzz.py` | libraries whose calls fail at every place: memory and results after it |
+| `try_fuzz.py` | failing calls with `?` in every place, also under ASan |
+| `choice_fuzz.py` | random `c ? a : b` with `?` of errors in it, two compilers side by side |
+| `commands_odd_files.py` | every command of `fledge` with empty, cut, binary and missing files |
 | `long_text_fuzz.py` | texts of 1 byte to 200 KB that are kept, grown, replaced and shared |
 | `with_features.py`, `with_features_memory.py` | adds a feature that the program does not use (interface, stream, global, vector, ...): results and memory must stay |
 | `u32_fuzz.py` | numbers of every size in CPU code, with and without a vec2 |
