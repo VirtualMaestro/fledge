@@ -202,6 +202,28 @@ fn sync(path: str) -> ! {
 	}
 }
 
+// A file that only one program at a time can have, for work that two of them must not do at once.
+struct Lock {
+	path: str
+	at: long
+	open: bool
+}
+
+// Takes it now or fails: it does not wait. The file is made if it is not there, stays after `unlock`, and is no use for data.
+// The end of the program gives it back too, also a crash.
+fn lock(path: str) -> Lock! {
+	let at = core.lock(path)
+	if at<0 { fail(core.why("lock", path)) }
+	return Lock { path: path, at: at, open: true }
+}
+
+fn unlock(l: Lock) {
+	if l.open {
+		core.unlock(l.at)
+		l.open = false
+	}
+}
+
 // Makes a folder and those above it; one that is there already is fine.
 fn make_dir(path: str) -> ! {
 	if core.mkdir(path)!=0 {
