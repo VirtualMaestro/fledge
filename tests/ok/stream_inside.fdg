@@ -1,0 +1,98 @@
+// `any(q, x => ..)` of a stream inside another expression is a loop in the middle of it. What the function in it makes and
+// calls counts as in any other place: here function values that keep what they get, so no loop may free it.
+struct Count {
+	at: int
+	to: int
+}
+
+fn next(c: Count) -> int? {
+	if c.at>=c.to { return none }
+	c.at += 1
+	return c.at
+}
+
+fn count(n: int) -> Count = Count { at: 0, to: n }
+
+struct Hub {
+	tell: [fn([int])]
+	all: [[int]]
+}
+
+fn hub() -> Hub = Hub { tell: [], all: [] }
+
+fn add(h: Hub, f: fn([int])) -> bool {
+	push(h.tell, f)
+	return true
+}
+
+fn nop(a: [int]) {
+	if len(a)>5 { print("long") }
+}
+
+fn work(h: Hub, i: int) -> int {
+	let a = [i, i+1, i+2]
+	for t in h.tell { t(a) }
+	return a[0]
+}
+
+/// The sum of what the function values of `h` kept in 100,000 rounds that make new arrays
+fn kept(h: Hub) -> int {
+	add(h, a => nop(a))
+	var s = 0
+	for i in 0..100000 { s = (s+work(h, i))%1000003 }
+	assert s==935003
+	var t = 0
+	for i in 0..len(h.all) { t = (t+h.all[i][0]*(i%7)+h.all[i][2])%1000003 }
+	return t
+}
+
+test "in a condition" {
+	let h = hub()
+	assert any(count(1), x => add(h, a => push(h.all, a)))
+	assert len(h.all)==0
+	assert kept(h)==kept_by_hand()
+}
+
+test "in a loop, a sum and an argument" {
+	let h = hub()
+	while !all(count(1), x => add(h, a => push(h.all, a))) { print("never") }
+	assert kept(h)==kept_by_hand()
+	let g = hub()
+	for i in 0..int(sum(count(1), x => add(g, a => push(g.all, a)) ? 1 : 0)) { assert i==0 }
+	assert kept(g)==kept_by_hand()
+	let f = hub()
+	assert len(map(count(1), x => add(f, a => push(f.all, a))))==1&&len(f.tell)==1
+	assert kept(f)==kept_by_hand()
+}
+
+fn kept_by_hand() -> int {
+	var t = 0
+	for i in 0..100000 { t = (t+i*(i%7)+i+2)%1000003 }
+	return t
+}
+
+// an item that is read only when the stream has one: the loop inside may do no round
+test "an index in it" {
+	let xs = [1, 2, 3]
+	var s = 0
+	for i in 0..6 {
+		if any(count(i<3 ? 1 : 0), x => xs[i]==x+1) { s += 1 }
+		s += int(sum(count(i<3 ? 2 : 0), x => xs[i]*x))*10
+	}
+	assert s==181
+}
+
+// the parts of a pipe, which release builds may work out in several threads
+test "in the function of a pipe" {
+	let a = map(range(0, 2000), i => any(count(i%5), x => x*x==i%17) ? i : 0)
+	let b = sum(map(range(0, 2000), i => int(sum(count(i%4), x => x+i))))
+	var c = 0
+	var d = 0
+	for i in 0..2000 {
+		for x in 1..i%5+1 { if x*x==i%17 { c += i } }
+		for x in 1..i%4+1 { d += x+i }
+	}
+	assert sum(a)==c&&b==d
+}
+
+fn main() {}
