@@ -35,6 +35,29 @@ test "items and fields are longs outside of GPU code" {
 	assert v.x==1.0
 }
 
+test "so is an item that is chosen from items" {
+	let v = vec2(1.0)
+	let xs: [u32] = [4000000000]
+	let u: u32 = 4000000000
+	for x in xs {
+		let c = x>4 ? x : x
+		let m = max(x, 1)
+		let q = match x>4 {
+			true => x
+			_ => 0
+		}
+		assert c*2==8000000000&&m*2==8000000000&&q*2==8000000000
+		assert (x>4 ? x : x)*2==8000000000&&min(x, x)*2==8000000000&&abs(x)*2==8000000000
+		assert -(x>4 ? x : x)==-4000000000&&~max(x, 1)==-4000000001
+		assert max(x>4 ? x : x, 1)+x==8000000000
+		assert (x>4 ? x : u)*2==8000000000
+		assert uvec2(x>4 ? x : x, max(x, 1)).y==u
+	}
+	assert map(xs, x => (x>4 ? x : x)*2)[0]==8000000000
+	assert max(u, 1)*2==3705032704 // a variable of type u32 wraps
+	assert v.x==1.0
+}
+
 test "a variable, a parameter and a result of type u32 wrap" {
 	let p = P { n: 4000000000 }
 	let u: u32 = 500000000

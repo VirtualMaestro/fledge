@@ -751,9 +751,15 @@ impl Lower<'_> {
     fn read(&self, t: G) -> G {
         if t == U1 && !self.gpu { G::Other } else { t }
     }
-    /// Is `e` the item of a [u32] that a loop or an inline function goes through? Those are longs too: `x*2` does not wrap.
+    /// Is `e` the item of a [u32] that a loop or an inline function goes through, or one that is chosen from such items, as in
+    /// `c ? x : y` and `max(x, 1)`? Those are longs too: `x*2` does not wrap.
     fn is_item(&self, e: &Expr) -> bool {
-        let EK::Var(n, _) = &e.k else { return false };
+        let n = match &e.k {
+            EK::Var(n, _) => n,
+            EK::Match(m) => return m.arms.iter().any(|a| a.value.as_ref().is_some_and(|v| self.is_item(v))),
+            EK::Call(n, _, a, _) => return matches!(n.as_str(), "abs" | "min" | "max") && self.params_of(n).is_none() && a.iter().any(|x| self.is_item(x)),
+            _ => return false,
+        };
         self.scopes.iter().rev().find(|s| s.contains_key(n)).is_some_and(|s| s.contains_key(&item_mark(n)))
     }
     /// `e` goes into a variable, a parameter or a result of type u32: on the CPU that is a long kept below 2^32. An int may be
