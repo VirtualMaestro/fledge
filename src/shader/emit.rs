@@ -175,7 +175,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     match n {
                         Some(n) if ok && stage == Stage::Mesh => {
                             if let G::Buf(t) = &g {
-                                bad = stage_fields(p, structs, t, false);
+                                bad = stage_fields(p, structs, t, Some(Stage::Mesh));
                                 if bad.is_some() {
                                     break;
                                 }
@@ -289,7 +289,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                             bad = Some(e15(*sp, "a struct of @location fields is the input of a fragment shader; a vertex shader takes @location parameters".into()));
                             break;
                         }
-                        bad = stage_fields(p, structs, &g, true);
+                        bad = stage_fields(p, structs, &g, None);
                         if bad.is_some() {
                             break;
                         }
@@ -388,7 +388,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             out.push(Err(Diag::new("FDG0015", f.sp, m)));
             continue;
         }
-        if let Some(b) = stage_fields(p, structs, &ret, false) {
+        if let Some(b) = stage_fields(p, structs, &ret, Some(stage)) {
             push(&mut out, b);
             continue;
         }
@@ -412,8 +412,9 @@ fn small(p: &Prog, s: &str, k: usize) -> bool {
     p.structs.iter().find(|x| x.name == s).and_then(|x| x.fields.get(k)).is_some_and(|f| matches!(&f.2, crate::ast::TyEx::Name(n, _) if names.contains(&n.as_str())))
 }
 /// What is wrong with a field of a struct that goes from one stage to the next, or to the targets: its type, or a place
-/// that another field has. `input`: the input of a fragment shader.
-fn stage_fields(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G, input: bool) -> Option<Result<Entry, Diag>> {
+/// that another field has. `from`: the stage that it is the result of; None for the input of a fragment shader.
+fn stage_fields(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G, from: Option<Stage>) -> Option<Result<Entry, Diag>> {
+    let input = from.is_none();
     let G::St(n) = g else { return None };
     let mut seen: Vec<(PKind, &str)> = vec![];
     for (k, (name, g)) in structs[n].iter().enumerate() {
@@ -428,7 +429,7 @@ fn stage_fields(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G, in
             // frag_depth: checked with the result of the fragment shader
             PKind::Builtin(b) if b == "position" && *g != G::V(S::F, 4) => "builtin `position` is a vec4".into(),
             PKind::Builtin(b) if b == "front_facing" && input && *g != B1 => "builtin `front_facing` is a bool".into(),
-            PKind::Builtin(b) if !(b == "position" || input && b == "front_facing" || !input && b == "frag_depth") => {
+            PKind::Builtin(b) if !(b == "position" || input && b == "front_facing" || from == Some(Stage::Fragment) && b == "frag_depth") => {
                 if input {
                     format!("`{b}` is no input of a fragment shader; there are position and front_facing")
                 } else {

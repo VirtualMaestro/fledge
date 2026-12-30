@@ -1161,6 +1161,7 @@ fields '@location(1) pos: vec4' '@location(1) n: vec4' "$fs" '`pos` and `n` both
 fields '@location(0) pos: vec4' '@location(0) n: vec4' $'@fragment\nfn fs() -> Out = Out { pos: vec4(1.0), n: vec4(1.0) }' '`pos` and `n` both have @location(0)'
 fields "$pos" '@location(0) n: bool' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: true }' '`n` is neither'
 fields "$pos" '@builtin(front_facing) n: bool' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: true }' '`front_facing` is no output'
+fields "$pos" '@builtin(frag_depth) n: float' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: 1.0 }' '`frag_depth` is no output'
 fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(o: Out, @location(0) c: vec4) -> vec4 = o.n+c' '`o.n` and `c` have the same @location'
 fields "$pos" '@location(0) n: vec4' $'@vertex\nfn vs(@location(3) a: vec4, @location(3) b: vec4) -> vec4 = a+b' '`a` and `b` both have @location(3)'
 fields "$pos" '@location(0) n: vec4' $'@compute(1)\nfn cs(out: [int]) {\n\tlet m = Made { n: 1 }\n\tout[0] = 1\n}' 'the field `n` of type `int?`'
