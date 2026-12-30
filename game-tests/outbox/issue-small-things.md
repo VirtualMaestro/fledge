@@ -25,6 +25,7 @@ None of these is urgent, and each was checked on 92bc0452. Take what you like, t
 **Limits**
 
 - packages/navigation: a way of `regions` "may be a little dearer". With one cost that is 3 to 5 % on average. With random costs from 1 to 9 I measured 29 % on average and 72 % at most, because a door is chosen without a look at the costs. One more door at the cheapest place to cross brought the average down to 18 %.
+- Linked structures: one `@export` anywhere in the program switches this off for all types (`plan` in src/linear.rs). A loop with `w.top = Node { id: i, next: w.top }` that stays at 16 MB takes 142 MB after 4 million rounds, although no exported function leads to a `Node`. The list of reasons in spec/memory.md does not name exports. Perhaps only the types that an exported function takes or gives need to be left out, as for globals?
 - Compile time: a function with 1,000 pairs such as `let a7 = array(2, i)`, `w.cur = Room { size: 1, tiles: a7 }` in a loop takes 3.4 s in `build`, with 2,000 pairs 27 s. `only_used` in src/own.rs walks the whole function again for each variable. Only generated code will meet this.
 
 Thanks
