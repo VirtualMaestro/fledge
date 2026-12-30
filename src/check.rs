@@ -3079,7 +3079,15 @@ impl<'a> Checker<'a> {
         // not computed in a wider type than without what is around it
         let alone = matches!(hint, Some(Ty::Long | Ty::I128 | Ty::U128)) && self.modes.bracket(e) && !is_literal(e);
         let hint = hint.filter(|_| !alone);
-        let t = self.infer_inner(e, hint);
+        let sp = e.sp;
+        let t = match &mut e.k {
+            // not through infer_inner, which needs 3 KB of stack for each operator of a long sum (parser.rs, tall)
+            EK::Bin(op, l, r) if !(matches!(op, Op::Eq | Op::Ne) && is_none(l) != is_none(r)) => {
+                self.top = false;
+                self.bin(*op, l, r, sp, hint)
+            }
+            _ => self.infer_inner(e, hint),
+        };
         // an operator of a user type: a call of its function
         if let Some((n, j)) = self.op_call.take() {
             let args = match &mut e.k {

@@ -167,7 +167,8 @@ pub(crate) fn ex(k: EK, sp: Span) -> Expr {
     let height = match &k {
         EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
         EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) | EK::Generic(_, a) => 1 + a.height,
-        EK::Call(_, _, v, _) | EK::Array(v) | EK::Fmt(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
+        EK::Call(_, _, v, _) | EK::Array(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
+        EK::Fmt(v) => v.len() + v.iter().map(|x| x.height).max().unwrap_or(0), // becomes a sum of its pieces
         EK::Struct(_, v) => 1 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
         _ => 0,
     };
@@ -218,8 +219,9 @@ pub fn show_params(ps: &[TParam]) -> String {
 }
 
 /// Later steps walk an expression recursively; a deeper one could overflow the stack.
+/// Operators take less of it than the rest: tests/tall.sh.
 fn tall(e: &Expr) -> R<()> {
-    if e.height > 3000 {
+    if e.height > if matches!(e.k, EK::Bin(..) | EK::Fmt(_)) { 3000 } else { 1000 } {
         return Err(Diag::new("FDG0002", e.sp, "this expression is too long; split it with a variable"));
     }
     Ok(())
@@ -2147,9 +2149,21 @@ impl Parser {
             }
             let osp = self.bump().sp;
             let Some(op) = op else {
-                let r = self.bin(prec)?;
+                // a loop, as a call for each one could overflow the stack before `tall` sees them
+                let mut list = vec![(osp, self.bin(prec + 1)?)];
+                while self.at("??") && !(self.cur().nl && self.depth == 0) {
+                    let osp = self.bump().sp;
+                    list.push((osp, self.bin(prec + 1)?));
+                }
+                let (mut at, mut r) = list.pop().expect("one at least");
+                for (osp, x) in list.into_iter().rev() {
+                    let sp = x.sp.to(r.sp);
+                    r = ex(EK::Call("??".into(), at, vec![x, r], Callee::Unresolved), sp);
+                    tall(&r)?;
+                    at = osp;
+                }
                 let sp = l.sp.to(r.sp);
-                l = ex(EK::Call("??".into(), osp, vec![l, r], Callee::Unresolved), sp);
+                l = ex(EK::Call("??".into(), at, vec![l, r], Callee::Unresolved), sp);
                 tall(&l)?;
                 continue;
             };
