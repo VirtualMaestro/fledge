@@ -11,11 +11,14 @@ Hi Alex,
 - `-u` of a `u32` or a `uvec`, which WGSL does not have;
 - an int or a u32 where a long goes: `let x: long = k`, `f(k)`, `S { n: k }`, `sums[i] += k` (HLSL and SPIR-V). The compiler wrote `u32(k)` there. MSL had `long x = uint(k)`, which is **wrong without any error** for a negative `k`: -3 became 4294967293;
 - `S { a: k, b: 1 }.a`: a struct that no variable, parameter or buffer holds was never declared, in any target, so MSL too;
+- `q >>= 3` of a `u64` (HLSL and SPIR-V);
 - `select` of two longs or `u64`s was an unknown function.
 
 Now a constant that wraps is computed by the compiler, a constant shift takes the low bits, `-u` is `u32() - u`, and widening to a long gives a long.
 
 **Wrong numbers in SPIR-V.** `long(u)` of a u32 from 2^31 on was negative, and `u64(k)` of a negative int was too large by the upper half (4294967289 for -7). This comes from naga: it picks the sign extension by the target type and not by the source. The conversion goes through the 64-bit type of the same sign now, `i64(u64(u))`.
+
+**Constants without 32 bits.** `(abs(1)<<31)>>1` was 1073741824 on the GPU and -1073741824 on the CPU and in Metal. To WGSL `abs(1)` is a number without a type, and naga computes those in 64 bits. The same for `min`, `max`, `clamp`, `sign` and `select` of constants. The compiler computes them itself now when they wrap.
 
 **On the CPU** two things were different from the GPU. `x<<65` of a long gave 0, because a long is an i128 there and uses 7 bits of the amount. The same for a u32, which used 6 bits. And `-` of a `uvec2` stopped the program with "does not fit in u32".
 
@@ -30,7 +33,7 @@ Then I compared random compute shaders on the CPU and on lavapipe, and a few mor
 
 **Infinity.** `1.0/0.0`, `sqrt(-1.0)` or `k/ZERO` with a constant have no value in WGSL, so they stay an error. But it is FDG0023 now and shows the line, not an internal error with the whole WGSL. MSL takes them as before.
 
-The WGSL, MSL and HLSL written for all samples in `tests/shaders` is the same as on main, except for two conversions in `wide`.
+The WGSL, MSL and HLSL written for all samples in `tests/shaders` and `examples` is the same as on main, except for two conversions in `wide`. In GLSL two samples got the mask of a shift.
 
 **Tests.** Two new samples, `wraps` and `widens`, run on the CPU and the GPU and must agree (352 values). I ran them on lavapipe. Errors are in `tests/shaders.sh`. NUMBER random shaders give the same on the CPU (`run`, `--interpret`) and on lavapipe.
 
