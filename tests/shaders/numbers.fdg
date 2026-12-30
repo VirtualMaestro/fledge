@@ -5,7 +5,7 @@
 @compute(1)
 fn numbers(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [long]) {
 	let i = int(id.x)
-	let at = i*20
+	let at = i*32
 	let k = xs[i]
 	let u = us[i]
 	let q: long = k
@@ -33,12 +33,27 @@ fn numbers(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: 
 	out[at+17] = long(u*2654435761+(-7))
 	out[at+18] = abs(9000000000*k)
 	out[at+19] = long(k<<u)
+	// an int next to a u32 is one
+	out[at+20] = long(k^u)
+	out[at+21] = q+(k|u)
+	out[at+22] = select(q, 1, k>u)
+	out[at+23] = select(q, 1, k==u32(k))
+	out[at+24] = long(k/(u|1))
+	out[at+25] = long((1<<u)^k)
+	// abs of the smallest long is itself
+	out[at+26] = abs(q<<63)
+	out[at+27] = abs((k|1)<<63)-1
+	// an int expression is done before it becomes a u32
+	out[at+28] = long(u+(k>>1))
+	out[at+29] = long(u*(k%4)-abs(k))
+	out[at+30] = long(u-(k<<(u|32)))
+	out[at+31] = long(u&(k/2))
 }
 
 fn main() {
 	let xs = [7, -3, 0, 1, -1000, 2147483647, -2147483647, 40]
 	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967292, 65535, 9]
-	let out: [long] = array(160, 0)
+	let out: [long] = array(256, 0)
 	for i in 0..8 {
 		numbers(uvec3(u32(i), 0, 0), xs, us, out)
 	}

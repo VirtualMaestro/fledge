@@ -827,7 +827,7 @@ impl Lower<'_> {
             }
             EK::Call(n, _, a, _) if matches!(n.as_str(), "min" | "max" | "abs") => {
                 a.iter_mut().for_each(|x| self.wrap_wide(x));
-                false
+                n == "abs"
             }
             _ => false,
         };
@@ -1569,10 +1569,17 @@ impl Lower<'_> {
         let tb = if shift { tb } else { long(self, &mut b, tb, &ta) };
         // -1>>u is the shift of an int
         let minus = shift && lit(&a) && !chosen(&a, &|e| matches!(e.k, EK::Int(v) if v >= 0));
+        // an int next to a u32 is one, so the bits of a negative int count: not in + - * &, where the result is cut. The
+        // whole int expression is done before it is one: in `u+(k>>1)` the shift is that of an int
+        let cut = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::BitAnd);
         if self.gpu && !shift {
             for (e, t, other) in [(&mut a, &ta, &tb), (&mut b, &tb, &ta)] {
                 if (t, other) == (&I1, &U1) {
-                    self.u32_lit(e);
+                    if is_int(e) {
+                        self.u32_lit(e);
+                    } else if !cut || by_sign(e) {
+                        self.keep_u32(e, t, other);
+                    }
                 }
             }
         }
@@ -1861,6 +1868,9 @@ impl Lower<'_> {
                         _ => t,
                     };
                     self.copy(&mut x.val, &t);
+                    if self.gpu && t == I1 && fields.iter().any(|f| f.0 == x.name && f.1 == U1) {
+                        self.keep_u32(&mut x.val, &t, &U1);
+                    }
                     // an i64 field is a long on the CPU; an int or u32 becomes one first
                     if self.gpu && matches!(t, G::V(S::L | S::I | S::U, 1)) && fields.iter().any(|f| f.0 == x.name && f.1 == G::V(S::L, 1)) {
                         self.keep_u32(&mut x.val, &t, &G::V(S::L, 1));
@@ -2344,6 +2354,11 @@ impl Lower<'_> {
                     *a = args;
                 }
                 let wide = ts.iter().find(|t| t.kind().is_some_and(S::wide));
+                // abs of the smallest long is itself
+                if self.gpu && name == "abs" && ts == [G::V(S::L, 1)] {
+                    let x = take(e);
+                    *e = self.call("shader_i64".into(), sp, vec![x]);
+                }
                 return if ts.iter().all(|t| t.is_scalar()) && !ts.is_empty() { wide.unwrap_or(&ts[0]).clone() } else { G::Other };
             }
             if args.len() != n {
@@ -2685,6 +2700,17 @@ fn chosen(e: &Expr, f: &dyn Fn(&Expr) -> bool) -> bool {
     match &e.k {
         EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_some_and(|v| chosen(v, f))),
         _ => f(e),
+    }
+}
+/// Whether an int expression gives other bits when a u32 does its steps.
+fn by_sign(e: &Expr) -> bool {
+    match &e.k {
+        EK::Bin(Op::Shl, a, n) => by_sign(a) || !matches!(n.k, EK::Int(0..=31)),
+        EK::Bin(op, a, b) => matches!(op, Op::Shr | Op::Div | Op::Rem) || by_sign(a) || by_sign(b),
+        EK::Neg(x) | EK::Inv(x) => by_sign(x),
+        EK::Call(n, ..) => matches!(n.as_str(), "abs" | "min" | "max"),
+        EK::Match(m) => m.arms.iter().any(|a| a.value.as_ref().is_some_and(by_sign)),
+        _ => false,
     }
 }
 fn is_int(e: &Expr) -> bool {
