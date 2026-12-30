@@ -164,6 +164,7 @@ entries in one store.
 | `nesting_time.py` | time of check, run and build for a form that stands in itself 6 to 18 times deep |
 | `long_text_fuzz.py` | texts of 1 byte to 200 KB that are kept, grown, replaced and shared |
 | `with_vectors.py` | adds a vec2 to a program: it must give what it gave without |
+| `u32_fuzz.py` | numbers of every size in CPU code, with and without a vec2 |
 | `scale_ops.py` | time of an operation on n and 4n items |
 | `cmp.sh`, `okall.sh` | all modes of some programs side by side; the tests of tests/ok and packages in three modes |
 | `bytes_fuzz.py`, `wide_fuzz.py` | numbers read from bytes; loops that become vector code |
