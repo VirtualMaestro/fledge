@@ -49,7 +49,7 @@ def run(c,d,t=20):
     except subprocess.TimeoutExpired: return 'slow',''
 PANIC=re.compile(r'panicked|overflowed its stack|internal error|FDG0000|unreachable code|clang failed|Segmentation')
 def norm(x):
-    m=re.search(r'"code":"(FDG[013]\d+)"',x[1]); return re.sub(r'\{"ok":false.*|\{"[a-z_]*warn.*','',x[1],flags=re.S),m and m[1]
+    m=re.search(r'"code":"(FDG[013]\d+)"',x[1]); return re.sub(r'\{"ok":true,"warn[^\n]*\n?|'+r'\{"ok":false.*|\{"[a-z_]*warn.*','',x[1],flags=re.S),m and m[1]
 def only_check(seed):
     r=random.Random(seed); f,s=r.choice(B)
     with tempfile.TemporaryDirectory() as d:
