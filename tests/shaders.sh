@@ -201,10 +201,21 @@ F
 out=$("$fledge" check "$dir/gpu2/main.fdg")
 [ "$out" = '{"ok":true}' ] || fail "twofiles gpu: $out"
 
+# Direct3D 11 and 12: a fragment shader that takes some values has the others too, so that the registers are the same
+for t in hlsl hlsl50; do
+    s=LOC
+    [ $t = hlsl ] || s=TEXCOORD
+    "$fledge" shader "$here/partvary.fdg" --target $t --entry part_fs -o "$dir/part.hlsl" >"$dir/log" 2>&1 || fail "$t partvary: $(head -c 400 "$dir/log")"
+    [ "$(tr -d '\r' <"$dir/part.hlsl" | sed -n '/^struct FragmentInput/,/^}/s/.*: \(.*\);/\1/p' | tr '\n' ' ')" = "${s}0 ${s}1 ${s}2 ${s}3 SV_Position " ] || fail "$t partvary: $(sed -n '/^struct FragmentInput/,/^}/p' "$dir/part.hlsl")"
+done
+
 # HLSL for Direct3D 9: the registers and semantics that a program sets, and what shader model 3.0 lacks
 for n in quad oldmath oldlanes; do
     "$fledge" shader "$here/$n.fdg" --target hlsl30 -o "$dir/$n.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 $n: $(head -c 400 "$dir/log")"
 done
+"$fledge" shader "$here/oldloops.fdg" --target hlsl30 -o "$dir/oldloops.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 oldloops: $(head -c 400 "$dir/log")"
+# FXC gets loops with these wrong for shader model 3.0
+grep -qE '^ *(break|continue);' "$dir/oldloops.30.hlsl" && fail "hlsl30 oldloops: a break or continue in the text"
 for w in '// quad_vs: fxc /T vs_3_0 /E quad_vs' '// quad_vs: quad_vs_u is c0 to c16' '// quad_fs: quad_fs_a with quad_fs_near is s0' '// quad_fs: quad_fs_b with quad_fs_soft is s1' \
     'uniform float4 quad_fs_u[17] : register(c0);' 'sampler2D quad_fs_b : register(s1);' ' : POSITION;' 'float3 normal : TEXCOORD1;' ' : COLOR0;'; do
     grep -qF "$w" "$dir/quad.30.hlsl" || fail "hlsl30 quad: no $w"
@@ -212,6 +223,12 @@ done
 for w in '// quad_vs: fxc /T vs_5_0 /E quad_vs' '// quad_fs: quad_fs_u is b0' '// quad_fs: quad_fs_b is t1' '// quad_fs: quad_fs_soft is s1' 'SamplerState quad_fs_soft : register(s1);' ' : TEXCOORD2;'; do
     grep -qF "$w" "$dir/quad.50.hlsl" || fail "hlsl50 quad: no $w"
 done
+# stores that do not go up in memory are alone in a loop (FXC loses some otherwise), the others are not
+grep -qF '{ stores_units.Store(4+i_1*24, asuint(int(4))); }' "$dir/stores.50.hlsl" || fail "hlsl50 stores: no loop around units[i].hp = 4"
+for w in 'left.Store(4+' 'right.Store(0+'; do
+    grep -q "\[loop\].*{ stores_$w" "$dir/stores.50.hlsl" || fail "hlsl50 stores: no loop around $w, another buffer is written in between"
+done
+! grep -q '\[loop\]' "$dir/funcs.50.hlsl" || fail "hlsl50 funcs: a loop around a store that needs none"
 old() {
     printf '%s\n' "$2" >"$dir/old.fdg"
     "$fledge" shader "$dir/old.fdg" --target "${3:-hlsl30}" >"$dir/log" 2>&1 && fail "hlsl30 took $1"

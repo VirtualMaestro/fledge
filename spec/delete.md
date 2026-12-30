@@ -108,6 +108,7 @@ fn main() {
 
 A field that you delete still holds the empty array. Give it a new one (`n.kids = []`) before you add to it. As with
 structs, a new array or map of the same type may take the place of a deleted one, and an old reference then leads to it.
+Literals, `array(n, x)`, slices and arrays that grow take such places; what other built-ins give (`map`, `split`) does not.
 
 ## Items of a list, and loops
 

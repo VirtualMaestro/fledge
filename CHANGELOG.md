@@ -100,6 +100,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   config (TOML and .env), log, cli (options and generated `--help`).
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
 - `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
+- `fs.lock(path)`: a file that only one program at a time can have, given back at its end; `fs.unlock(l)`.
 - `fs.is_link`, `fs.real`, `fs.link` (hard links), `fs.free_space`, and `fs.sync` for data that has to survive a power cut.
 - Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
   shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml, OpenGL ES 3.2 and OpenGL 3.3 (`gl`) from gl.xml,
@@ -174,7 +175,7 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
 - Fixed: `x != x` of a float NaN was false in SPIR-V.
 - Shaders: `x >> n` with an int x and a u32 n keeps the sign on the GPU, as on the CPU; it was a shift of a u32.
 - Experimental: tables of textures in shaders, `[texture2d; N]` (Metal with argument buffers of tier 2, SPIR-V, HLSL).
-- `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only.
+- `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only. `--wide` also makes AVX2 code of loops, which x86-64 programs take where the processor has it.
 - `fledge build --release --shared-runtime FILE` puts the runtime and the C of the standard modules in a library next
   to the program (`libfledgert-HASH.dylib` or `.so`), as a JVM or .NET runtime is shared: the program itself stays
   near the size of the same program in C.
@@ -194,9 +195,15 @@ Also bignum (numbers without a limit), glyphs (fonts), zstd, decimate (levels of
   from shared libraries at run time (provider ABI 1).
 - With GCC (computers without clang) programs are a third smaller and build a third faster: the text of runtime errors is
   no longer in every function with a check.
-- Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter.
+- Calls of `@export fn`s from C cost a half to a third of what they did: about 8 ns, 13 ns with an array parameter,
+  1 ns for one of only arithmetic.
 - `@c value struct`: a value struct with its fields in the order of C, so arrays of structs that a C++ program already has are read and
   changed in place, whatever their size.
+- Libraries: `memory_new`, `memory_use` and `memory_free` give data that C holds, such as an object behind a function value, a
+  memory of its own, which any thread may use and free (`fledge spec export`).
+  Function values for C take and give arrays.
+- Experimental: `--lib static --target wasm32-emscripten` writes a library for a program that emcc builds: C, a header and
+  its JavaScript, so that `js`, `webgl` and `webgpu` work in it.
 - Experimental: `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
   Exported types of one name from several files get the name of their file in front (`a_Vec3`).

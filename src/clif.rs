@@ -43,11 +43,11 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_fold", &[I, I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
     ("tn_unique", &[I, I, I], Some(I)), ("tn_index", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
-    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_map_own", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
+    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_map_own", &[I, I], Some(I)), ("tn_map_put_box", &[I, I, I, I, I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
     ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_at", &[I, I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
-    ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
+    ("tn_arr_slice", &[I, I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_side_drop", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None), ("tn_map_put_ks", &[I, I, I, I, I, I], Some(I)), ("tn_map_del_ks", &[I, I, I, I, I, I], None),
@@ -56,7 +56,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_ks_pass", &[I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_rest", &[I, I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
     ("tn_del", &[I, I, I, I], None), ("tn_del_all", &[I, I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
-    ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
+    ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_arr_fill", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
     ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
 ];
 
@@ -3094,30 +3094,13 @@ impl<'a> G<'_, 'a> {
                     let vs = self.vexpr(r);
                     self.undeleted(&a.ty, m, ln);
                     let keep = self.keep.of_store(s);
-                    let b = self.boxed_in(&a.ty, &t, &vs, keep);
-                    let (sk, kb) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv));
-                    let p = match keep {
-                        Some(to) if self.keep.asks_leave(to) && self.keep.of_drop(s).is_some() => {
-                            let sv = self.sv(to);
-                            let d = self.literal(Lit::Shape(shape_lit(self.keep.of_drop(s).unwrap())));
-                            let ksd = self.leave(to);
-                            self.rt("tn_map_put_ks", &[m, kb, sk, sv, ksd, d]).unwrap()
-                        }
-                        Some(to) if self.keep.frees(to) && !self.keep.asks_leave(to) => {
-                            let sv = self.sv(to);
-                            let d = match self.keep.of_drop(s) {
-                                Some(d) => self.literal(Lit::Shape(shape_lit(d))),
-                                None => self.int(0),
-                            };
-                            self.rt("tn_map_put_drop", &[m, kb, sk, sv, d]).unwrap()
-                        }
-                        Some(to) => {
-                            let sv = self.sv(to);
-                            self.rt("tn_map_put_in", &[m, kb, sk, sv]).unwrap()
-                        }
-                        None => self.rt("tn_map_put", &[m, kb, sk]).unwrap(),
-                    };
-                    self.store(Mem::Item, b, p, 0);
+                    // over the value that is there (tn_map_put_box)
+                    let frees = keep.is_some_and(|t| self.keep.frees(t) && !self.keep.asks_leave(t));
+                    let how = frees as i64 + 2 * (self.p.deletes_boxes(&a.ty) != 0) as i64;
+                    let (kb, sk, n) = (self.bits(&k.ty, kv), self.int(key_str(&k.ty)), self.int(crate::own::box_size(self.p, &t)));
+                    let (sv, how) = (self.side(keep), self.int(how));
+                    let b = self.rt("tn_map_put_box", &[m, kb, sk, n, sv, how]).unwrap();
+                    self.vstore(Mem::Item, &t, &vs, b, 0);
                 }
                 EK::Index(a, i) => {
                     // the value first, then the check, as for other items
@@ -3897,7 +3880,13 @@ impl<'a> G<'_, 'a> {
                 }
                 let x = self.spill(t, a[1]);
                 let (n, s, l) = (self.wide(a[0]), self.int(self.size(t)), self.int(ln as i64));
-                self.rt("tn_arr_fill", &[n, x, s, l]).unwrap()
+                match self.p.deletes_data(ty) {
+                    Some(kind) => {
+                        let kind = self.int(kind);
+                        self.rt("tn_del_arr_fill", &[n, x, s, kind, l]).unwrap()
+                    }
+                    None => self.rt("tn_arr_fill", &[n, x, s, l]).unwrap(),
+                }
             }
             // a bool is 1 or 0
             B::Int | B::Long | B::U64 | B::Float | B::F32 if args[0].ty == Ty::Bool => {
@@ -3986,8 +3975,8 @@ impl<'a> G<'_, 'a> {
                 let y = if a.len() > 2 { self.wide(a[2]) } else { self.int(i64::MAX) }; // a[i..]
                 match &args[0].ty {
                     Ty::Arr(t) => {
-                        let s = self.int(self.size(t));
-                        self.rt("tn_arr_slice", &[a[0], x, y, s, l]).unwrap()
+                        let (s, kind) = (self.int(self.size(t)), self.int(self.p.deletes_data(ty).unwrap_or(-1)));
+                        self.rt("tn_arr_slice", &[a[0], x, y, s, kind, l]).unwrap()
                     }
                     _ => self.rt("tn_slice", &[a[0], x, y, l]).unwrap(),
                 }
