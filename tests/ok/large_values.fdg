@@ -80,7 +80,7 @@ test "in other data" {
 test "in other threads" {
 	let a = map(range(0, 6), i => bone(i))
 	let q: chan[Bone] = channel(4)
-	let t = spawn(tail(a))
+	let t = spawn tail(a)
 	assert wait(t).n==5
 	send(q, a[1])
 	send(q, a[2])
