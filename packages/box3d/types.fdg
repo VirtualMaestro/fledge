@@ -779,7 +779,6 @@ struct SensorQueryContext {
 	transform: Transform
 }
 
-// A tree of boxes. Two siblings lie side by side.
 // Arrays that a tree keeps to work with: a query or a rebuild that made its own would leave them behind in the world
 struct TreeWork {
 	stack: [int]
@@ -797,6 +796,7 @@ fn new_tree_work() -> TreeWork {
 	return TreeWork { stack: [], closest: [], hit: [], is_leaf: [], busy: false, path: [], items: [], copies: [] }
 }
 
+// A tree of boxes. Two siblings lie side by side.
 struct DynamicTree {
 	version: u64
 	nodes: [TreeNode]
@@ -2868,9 +2868,6 @@ value struct SetItem {
 	hash: int
 }
 
-// The broad-phase is used for computing pairs and performing volume queries and ray casts.
-// This broad-phase does not persist pairs. Instead, this reports potentially new pairs.
-// It is up to the client to consume the new pairs and to track subsequent overlap.
 value struct CandidatePair {
 	shape_id_a: int
 	shape_id_b: int
@@ -2909,6 +2906,9 @@ fn new_pair_work() -> PairWork {
 	return PairWork { batch: array(32, none), plain: array(32, none), candidates: array(32, none), keys: array(32, 0), hashes: array(32, 0), stack: array(512, IndexPair { a: 0, b: 0 }), path: array(512, 0), queue: array(128, nodes), seeds: array(128, nodes), found: array(64, 0), sorted: array(64, 0), starts: array(256, 0) }
 }
 
+// The broad-phase is used for computing pairs and performing volume queries and ray casts.
+// This broad-phase does not persist pairs. Instead, this reports potentially new pairs.
+// It is up to the client to consume the new pairs and to track subsequent overlap.
 struct BroadPhase {
 	// One tree for each body type.
 	trees: [DynamicTree]
