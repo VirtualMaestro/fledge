@@ -11,3 +11,5 @@ Peak memory in MB, Linux, a function that replaces 20 texts of about 4.6 KB per 
 | 200,000 | 128.7 | 2.1 |
 
 `tests/memory_c/texts.c` counts the records after such a loop, without the repair there are 4,000 for 4 texts.
+
+One warning about #185, which changes the same places in `runtime.c`: please do not resolve that conflict by text alone. Both mark a record as `TN_GONE`, and the sweep of #185 would then hand out records that this one keeps for the next text. When one of the two is in main I merge it into the other. I have that merge ready and it runs under ASan here.
