@@ -2198,8 +2198,10 @@ static tn_str *tn_mk(const char *s, int64_t n) {
 static __attribute__((noinline)) void *tn_keep_long(tn_side *s, int64_t n) {
     n = (n + 7) & ~(int64_t)7;
     void *p = tn_tmp((size_t)n);
-    if (s->f > TN_FREES_ON && s->f->recs.n) {
-        tn_bigrec *r = s->f->recs.v[--s->f->recs.n];
+    tn_frees *f = s->f;
+    if (f > TN_FREES_ON && !f->recs.n && s->lets) f = s->f1; // what the caller's loop freed, as tn_reuse_below
+    if (f > TN_FREES_ON && f->recs.n) {
+        tn_bigrec *r = f->recs.v[--f->recs.n];
         r->owner = p; r->size = -n;
         tn_text_made(r);
         return p;
@@ -4995,6 +4997,17 @@ static inline __attribute__((always_inline)) void tn_freed_in(tn_side *s, void *
     if (__builtin_expect(s->lets != 0, 0) && !tn_young_since(p, s)) tn_note(s, p, (intptr_t)k << 1);
     else tn_freed(s->f, p, k);
 }
+// the record r of a long text that was freed, for the next long text
+static void tn_rec_spare(tn_frees *f, tn_bigrec *r) {
+    tn_fstack *l = &f->recs;
+    if (l->n == l->cap) {
+        int32_t cap = l->cap ? l->cap * 2 : 16;
+        void **v = realloc(l->v, (size_t)cap * sizeof(void *));
+        if (!v) return; // the record goes with its region
+        l->v = v; l->cap = cap;
+    }
+    l->v[l->n++] = r;
+}
 // Lists f of a loop that ended (tn_side_enter_ks) go to those of s, the loop of the caller: nothing refers to the free blocks,
 // and what waits is freed when the next round of s begins.
 static void tn_frees_join(tn_side *s, tn_frees *f) {
@@ -5004,6 +5017,7 @@ static void tn_frees_join(tn_side *s, tn_frees *f) {
         int64_t k = f->used[i];
         for (int32_t j = 0; j < f->free[k].n; j++) tn_freed(s->f, f->free[k].v[j], k);
     }
+    for (int32_t j = 0; j < f->recs.n; j++) tn_rec_spare(s->f, f->recs.v[j]);
     if (tn_note_room(&s->f, f->np)) for (int64_t i = 0; i < f->np; i += 2) if (tn_note_f(&s->f, f->pend[i], (intptr_t)f->pend[i + 1])) s->np = 1;
     tn_side old = { .f = f };
     tn_frees_back(&old);
@@ -5066,14 +5080,7 @@ static __attribute__((noinline)) void tn_free_long(tn_side *s, void *p, const in
     tn_text_gone(p, r);
     tn_tmp_free(p, (size_t)-r->size);
     r->owner = 0; r->size = TN_GONE;
-    tn_fstack *l = &s->f->recs;
-    if (l->n == l->cap) {
-        int32_t cap = l->cap ? l->cap * 2 : 16;
-        void **v = realloc(l->v, (size_t)cap * sizeof(void *));
-        if (!v) return; // the record goes with its region
-        l->v = v; l->cap = cap;
-    }
-    l->v[l->n++] = r;
+    tn_rec_spare(s->f, r);
 }
 static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth) {
     if (i && p && d[i] == 7) { tn_objc_unrec(s, p, d, i); return; } // an objc.id: its record, not the object, is young
