@@ -24,7 +24,7 @@ fn main() {
 
 | program | main | here |
 |---|---|---|
-| above, release build | 113 MB | 13 MB |
+| above, release build | 114 MB | 2 MB |
 
 The reason: `_go_on` stores the way into the `Walk`, which also holds the grid of the caller. So for the compiler the way is a part of older data and must stay. `free_path` and `jump_path` don't do that and are fine.
 

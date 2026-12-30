@@ -29,8 +29,8 @@ Peak memory:
 
 | program | main | here |
 |---|---|---|
-| `planning.plan`, 400,000 times (above) | 316 MB | 13 MB |
-| tests/memory/no_callback.fdg | 500 MB | 13 MB |
+| `planning.plan`, 400,000 times (above) | 317 MB | 2 MB |
+| tests/memory/no_callback.fdg | 501 MB | 2 MB |
 
 `planning.split_task` and `planning.tick` stop growing in the same way.
 

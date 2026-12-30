@@ -19,7 +19,7 @@ With this change such an array lies on the stack of its function. The compiler d
 
 | program | main | here |
 |---|---|---|
-| tests/memory/stack_arrays.fdg, 1.5 million queries | 2988 MB | 13 MB |
+| tests/memory/stack_arrays.fdg, 1.5 million queries | 2989 MB | 2 MB |
 | Box3D, 60 bodies that come and go, 4000 frames | 1386 MB | 347 MB |
 | Box3D, 50 falling bodies, 3000 frames | 1072 MB | 505 MB |
 
