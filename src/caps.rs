@@ -152,7 +152,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free null is_null transient keep \
         dup blank copy allow limited sqlite3_limit cache_get cache_put cache_take cache_pop \
         sqlite3_get_autocommit sqlite3_set_last_insert_rowid db_new db_gen db_free c_enter c_leave leave_row leave_insert cache_at changes row_other db_handle \
-        db_cache db_row db_last rows_new rows_gen rows_st late db_keep", 0),
+        db_cache db_row db_last rows_new rows_gen rows_st rows_left late db_keep", 0),
     ("terminal", "isatty color_on size raw strip codes progress write set_color key", 0),
     ("time", "now monotonic sleep make duration offset split format parse", 0),
     ("unicode", "count_clusters width change starts codes is_letter is_digit is_space", 0),

@@ -71,10 +71,12 @@ fn enter(db: Db, ms: long) -> str {
 
 const CLOSED = 2
 const LOCKED = 3
+const LEFT = 4 // only in Rows.bad
 
 fn refused(db: Db, code: int) -> str {
 	if code==CLOSED { return "sqlite: the database "+db.path+" is closed (by close, or the handler or task that opened it is over: sqlite.keep(db) keeps it)" }
 	if code==LOCKED { return "sqlite: the database "+db.path+" is locked: other work has had a transaction open for 5 seconds" }
+	if code==LEFT { return "sqlite: a query of "+db.path+" is over: the task or handler that began it ended with a runtime error" }
 	return ""
 }
 
@@ -181,7 +183,7 @@ struct Rows {
 	// the running statement (std/sqlite.c); gen tells a query that has ended
 	r: ptr
 	gen: long
-	// what went wrong, for err: 0 nothing, CLOSED, LOCKED or 1, with SQLite's text in the first len bytes of text.
+	// what went wrong, for err: 0 nothing, CLOSED, LOCKED, LEFT or 1, with SQLite's text in the first len bytes of text.
 	// next must store only numbers (spec/streams.md).
 	bad: int
 	text: [u8]
@@ -214,7 +216,10 @@ fn query_now(db: Db, sql: str, values: [Value]) -> Rows! {
 
 // The next row of a query, its columns in the order of the SELECT; none at the end or after an error (err).
 fn next(q: Rows) -> [Value]? {
-	if core.is_null(core.rows_st(q.r, q.gen, false)) { return none }
+	if core.is_null(core.rows_st(q.r, q.gen, false)) {
+		if core.rows_left(q.r, q.gen) { q.bad = LEFT }
+		return none
+	}
 	let e = enter_code(q.db, WAIT)
 	if e!=0 {
 		q.bad = e

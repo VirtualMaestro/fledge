@@ -65,6 +65,7 @@ extern fn db_row(d: ptr, now: long) -> long = "fdg_sqlite_row"
 extern fn db_last(d: ptr, gen: long) -> long = "fdg_sqlite_last"
 extern fn rows_new(st, db: ptr, db_gen: long) -> ptr = "fdg_sqlite_rows_new"
 extern fn rows_gen(r: ptr) -> long = "fdg_sqlite_rows_gen"
+extern fn rows_left(r: ptr, gen: long) -> bool = "fdg_sqlite_rows_left"
 extern fn rows_st(r: ptr, gen: long, end: bool) -> ptr = "fdg_sqlite_rows_st"
 extern fn late(on: bool) = "fdg_sqlite_late"
 

@@ -79,7 +79,7 @@ sys.exit(bad)
 PY
 
 # a runtime error in a loop inside a handler: no file and no query stays open
-want=$'lines 3\nfiles 3\ncsv 3\nown 3\nbegin 4\nquery 4\nrows changed by another connection: 4'
+want=$'rows 3\nrows: the task or handler that began it ended with a runtime error\nrows 3\nrows 3\nlines 3\nfiles 3\ncsv 3\nown 3\nbegin 4\nquery 4\nrows changed by another connection: 4'
 f=tests/stream/left.fdg
 "$fledge" build --release $f -o "$tmp/left" >/dev/null || fail "build --release $f"
 i=0
