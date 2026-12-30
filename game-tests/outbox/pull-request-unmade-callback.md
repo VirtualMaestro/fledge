@@ -36,6 +36,8 @@ Peak memory:
 
 To check that the first rule is safe I built a compiler that traps in each call of such a type and ran the tests of `tests/ok`, `packages` and `std` with it: none was reached.
 
+The rule depends on seeing every function value that the program makes. (fix-stream-in-expression) closes a hole there, `any(q, x => add(h, a => ..))` of a stream in a condition, so its commit is in here too.
+
 With `--hot` and in libraries nothing changes, because later code may give a callback there.
 
 In claude/last-1229 the line `let mut quiet` in src/fast.rs changed too, so there is a small conflict: your two statements stay, and my block goes behind them, before the `loop`.
