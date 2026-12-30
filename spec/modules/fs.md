@@ -2,7 +2,8 @@
 
 Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
-`use fs`. Whole files: built-ins `read_file`, `write_file` (a failure stops the program), `file_exists`.
+`use fs`. Whole files: built-ins `read_file`, `write_file` (a failure stops the program), `file_exists`. A path
+with a zero byte in it is an error (`false` for `exists` and the like): C would read it up to that byte.
 
 | Call | Result |
 |---|---|
