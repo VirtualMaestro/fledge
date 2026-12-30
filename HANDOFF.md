@@ -147,6 +147,11 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
   is linked without them on Apple silicon, so hello world should need about 6 MB there instead of 3.7. It does not touch 1.0, which users
   build from source.
 - TechEmpower db and fortunes still lose.
+- Windows x64: MinGW gcc has no native thread variables, so each read of those of src/runtime.c (`tn_ks`, `tn_stack_lo`, TN_TLS) goes
+  through `__emutls_get_address`. A trial on 30 Dec (i9-14900K, 59161f1c, not a quiet machine): brainfuck of kostya 27 s, 3 s from the
+  same C with clang. For 1.1: either clang for MinGW in `CCS` (src/lib.rs), where the runtime, the C of the modules and the program
+  must all come from the same kind of compiler, as the two keep thread variables in different places; or the block of thread
+  variables that macOS has (TN_TLB) for Windows. Both change the runtime, so neither went in on the day of the freeze.
 - lldb-dap hangs when the program that it debugs lies on an external disk: run tests/debug.sh with TMPDIR on the system disk.
 - `contains(xs, checked(a+b))` with ints counts in 64 bits as soon as the program uses a vector type, so the check does not stop there
   (found by the random programs on 30 Dec; older than 1.0's last repairs).
