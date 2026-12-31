@@ -21,9 +21,9 @@ out[i] = u^(xs[i]*PRIME>>15)
 Before #205 the first was refused, and the second stopped with an error on the CPU. Now both run, and the CPU gives other numbers than the GPU: `hash(7)` and `hash(-7)` are both different. A generator of such hashes finds hundreds of these on main, and none with this.
 
 **The rule now.** In GPU code a number from 2^31 to 2^32 is a u32, also next to an int, and then the whole step is one of u32, on the CPU too. A larger number is a long. Where the value of the number counts, it is exact:
-- compared with an int: `k<3000000000`;
+- alone, compared with an int: `k<3000000000`;
 - in ints and numbers that go into a long: `sums[i] = k*3000000000+1`;
-- in a `let` of its own: `let far = PART*2` is a long;
+- in a `let` of its own: `let far = PART*2` is a long. With an int in it, `let h = BASIS*PRIME^k`, it is a u32, as the step of a hash that it nearly always is; for the exact value write `let h: long = PART*2+k`;
 - a sum with a number beyond 32 bits in `float(..)`, `int(..)` or next to an int in a comparison: `float(k+PART*2)`;
 - numbers alone: `NONE>5`, `PART*1000`, and constants made of others, `const TWICE = PART*2`.
 
