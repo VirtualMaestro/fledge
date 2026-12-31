@@ -19,7 +19,7 @@ fn main() {
 
 This text of 80 KB takes 3.1 GB, and with 200,000 rounds the system kills the program. Agents write code generators, logs and reports this way, so I think it is worth more than the note under "Limits" in spec/memory.md. The same happens with `o.parts[i] += s`, `m[k] += s`, and with `o.text = base+str(i)` once the text is longer than 4 KB. The plain loop `for i in 0..n { o.text += "x" }` is fine on main, but only until the program has a global variable, a callback, parallel code or an export.
 
-Now a loop that frees what it replaces does so with texts of any length. A text over 4 KB that such a loop stores gets a block of its own and is freed at the start of the next round. `+=` on a text in a field, an item or an entry counts as storing a new text, in the loop and in a function that it calls.
+Now a loop that frees what it replaces does so with texts of any length. A text over 4 KB that such a loop stores gets a block of its own and is freed at the start of the next round. `+=` on a text in a field, an item or an entry counts as storing a new text, in the loop and in a function that it calls. The same for long keys that `remove` takes out of a map, and for the old text of a variable (`last = base+str(i)`) in such a loop.
 
 Peak memory, `build --release`:
 
@@ -33,7 +33,7 @@ Peak memory, `build --release`:
 | `tests/memory/field_append.fdg` with one global variable | 527 MB | 3 MB |
 | `tests/memory/long_texts_call.fdg`, first part: a function replaces texts of 20 KB in a loop, and is called 400 times | 941 MB | 4 MB |
 
-What stays: each `+=` there still copies the text, so the time grows with the square of the length. Functions that call themselves and `run --interpret` keep the old copies. spec/memory.md says so now.
+What stays: when a function that is called in a loop replaces small structs with long texts in its own loop, the texts of a whole call can wait for the next round of the caller. A loop that keeps many texts of 4 to 64 KB and also replaces large arrays is slower than before, since each of these texts now has a record. And each `+=` there still copies the text, so the time grows with the square of the length. Functions that call themselves and `run --interpret` keep the old copies. spec/memory.md says so now.
 
 For functions that are called in a loop: a text that the function's own loop made is freed at the next round of that loop. A text from before the call may still be held by the caller, so it waits for the caller's next round. The same record is used again for the next text, so its address does not tell the age of the text. So a loop with the leave of its caller has a number, and the table of long texts keeps it.
 
