@@ -267,6 +267,101 @@ test "a stored enum and the variable have one new part" {
 	}
 }
 
+// an option that was made just now, next to what a pattern takes out of it
+struct Man { hp: int, boss: Man? }
+struct Team { men: [Man], sel: Man?, seen: Row }
+enum Row { End, Cons(Man, Row) }
+fn man(i: int) -> Man = Man { hp: i, boss: none }
+fn look(t: Team, i: int) -> Man? {
+	for m in t.men { if m.hp==i { return m } }
+	return none
+}
+fn leader(t: Team, i: int) -> Man? {
+	let found = look(t, i%3)
+	var r: Man? = none
+	if let m = found { r = m.boss }
+	if i%2==0 { r = found }
+	return r
+}
+fn act(t: Team, i: int) {
+	let found = look(t, i%3)
+	var r: Man? = none
+	if let m = found { r = m.boss }
+	if i%2==0 { r = found }
+	for m in t.men { if m.hp>90 { return } }
+	t.sel = r
+}
+fn which(a: Man?, b: Man?, i: int) -> Man? = i%2==0?b:a
+fn leader2(t: Team, i: int) -> Man? {
+	let found = look(t, i%3)
+	if let m = found { return which(m.boss, found, i) }
+	return none
+}
+fn rest(t: Team) -> Row {
+	var l = t.seen
+	for m in t.men { l = Cons(m, l) }
+	match l {
+		Cons(_, x) => { return x }
+		End => { return End }
+	}
+}
+fn new_man(t: Team, i: int) -> Man {
+	let m = man(i)
+	push(t.men, m)
+	return m
+}
+fn row(t: Team, i: int) -> Row {
+	var l = Cons(new_man(t, i), End)
+	match l {
+		Cons(_, x) => { if i>900 { l = x } }
+		End => {}
+	}
+	return l
+}
+fn total(l: Row) -> int = match l {
+	Cons(m, x) => m.hp+total(x)
+	End => 0
+}
+fn team() -> Team = Team { men: [man(0), man(1), man(2)], sel: none, seen: End }
+fn chosen(way: int) -> int {
+	let t = team()
+	var sum = 0
+	for i in 0..100 {
+		let a = map(range(0, i*7%20), k => [k, i])
+		if let m = t.sel { sum += m.hp }
+		match way {
+			0 => t.sel = leader(t, i)
+			1 => act(t, i)
+			_ => t.sel = leader2(t, i)
+		}
+		sum += len(a)
+	}
+	return sum
+}
+
+test "an option around a found value is new, what is in it is not" {
+	assert chosen(0)==1000
+	assert chosen(1)==1000
+	assert chosen(2)==1000
+}
+
+test "so is a list made in the function" {
+	let t = team()
+	var sum = 0
+	for _ in 0..10 {
+		let a = map(range(0, 20), k => [k])
+		sum += total(t.seen)+len(a)
+		t.seen = rest(t)
+	}
+	assert sum==245
+	let u = team()
+	for i in 0..50 {
+		let a = map(range(0, 20), k => [k, i])
+		u.seen = row(u, i)
+		assert total(u.seen)==i&&len(a)==20
+	}
+}
+
 fn main() {
 	print("ok")
 }

@@ -563,6 +563,9 @@ struct Walk<'a> {
     regions: HashSet<*const Stmt>,
     /// variables that an assignment sets; a `var` that is not among them is a `let`
     set: HashSet<usize>,
+    /// the answers of `old_at` and `copied` for a variable, a loop and a depth
+    known: std::cell::RefCell<HashMap<(usize, *const Stmt, usize), bool>>,
+    copies: std::cell::RefCell<HashMap<(usize, *const Stmt, usize), (bool, HashSet<String>)>>,
 }
 
 /// The variables that a body sets after their `let` or `var`
@@ -619,7 +622,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
     if loops.is_empty() && !takes {
         return Keep::default();
     }
-    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), moved: HashSet::new(), sets: HashMap::new(), last: HashMap::new(), given: HashMap::new(), fixed: fixed(p, f, facts.values()), within: within(f), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new() };
+    let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), moved: HashSet::new(), sets: HashMap::new(), last: HashMap::new(), given: HashMap::new(), fixed: fixed(p, f, facts.values()), within: within(f), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new(), known: Default::default(), copies: Default::default() };
     set_later(&f.body, &mut w.set);
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
@@ -862,6 +865,9 @@ pub fn idle(p: &Prog, f: &Func, lent: &Lent, values: &Vals, finds: &[Option<Find
     }
     block(p, &Older::new(p, f, values, finds), lent, &f.body)
 }
+/// The variables that a question about older data has met, and true if it asked only for what is in them: an option that was made
+/// just now may have older data in it, and is not older itself.
+type Seen = HashSet<(usize, bool)>;
 /// The variables of a function that name data of its parameters
 struct Older<'a> {
     nparams: usize,
@@ -919,26 +925,22 @@ impl<'a> Older<'a> {
         Older { nparams: f.nparams, of, binds, fixed: fixed(p, f, values), finds }
     }
     /// Do the arguments of the call `e`, from which the function takes what it gives (`Find::params`), lead to older data?
-    fn leads(&self, e: &Expr, found: &Find, seen: &mut HashSet<usize>, params: &mut BTreeSet<usize>) -> bool {
+    fn leads(&self, e: &Expr, found: &Find, seen: &mut Seen, params: &mut BTreeSet<usize>) -> bool {
         let EK::Call(_, _, a, _) = &e.k else { return false };
         found.params.iter().all(|k| self.from(&a[*k], seen, params))
     }
     /// The same as `from` for what a pattern or a `for x in` takes out of `e`
-    fn inside(&self, e: &Expr, seen: &mut HashSet<usize>, params: &mut BTreeSet<usize>) -> bool {
+    fn inside(&self, e: &Expr, seen: &mut Seen, params: &mut BTreeSet<usize>) -> bool {
         match (finding(self.finds, e), shallow_copy(e)) {
             (Some(found), _) if found.new => found.flat && self.leads(e, found, seen, params),
             (_, Some((source, _))) => self.from(source, seen, params),
             _ => match &e.k {
-                EK::Var(_, v) if self.fixed.contains(v) && !seen.contains(v) => {
-                    seen.insert(*v);
-                    self.of.get(v).is_some_and(|of| of.iter().all(|(e, _)| self.inside(e, seen, params)))
+                EK::Var(_, v) if self.fixed.contains(v) && !seen.contains(&(*v, false)) => {
+                    !seen.insert((*v, true)) || self.of.get(v).is_some_and(|of| of.iter().all(|(e, _)| self.inside(e, seen, params)))
                 }
                 // an enum never changes, so its parts are those that it was made with
-                EK::Var(_, v) if matches!(e.ty, Ty::Enum(..)) && *v >= self.nparams && !self.binds.contains(v) && !seen.contains(v) => {
-                    self.of.get(v).is_some_and(|of| {
-                        seen.insert(*v);
-                        of.iter().all(|(e, each)| if *each { self.from(e, seen, params) } else { self.inside(e, seen, params) })
-                    })
+                EK::Var(_, v) if matches!(e.ty, Ty::Enum(..)) && *v >= self.nparams && !self.binds.contains(v) && !seen.contains(&(*v, false)) => {
+                    !seen.insert((*v, true)) || self.of.get(v).is_some_and(|of| of.iter().all(|(e, each)| if *each { self.from(e, seen, params) } else { self.inside(e, seen, params) }))
                 }
                 EK::Variant(_, _, v) => v.iter().all(|x| x.ty == Ty::Str || self.from(x, seen, params)),
                 _ => self.from(e, seen, params),
@@ -946,11 +948,11 @@ impl<'a> Older<'a> {
         }
     }
     /// Is `e` a value that is in the data of parameters, whatever way the function runs? Adds these to `params`.
-    /// `seen`: the variables on the way, `n = n.next` says nothing new about n.
-    fn from(&self, e: &Expr, seen: &mut HashSet<usize>, params: &mut BTreeSet<usize>) -> bool {
+    /// `n = n.next` says nothing new about n: see `Seen`.
+    fn from(&self, e: &Expr, seen: &mut Seen, params: &mut BTreeSet<usize>) -> bool {
         match &e.k {
             EK::Var(_, v) => {
-                if !seen.insert(*v) {
+                if !seen.insert((*v, false)) {
                     return true;
                 }
                 if *v < self.nparams {
@@ -2739,6 +2741,12 @@ impl<'a> Walk<'a> {
             None => None,
         }
     }
+    /// Variable `v` counts as made outside of all loops but these
+    fn moves(&mut self, v: usize, level: Vec<*const Stmt>) {
+        self.decl.insert(v, level);
+        self.known.borrow_mut().clear();
+        self.copies.borrow_mut().clear();
+    }
     /// `let b = array(n, 0)`, then `slots[k] = b`: the value of b is made where that store keeps its data, so that the
     /// round may end. From there on b counts as older data: as old as what the store goes into. Only where all of this
     /// shows at the place itself:
@@ -2762,7 +2770,7 @@ impl<'a> Walk<'a> {
                 }
                 let SK::Let(.., e, _) = &s.k else { continue };
                 let around = site.around.clone();
-                self.decl.insert(v, vec![]);
+                self.moves(v, vec![]);
                 self.born.insert(v);
                 self.outer.insert(v);
                 self.sites.push(Site { stmt: s, once: None, push: None, call: None, args: vec![], lent: vec![], around, root: Some(v), whole: true, into: None, value: e, key: None, boxed: false, text: false, place: None });
@@ -2826,7 +2834,7 @@ impl<'a> Walk<'a> {
                     around.iter().copied().filter(|l| self.body.get(l).is_some_and(|b| a.contains(b))).collect()
                 }),
             };
-            self.decl.insert(v, level);
+            self.moves(v, level);
             self.born.insert(v);
             self.sites.push(Site { stmt: s, once: None, push: None, call: None, args: vec![], lent: vec![], around, root: Some(v), whole: true, into: None, value: e, key: None, boxed: false, text: false, place: None });
         }
@@ -2963,9 +2971,15 @@ impl<'a> Walk<'a> {
         match &e.k {
             EK::Var(_, id) if !self.decl.get(id).is_some_and(|d| d.contains(&l)) => true,
             EK::Var(_, id) if depth < 8 && !self.twice.contains(id) => {
+                let at = (*id, l, depth);
+                if let Some(old) = self.known.borrow().get(&at) {
+                    return *old;
+                }
                 let from = |e: &Expr| self.old_at(e, l, depth + 1);
                 let inside = |e: &Expr| from(e) || self.inside(e, l, depth + 1);
-                self.items.get(id).is_some_and(|a| inside(a)) || self.sets.get(id).is_some_and(|of| of.iter().all(|e| from(e))) || self.names.iter().any(|(x, e)| x == id && from(e)) || self.binds.iter().any(|(x, e)| x == id && inside(e))
+                let old = self.items.get(id).is_some_and(|a| inside(a)) || self.sets.get(id).is_some_and(|of| of.iter().all(|e| from(e))) || self.names.iter().any(|(x, e)| x == id && from(e)) || self.binds.iter().any(|(x, e)| x == id && inside(e));
+                self.known.borrow_mut().insert(at, old);
+                old
             }
             EK::Field(x, ..) | EK::Index(x, _) if self.inside(x, l, depth) => true,
             EK::Field(x, ..) | EK::Index(x, _) => self.old_at(x, l, depth),
@@ -2997,9 +3011,18 @@ impl<'a> Walk<'a> {
                 }
             }),
             EK::Var(_, id) if !self.old_at(e, l, depth) => {
+                let at = (*id, l, depth);
+                if let Some((all, types)) = self.copies.borrow().get(&at) {
+                    older.extend(types.iter().cloned());
+                    return *all;
+                }
                 // all that it is ever set to: `sets` has a `var` that changes, `names` the others
                 let mut of = self.sets.get(id).into_iter().flatten().copied().chain(self.names.iter().filter(|(x, _)| x == id).map(|(_, e)| *e)).peekable();
-                !self.twice.contains(id) && of.peek().is_some() && of.all(|e| self.copied(e, l, depth + 1, older))
+                let mut types = HashSet::new();
+                let all = !self.twice.contains(id) && of.peek().is_some() && of.all(|e| self.copied(e, l, depth + 1, &mut types));
+                older.extend(types.iter().cloned());
+                self.copies.borrow_mut().insert(at, (all, types));
+                all
             }
             _ => {
                 older.extend(inner_types(self.p, values, &e.ty));
