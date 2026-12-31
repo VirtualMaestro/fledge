@@ -114,6 +114,13 @@ test "another array at the same place" {
 		r[0][1] = x
 	}
 	assert g.sum==47732
+	for i in 0..40 {
+		see(g, i)
+		let c = Buf { front: [item(i), item(i+7)], back: [] }
+		let y = c.front[next(c, g)]
+		c.front[0] = y
+	}
+	assert g.sum==60074
 }
 
 fn main() {

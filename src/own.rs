@@ -2039,7 +2039,7 @@ fn within(p: &Prog, f: &Func) -> HashMap<*const Stmt, String> {
         let on = || {
             let own = exprs(s).into_iter().map(|x| x.0);
             let Some(v) = var(r) else { return moved_on(p, a, own, &[]) };
-            // from the `let` to the store, which is in one of the statements after it, or the whole loop
+            // from the `let`, `let x = t.items[pick(t)]`, to the store, which is in one of the statements after it, or the whole loop
             let Some((after, each)) = since(&f.body, v) else { return true };
             let Some(n) = after.iter().position(|x| inside(x, s)) else { return true };
             if !each && std::ptr::eq(&after[n], s) { moved_on(p, a, own, &after[..n]) } else { moved_on(p, a, own, if each { after } else { &after[..=n] }) }
@@ -2051,10 +2051,10 @@ fn within(p: &Prog, f: &Func) -> HashMap<*const Stmt, String> {
     out
 }
 
-/// The statements after the `let` of variable v in its block, or the body of the `for v in`, and whether it is that
+/// The `let` of variable v and the statements after it in its block, or the body of the `for v in`, and whether it is that
 fn since(b: &[Stmt], v: usize) -> Option<(&[Stmt], bool)> {
     b.iter().enumerate().find_map(|(i, s)| match &s.k {
-        SK::Let(.., x) if *x == v => Some((&b[i + 1..], false)),
+        SK::Let(.., x) if *x == v => Some((&b[i..], false)),
         SK::Each(.., b, x) if *x == v => Some((&b[..], true)),
         _ => blocks(s).into_iter().find_map(|b| since(b, v)),
     })
