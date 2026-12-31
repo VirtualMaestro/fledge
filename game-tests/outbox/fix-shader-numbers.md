@@ -10,7 +10,7 @@ what you took of #196 and #197 into #214 makes the forms work again that #205 br
 ```
 fn hash(x: int) -> u32 {
 	var h = x*0x9E3779B9
-	h ^= h>>15            // CPU: the shift of a negative long
+	h ^= h>>15            // CPU: the shift of a long, with all its bits
 	h *= 0x85EBCA6B
 	return h
 }
@@ -18,7 +18,7 @@ fn hash(x: int) -> u32 {
 out[i] = u^(xs[i]*PRIME>>15)
 ```
 
-Before #205 both were refused. Now they compile, and for a negative `x` the CPU gives other numbers than the GPU. A generator of such hashes finds hundreds of these on main, and none with this.
+Before #205 the first was refused, and the second stopped with an error on the CPU. Now both run, and the CPU gives other numbers than the GPU: `hash(7)` and `hash(-7)` are both different. A generator of such hashes finds hundreds of these on main, and none with this.
 
 **The rule now.** In GPU code a number from 2^31 to 2^32 is a u32, also next to an int, and then the whole step is one of u32, on the CPU too. A larger number is a long. Where the value of the number counts, it is exact:
 - compared with an int: `k<3000000000`;
@@ -28,7 +28,7 @@ Before #205 both were refused. Now they compile, and for a negative `x` the CPU 
 
 If a u32 like that goes into a long after a step where the two would differ (`k*PRIME>>1`), it is an error that says what to write, and not a cut number.
 
-`min(u, N)` with `const N = 64` works too: the constant is a u32 there, as the number is.
+A constant that is computed is a number like any other now: with `const N = 8*8` a `min(u, N)` works, and so does it with `const N = 64`, which was refused before. The other side of it: next to a real u32 it is a u32. `u-N` that goes into a long wraps below 0, as `u-64` always did, and on main it gave a negative number when N was `8*8`.
 
 This also gives messages in place of internal errors: a range beyond 32 bits, an atomic with such a number, an array of longs.
 

@@ -18,6 +18,4 @@ Most of the stack goes to `infer_inner` of the checker, more than 3 KB per level
 
 One thing I left as it is: in a chain of about 2,000 functions that each pass their data to the next one, `run` and `build --release` overflow the stack in own.rs (`plan_in` and `kdrops_of` call each other). I do not think any real program has that.
 
-It can wait for 1.1, as you like.
-
 Cheers

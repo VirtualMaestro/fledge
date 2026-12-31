@@ -36,6 +36,4 @@ I tested it with random programs whose functions remove items after they gave th
 
 It touches the lines about `idle` in src/fast.rs that #203 changes too. When one of the two is in, I bring the other up to date.
 
-It can wait for 1.1.
-
 Cheers

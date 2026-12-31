@@ -39,6 +39,4 @@ It stands on #203 (fix-found-values), so please take that one first.
 
 I tested it with random programs that make an item, store it in one of many places and use what they get back: 24,000 with `fledge run` and 4,000 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/added_items.fdg and tests/memory/added_items.fdg.
 
-It can wait for 1.1.
-
 Cheers
