@@ -30,7 +30,7 @@ Peak memory of tests/memory/pattern_lets.fdg, 1,000,000 rounds:
 | `build --release` | 208 MB | 2 MB |
 | `fledge run` | 257 MB | 17 MB |
 
-TESTED New tests: tests/ok/pattern_lets.fdg and tests/memory/pattern_lets.fdg. One line in spec/memory.md.
+I tested it with random programs whose functions give new values, older ones or both, and whose loops change the value, name it again and store it once or more: 11,000 with `fledge run` and 1,000 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/pattern_lets.fdg and tests/memory/pattern_lets.fdg. One line in spec/memory.md.
 
 It is not urgent, so it can wait for 1.1.
 
