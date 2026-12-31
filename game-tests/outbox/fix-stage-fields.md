@@ -17,7 +17,7 @@ struct Out {
 fn fs(o: Out) -> vec4 = o.world*o.pos
 ```
 
-`check` says ok. `fledge shader` then gives "internal error: the WGSL written does not validate" for WGSL, SPIR-V, HLSL and GLSL. For MSL there is no error, only code that Metal refuses later. The same happens with
+`check` says ok. `fledge shader` then gives "internal error: the WGSL written does not validate" for WGSL, SPIR-V, HLSL and GLSL. For MSL there is no error, only code that is wrong. The same happens with
 
 - `@location` fields of type bool, `bvec2`, arrays, optionals, enums, strings, textures;
 - `@builtin(position)` that is no vec4, `@builtin(front_facing)` that is no bool;
