@@ -834,13 +834,15 @@ pub struct Lent {
     /// the types of the values, as `aliases` names them
     pub types: HashSet<String>,
 }
-/// Is there a `remove(w.all, id)` or a `pop(a)` whose value nothing uses? Such a function may free it in the arena of its
-/// caller, so it is one of `Facts::pkeep` also when it stores nothing.
+/// Is there a `remove(w.all, id)` or a `pop(a)` that takes out more than a number? Such a function may free it in the arena of
+/// its caller, so it is one of `Facts::pkeep` also when it stores nothing.
 pub fn removes(b: &[Stmt], values: &Vals) -> bool {
-    b.iter().any(|s| match &s.k {
-        SK::Expr(e) => taken(e).is_some_and(|(ty, key)| key || !plain(ty, values)),
-        _ => blocks(s).into_iter().any(|b| removes(b, values)),
-    })
+    fn expr(e: &Expr, values: &Vals) -> bool {
+        let mut found = taken(e).is_some_and(|(ty, key)| key || !plain(ty, values)) || matches!(&e.k, EK::Match(m) if m.arms.iter().any(|a| removes(&a.body, values)));
+        parts(e, &mut |x| found = found || expr(x, values));
+        found
+    }
+    b.iter().any(|s| exprs(s).into_iter().any(|(e, _)| expr(e, values)) || blocks(s).into_iter().any(|b| removes(b, values)))
 }
 /// Does a function of `Facts::pkeep` only link values that were there before the call, as `disk.next = top` and `u.target =
 /// none`? Then it takes no memory of the caller's arena and frees none there, so it needs none (`Facts::idle`).
