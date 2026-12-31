@@ -107,7 +107,7 @@ def sh(c,d,t=30):
     except subprocess.TimeoutExpired: return 'slow','',''
 def test(CS,seed,MODE,only=None):
     out=[]
-    with tempfile.TemporaryDirectory(dir='/tmp/claude-0/s/906597951745/scratchpad/rev14') as d:
+    with tempfile.TemporaryDirectory() as d:
         open(d+'/x.fdg','w').write(prog(seed,only))
         w=sh([V+CS[0],'run','--interpret','x.fdg'],d)
         if '"errors"' in w[1]: return ['refused '+w[1][:400]]

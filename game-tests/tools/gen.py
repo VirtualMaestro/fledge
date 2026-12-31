@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """gen.py COMPILERS(comma) FROM TO [run|release|asan]  env: J, ROUNDS, SHOW, NOREC=1 (no value of a type inside the same type out of a pattern)"""
 import concurrent.futures as cf, os, random, resource, subprocess, sys, tempfile
-V='/tmp/claude-0/s/906597951745/scratchpad/at/vg/'
+V=os.environ.get('BINS','.')+'/'  # the folder with the compilers
 NOREC=os.environ.get('NOREC')
 AVOID=os.environ.get('AVOID') # a variable that a pattern looked into is not used as a whole after that (the known fault of `seen`)
 OPT=os.environ.get('OPT')
@@ -349,7 +349,7 @@ if __name__=='__main__':
             r=subprocess.run(c,cwd=d,capture_output=True,text=True,errors='replace',timeout=t,env=e,preexec_fn=lim); return r.returncode,r.stdout,r.stderr[-1500:]
         except subprocess.TimeoutExpired: return 'slow','',''
     def one(seed):
-        with tempfile.TemporaryDirectory(dir='/tmp/claude-0/s/906597951745/scratchpad/rev14') as d:
+        with tempfile.TemporaryDirectory() as d:
             open(d+'/x.fdg','w').write(G(seed).prog(N))
             w=run([V+CS[0],'run','--interpret','x.fdg'],d)
             if w[0]=='slow': return seed,'slow'
