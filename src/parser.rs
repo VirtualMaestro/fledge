@@ -163,13 +163,18 @@ fn binop(p: &str) -> Option<(u8, Op)> {
     })
 }
 
+/// The pieces of a text with values are added up in groups of so many, so that a long one is no tall expression.
+pub(crate) const PIECES: usize = 500;
+
 pub(crate) fn ex(k: EK, sp: Span) -> Expr {
+    // an operator takes half the stack of the rest (check.rs, expr), see `tall`
     let height = match &k {
-        EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
-        EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) | EK::Generic(_, a) => 1 + a.height,
-        EK::Call(_, _, v, _) | EK::Array(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
-        EK::Fmt(v) => v.len() + v.iter().map(|x| x.height).max().unwrap_or(0), // becomes a sum of its pieces
-        EK::Struct(_, v) => 1 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
+        EK::Bin(_, a, b) => 1 + a.height.max(b.height),
+        EK::Index(a, b) => 2 + a.height.max(b.height),
+        EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) | EK::Generic(_, a) => 2 + a.height,
+        EK::Call(_, _, v, _) | EK::Array(v) => 2 + v.iter().map(|x| x.height).max().unwrap_or(0),
+        EK::Fmt(v) => 2 + v.len().min(PIECES) + v.len() / PIECES + v.iter().map(|x| x.height).max().unwrap_or(0),
+        EK::Struct(_, v) => 2 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
         _ => 0,
     };
     Expr { k, sp, ty: Ty::Err, paren: false, height, rg: ANY }
@@ -219,9 +224,9 @@ pub fn show_params(ps: &[TParam]) -> String {
 }
 
 /// Later steps walk an expression recursively; a deeper one could overflow the stack.
-/// Operators take less of it than the rest: tests/tall.sh.
+/// The limit: 2000 operators, or 1000 of the rest (tests/tall.sh).
 fn tall(e: &Expr) -> R<()> {
-    if e.height > if matches!(e.k, EK::Bin(..) | EK::Fmt(_)) { 3000 } else { 1000 } {
+    if e.height > 2000 {
         return Err(Diag::new("FDG0002", e.sp, "this expression is too long; split it with a variable"));
     }
     Ok(())

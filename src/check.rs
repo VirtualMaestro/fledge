@@ -4275,19 +4275,17 @@ impl<'a> Checker<'a> {
             return Ty::Str;
         }
         let lone = |k: EK, sp: Span, ty: Ty| Expr { k, sp, ty, paren: false, height: 0, rg: ANY };
-        let mut out: Option<Expr> = None;
-        for p in parts {
-            if matches!(&p.k, EK::Str(s) if s.is_empty()) {
-                continue;
-            }
+        let sum = |l: Expr, r: Expr| lone(EK::Bin(Op::Add, Box::new(l), Box::new(r)), e.sp, Ty::Str);
+        let text = |p: Expr| {
             let sp = p.sp;
-            let p = if p.ty == Ty::Str { p } else { lone(EK::Call("str".into(), sp, vec![p], Callee::Builtin(B::Str)), sp, Ty::Str) };
-            out = Some(match out {
-                None => p,
-                Some(l) => lone(EK::Bin(Op::Add, Box::new(l), Box::new(p)), e.sp, Ty::Str),
-            });
+            if p.ty == Ty::Str { p } else { lone(EK::Call("str".into(), sp, vec![p], Callee::Builtin(B::Str)), sp, Ty::Str) }
+        };
+        let mut groups = vec![];
+        let mut parts = parts.into_iter().filter(|p| !matches!(&p.k, EK::Str(s) if s.is_empty())).peekable();
+        while parts.peek().is_some() {
+            groups.extend(parts.by_ref().take(crate::parser::PIECES).map(text).reduce(sum));
         }
-        e.k = out.map_or(EK::Str(String::new()), |x| x.k);
+        e.k = groups.into_iter().reduce(sum).map_or(EK::Str(String::new()), |x| x.k);
         Ty::Str
     }
     /// Rust's format!("{}", x) and println!, or Python's "{}".format(x): the string with the values in it.
