@@ -4,7 +4,8 @@ branch: fix-endless-types
 base: main
 
 Hi Alex,
-five wrong programs that `check` should refuse with an error.
+
+three kinds of wrong programs that `check` should refuse with an error.
 
 **1. Generics with ever larger types.** You have a limit for them (`DEEP`, "calls itself with ever larger types"), and it works when each instance makes one more. When it makes two, `check` runs without end:
 
@@ -19,9 +20,11 @@ fn main() { print(f(1, 3)) }
 
 The instances are checked in the order in which they were made, so all 2^40 of them come before the first one that is deep enough. `struct N[T] { l: N[[T]]?, r: N[{int: T}]? }` does the same. And with `f(P { a: x, b: y }, P { a: y, b: x }, n-1)` the names of the types double with each step, and `check` takes all memory and dies after some 20 seconds.
 
-Now, from depth 4 on, the instance made last is checked first, so depth 40 comes after 40 steps. After the first such error the other deep instances are not checked. A type name longer than 2,000 characters counts as "ever larger" too. Long type names in these messages are cut at 200 characters.
+What counts now is how often the types got longer, and not how many instances are inside each other. After 40 times it is an error, as before. From the 4th time on the instance made last is checked first, so the end comes after some 40 steps. After the first such error the other deep instances are not checked. When the types have more than 20,000 letters by then, that is "ever larger" too. Long type names in these messages are cut at 200 characters.
 
-For normal programs nothing changes: I compared `check` of all files in `packages` with main, and the C of the generic files in `tests/ok`, and both are the same.
+This also takes programs that main refuses though they end: a chain of more than 40 generic functions that call each other.
+
+For the other programs nothing changes: I compared `check` of all `.fdg` files of the repository with main.
 
 **2. A value struct that holds itself.** `check` takes it, and the program runs as long as the struct is not used. Then `run` and `build` panic ("entered unreachable code"), and `--interpret` overflows the stack:
 
@@ -46,23 +49,6 @@ fn same[T](x: T) -> Itm { return x }
 fn main() { let f: fn(int) -> int = same }
 ```
 
-**4. A panic on lanes of a matrix column.** `m[i].x2 += 2.0` and `m[i].zw += vec2(1.0, 2.0)` of a `mat3`, when `i` is not a constant, made a helper function with lanes that do not exist. Now FDG0005: "a vec3 has no `x2`; its lanes are x, y, z".
-
-**5. A stack overflow of `check`** on a struct with a field of its own type, when the program has a shader:
-
-```
-struct P { a: f32, next: P }
-
-@compute(1)
-fn cs(ps: [P], out: [float]) { out[0] = ps[0].a }
-
-fn main() {}
-```
-
-This is FDG0014 now. A struct like this that no shader uses is fine, as before.
-
-I found 3 to 5 with random edits of real programs (your tests and packages): 12,400 programs, each in `run`, `--interpret`, `build` and `build --release`. In no case did two modes give different results.
-
-**Tests.** In `tests/fix.sh` and `tests/value_structs.sh`. The entry of FDG0022 in `spec/codes.md` has one more sentence.
+**Tests.** In `tests/fix.sh` and `tests/value_structs.sh`, and `tests/ok/generic_orders.fdg` for the generics that end. The entry of FDG0022 in `spec/codes.md` has one more sentence.
 
 Cheers
