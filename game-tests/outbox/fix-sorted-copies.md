@@ -14,7 +14,7 @@ w.near = a[..3]
 
 Any of these in a frame, also in a function that the frame calls, made the whole loop no keep loop, so all that a frame made stayed until the end. The items were there before the round, but this was known only for `w.near = filter(..)` itself, not for a copy in a variable. `sort_by` was not in the list of uses that are fine, and neither was `map(w.ids, k => w.units[k])`.
 
-It stands on fix-found-values and fix-event-queues, so please take those first; the commits about copies are new. What it does in src/own.rs:
+It stands on #203 (fix-found-values) and #202 (fix-event-queues), so please take those first; the commits about copies are new. What it does in src/own.rs:
 
 - `gathered`: an array that is new while its items are not. Besides `copy`, `filter` and slices, it knows `map` whose function gives a place: `map(ids, i => w.units[i])`, `map(kids, k => k.unit)`.
 - `let a = copy(w.units)` with one store later in the same block is made in the arena of this store, as `let b = [..]` already is. So `push(a, unit(i))` goes there too, and an item of `a` counts as older: `u.target = a[0]`.

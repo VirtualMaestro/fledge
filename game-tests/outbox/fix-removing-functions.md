@@ -32,7 +32,7 @@ Hot reload is as before: under `--hot` functions do not free for the loop, so no
 
 An item that a function gives back stays until the next round of the loop, or as long as the place that the loop stores it into.
 
-I tested it with random programs whose functions remove items after they gave them a second name, stored them or gave them back: 10,000 with `fledge run` and 1,000 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/removing_functions.fdg and tests/memory/removing_functions.fdg.
+I tested it with random programs whose functions remove items after they gave them a second name, stored them or gave them back: 16,000 with `fledge run` and 2,000 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/removing_functions.fdg and tests/memory/removing_functions.fdg.
 
 It touches the lines about `idle` in src/fast.rs that #203 changes too. When one of the two is in, I bring the other up to date.
 
