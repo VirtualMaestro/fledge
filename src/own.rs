@@ -815,10 +815,7 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, finds: &[Option<Find
 /// `var best: Unit? = none`, `best = x`, `u.target = best`
 fn found_for<'a>(p: &Prog, values: &'a Vals, f: &'a Func, older: &'a Older<'a>, s: &'a Stmt, value: &'a Expr) -> Option<Find> {
     let may = matches!(value.k, EK::Call(_, _, _, Callee::User(_))) || matches!((&value.k, &value.ty), (EK::Var(..), Ty::Enum(_, 0)));
-    given(p, values, f, older, may.then_some((s, value)).into_iter().collect())
-        // `var e = Hit(Blow { .. })`, `w.last = e`, then a write to that Blow: a copy would not see it, so it has to be a part of
-        // both. An enum of old values alone may be copied
-        .filter(|x| x.new && (x.flat || !matches!(value.k, EK::Var(..))))
+    given(p, values, f, older, may.then_some((s, value)).into_iter().collect()).filter(|x| x.new)
 }
 /// What a function of `Facts::pkeep` stores into the data of its parameters as it is (`u.target = t`, `push(g.near, g.units[i])`):
 /// it was there before the call. So the caller has to give arguments that are as old as the arena for these stores, and these
@@ -1225,12 +1222,18 @@ impl Giving<'_> {
             self.there = true;
             return self.from(e);
         }
-        if !matches!(e.ty, Ty::Enum(..)) {
+        let gone: Vec<*const Stmt> = self.at.iter().filter(|r| var(r.1) == Some(v) || shallow_copy(r.1).is_some_and(|x| var(x.0) == Some(v))).map(|r| r.0 as *const Stmt).collect();
+        if matches!(e.ty, Ty::Enum(..)) {
+            // an enum never changes, but a new part of it does: `var e = Hit(Blow { .. })`, `w.last = e`, then a write to that Blow
+            let was = std::mem::take(&mut self.deep);
+            let good = of.iter().all(|(e, _)| self.gives(e)) && (!self.deep || only_used(&self.f.body, v, &gone, self.values));
+            self.deep |= was;
+            return good;
+        } else {
             // no other name has it, and what goes into it later was there before too
             let mut sites = vec![];
             collect(&self.f.body, &mut sites);
             let into = |s: &&Store| root(s.1) == Some(v) && !s.2;
-            let gone: Vec<*const Stmt> = self.at.iter().filter(|r| var(r.1) == Some(v) || shallow_copy(r.1).is_some_and(|x| var(x.0) == Some(v))).map(|r| r.0 as *const Stmt).collect();
             if !matches!(e.ty, Ty::Arr(_) | Ty::Struct(_)) || !only_used(&self.f.body, v, &gone, self.values) || !sites.iter().filter(into).all(|s| var(s.1) == Some(v) && self.part(s.3)) {
                 return false;
             }
