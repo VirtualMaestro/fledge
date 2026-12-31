@@ -161,9 +161,20 @@ class P:
         return HEAD + f + 'fn main() {\n\tlet w = world()\n' + ''.join('\t'+t+'\n' for t in top) + f'\tfor i in 0..{rounds} {{\n{frame}{need}{call}\n\t\tlet more = map(range(0, 30), k => $"more {{k}} {{i}}")\n\t\tw.sum = (w.sum+len(more[2]))%1000003\n\t\tprint(hw(w), w.sum)\n\t}}\n}}\n'
 
 
+def deletes(src, seed):
+    """DEL=1: the program also deletes arrays, maps and items, so growth takes the blocks that were given back."""
+    r = random.Random(seed*7+1)
+    src = src.replace('\tlet w = world()\n', '\tlet w = world()\n\tlet gone = [1]\n\tdelete gone\n', 1)
+    kinds = ['let z = map(range(0, @), k => k+i)\n\t\tdelete z', 'let z: {int: int} = {}\n\t\tfor k in 0..@ { z[k+i] = k }\n\t\tdelete z', 'let z = [mu(i), mu(i+1)]\n\t\tdelete z', 'let z: {str: str} = {}\n\t\tfor k in 0..@ { z[$"{k}"] = "v" }\n\t\tdelete z', 'let z = mu(i)\n\t\tdelete z']
+    at = [i for i in range(len(src)) if src.startswith('\n\t\tlet more = ', i) or src.startswith('\n\t\tw.n = (w.n+hw(w)', i) or src.startswith('\n\t\tw.sum = (w.sum+hw(w)', i)]
+    for n, i in enumerate(reversed(at)):
+        if r.random() < .7: src = src[:i] + '\n\t\t' + r.choice(kinds).replace('@', r.choice(['2', '5', '9', '40'])).replace('let z', f'let z{n}').replace('z[', f'z{n}[').replace('delete z', f'delete z{n}') + src[i:]
+    return src
+
+
 N, STORY = int(os.environ.get('ROUNDS', '16')), float(os.environ.get('STORY', '.8'))
 if os.environ.get('SHOW'):
-    print(P(A).prog(N)); sys.exit()
+    print(deletes(P(A).prog(N), A) if os.environ.get('DEL') else P(A).prog(N)); sys.exit()
 
 
 def run(c, d, t=8):
@@ -178,7 +189,7 @@ def run(c, d, t=8):
 
 def one(seed):
     with tempfile.TemporaryDirectory() as d:
-        open(d + '/x.fdg', 'w').write(P(seed).prog(N))
+        open(d + '/x.fdg', 'w').write(deletes(P(seed).prog(N), seed) if os.environ.get('DEL') else P(seed).prog(N))
         w = run([C, 'run', '--interpret', 'x.fdg'], d)
         if w[0] == 'slow': return seed, 'slow'
         if '"errors"' in w[1]: return seed, 'refused ' + w[1][:400]
