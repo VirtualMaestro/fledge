@@ -739,6 +739,21 @@ impl Lower<'_> {
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
+    /// `xs[0][3]` of a vec3 is always wrong. For a variable the checker says it (src/bounds.rs), with more to go by.
+    fn lane_there(&mut self, a: &Expr, i: &Expr, t: &G) {
+        let k = match &i.k {
+            EK::Int(k) => *k,
+            EK::Neg(x) => match x.k {
+                EK::Int(k) => -k,
+                _ => return,
+            },
+            _ => return,
+        };
+        let n = t.lanes() as i128;
+        if matches!(t, G::V(_, 2..) | G::M(_)) && !(0..n).contains(&k) && !matches!(a.k, EK::Var(..)) {
+            self.err("FDG0030", i.sp, format!("always out of range: the index is {k} here, but the {} has {n} {}, 0 to {}", if matches!(t, G::M(_)) { "matrix" } else { "vector" }, if matches!(t, G::M(_)) { "columns" } else { "lanes" }, n - 1));
+        }
+    }
     /// `e` of type `have` where a `want` goes: a float literal where an f16 goes is rounded as the GPU keeps it;
     /// an f32 for an f16, or the other way round, is an error (FDG0006). Gives the type `e` has then.
     fn fit_half(&mut self, e: &mut Expr, have: &G, want: &G) -> G {
@@ -1179,7 +1194,8 @@ impl Lower<'_> {
     /// Copies a vector, matrix, or in GPU code a struct, that is read from a variable, field or item, since
     /// these are values on a GPU but shared on the CPU.
     fn copy(&mut self, e: &mut Expr, t: &G) {
-        if is_place(e) && (t.is_value() || (self.gpu && matches!(t, G::St(_)))) {
+        // a struct that is not known, or has a mistake in it, is an error of the checker, at its place
+        if is_place(e) && (t.is_value() || (self.gpu && matches!(t, G::St(n) if self.structs.contains_key(n)))) {
             let x = take(e);
             *e = self.call(super::prelude::copy_name(t), x.sp, vec![x]);
         }
@@ -1503,6 +1519,7 @@ impl Lower<'_> {
                 let t = self.ex(a);
                 let ti = self.ex(i);
                 lane_index(i, &ti, &t);
+                self.lane_there(a, i, &t);
                 match t {
                     G::Buf(t) | G::Arr(t, _) => Place::Plain(self.read(*t)),
                     t @ (G::V(_, 2..) | G::M(_)) if lit_index(i, t.lanes()).is_some() => {
@@ -1790,6 +1807,7 @@ impl Lower<'_> {
                 let t = self.ex(a);
                 let ti = self.ex(i);
                 lane_index(i, &ti, &t);
+                self.lane_there(a, i, &t);
                 self.index_ty = ti;
                 match t {
                     G::Arr(t, _) if self.gpu && *t == G::Tex => {
@@ -2553,6 +2571,10 @@ impl Lower<'_> {
             "subgroup_shuffle" | "subgroup_broadcast" => {
                 if !matches!(ts[0], G::V(S::F | S::I | S::U | S::H, _)) || !matches!(ts[1], G::V(S::I | S::U, 1)) {
                     return fail(self, format!("{name}(value, lane): a number or vector, and the lane as an int or u32"));
+                }
+                if matches!(args[1].k, EK::Int(..0)) {
+                    self.err("FDG0030", args[1].sp, format!("always out of range: {name} takes the lane of an invocation, and lanes start at 0"));
+                    return Some(ts[0].clone());
                 }
                 if lit(1) {
                     ts[1] = U1;
