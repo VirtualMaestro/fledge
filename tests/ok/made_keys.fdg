@@ -108,3 +108,7 @@ test "the key text stays valid for who has it" {
 	}
 	assert len(m)==12&&m["name 5"]==60&&m["name 5!"]==59
 }
+
+fn main() {
+	print("ok")
+}
