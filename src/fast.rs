@@ -910,7 +910,7 @@ impl Facts {
             .map(|i| {
                 let f = &p.funcs[i];
                 let may = self.funcs[i].keeps && f.ext.is_none() && !f.is_test && f.name != "main" && self.stores[i].is_empty() && !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line");
-                may.then(|| crate::own::dyn_ok(p, f, &owns[i], &self.values, &|e| self.links.young(i, e))).flatten().filter(|l| lend || l.types.is_empty())
+                may.then(|| crate::own::dyn_ok(p, f, &owns[i], &self.values, &self.finds, &|e| self.links.young(i, e))).flatten().filter(|l| lend || l.types.is_empty())
             })
             .collect();
         let mut pk: Vec<bool> = found.iter().map(|l| l.is_some()).collect();
