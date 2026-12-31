@@ -187,7 +187,7 @@ class P:
         body = []
         z = r.random()
         if z < .7:
-            body.append(f'let {x} = {q}[{ix()}]')
+            body.append(f'let {x} = {q}[{ix() if r.random() < .8 else f"fresh{ty}({t}, w, i)"}]')
             for _ in range(r.randint(0, 2)): body.append(change())
             st = f'{q}[{ix()}] = {x}'
             y = r.random()

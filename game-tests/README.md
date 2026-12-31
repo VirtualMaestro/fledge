@@ -154,6 +154,7 @@ entries in one store.
 | `adders_fuzz.py` | functions that make an item, store it and give it back |
 | `swaps_fuzz.py` | swaps of two places, `a[k] = a[len(a)-1]` with `pop(a)`, and what only looks so |
 | `moves_fuzz.py` | `swaps_fuzz.py` with values that `pop` or `remove` takes out and one or more stores take over |
+| `short_fuzz.py` | loops of 2 to 5 statements over units, arrays, maps and buffers, most of them about one item and two arrays: read, change, store (STORY=.9) |
 | `stmts.py` | memory: loops of one statement, or of random pairs of them, bytes that stay per round in each mode (needs `peak` next to it) |
 | `mutant_programs.py` | the programs of `tests/ok` with small changes: the compiler must not panic, and all modes must agree |
 | `mutant_shaders.py` | shader programs with small changes, all targets: no internal error, `spirv-val` and glslang take the result |
