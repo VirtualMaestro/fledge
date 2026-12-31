@@ -153,6 +153,15 @@ class P:
             if ret == '-> U ' and r.random() < .7:
                 b.append('\tlet back = w.us[0]'); back = 'back'
                 if r.random() < .6: b.append('\tif len(w.us) > 2 { remove(w.us, 0) }')
+            # the last thing that it does is to give back what it takes out
+            taken = None
+            if r.random() < .6:
+                x = s.v()
+                q = r.choice(['w.us', 'w.us', 'w.old'])
+                out = r.choice([f'remove({q}, 0)', f'pop({q})', f'remove({q}, i%len({q}))'])
+                if ret == '-> U ': taken = r.choice([f'if len(w.us) < 3 {{ return mu(i) }}\n\treturn {out.replace("w.old", "w.us")}', f'if len({q}) < 3 {{ return w.cur }}\n\treturn {out}', f'if len({q}) < 3 {{ return mu(i) }}\n\tlet {x} = {out}\n\t{s.use(x, "U")}\n\treturn {x}'])
+                elif ret == '-> U? ': taken = r.choice([f'if len({q}) < 3 {{ return none }}\n\treturn {out}', f'if len(w.o) < 2 {{ return none }}\n\treturn pop(w.o)', f'for j in 0..len({q}) {{ if {q}[j].id%3 == i%3 && len({q}) > 2 {{ return remove({q}, j) }} }}\n\treturn none', f'if len({q}) < 3 {{ return w.best }}\n\tlet {x} = {out}\n\t{x}.name = $"was {{i}}"\n\treturn {x}'])
+                elif ret == '-> [int] ': taken = r.choice(['if len(w.g) < 2 { return [i] }\n\treturn pop(w.g)', 'if len(w.g) < 2 { return w.row }\n\treturn remove(w.g, 0)'])
             if ret == '-> U? ' and r.random() < .7:
                 b.append('\tif len(w.us) > 2 {\n\t\tlet back = w.us[0]\n\t\tremove(w.us, 0)\n\t\treturn back\n\t}')
             if ret == '-> [int] ' and r.random() < .7:
@@ -164,7 +173,8 @@ class P:
                 b.append(f'\t{g}(w, i+1)')
             r.shuffle(b) if False else None
             text = '\n'.join(b).replace('return@', f'return {val}'.rstrip())
-            if ret: text += f'\n\treturn {back or val}'
+            if taken: text = (text+'\n' if r.random() < .5 else '') + '\t' + taken
+            elif ret: text += f'\n\treturn {back or val}'
             fns.append(f'fn f{n}(w: W, i: int) {ret}{{\n{text}\n}}\n')
             names.append((f'f{n}', ret))
         body = [s.store(I) for _ in range(r.randint(1, 3))]
