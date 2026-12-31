@@ -29,7 +29,7 @@ fn main() {
 		if len(g.queue)>8 { g.queue = g.queue[1..] }
 		g.queue = filter(g.queue, e => loud(e))
 		push(g.marks, i%3==0 ? none : g.units[i%8])
-		if len(g.marks)>4 { g.marks = g.marks[1..] }
+		if len(g.marks)>4 { g.marks = copy(g.marks[2..]) }
 		g.near = copy(g.units)
 		g.sum += len(g.queue)+len(g.marks)+g.near[i%8].id
 	}

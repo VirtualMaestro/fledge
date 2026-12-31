@@ -73,6 +73,21 @@ test "events with a second place" {
 	assert $"{said} {len(g.seen)}"=="(later 54) 5"
 }
 
+test "a filter of a part, and a copy of a part" {
+	let g = game()
+	for i in 0..80 {
+		waste(g, i)
+		push(g.queue, event(i))
+		push(g.seen, event(i+1))
+		if len(g.queue)>6 { g.queue = filter(g.queue[2..], e => text(e)!="-") }
+		if len(g.seen)>6 { g.seen = copy(g.seen[3..]) }
+		if i%9==0 { g.last = g.seen[0] }
+		waste(g, i)
+	}
+	let all = $"{join(map(g.queue, e => text(e)), " ")} | {join(map(g.seen, e => text(e)), " ")} | {text(g.last)}"
+	assert all=="(later 74) line 76 77>78 unit 78a78 (later 79) | line 76 77>78 unit 78a78 (later 79) - | -"
+}
+
 test "options and copies of arrays of structs" {
 	let g = game()
 	for i in 0..60 {
