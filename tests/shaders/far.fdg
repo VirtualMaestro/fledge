@@ -28,7 +28,7 @@ fn far_size(big: bool) -> long {
 @compute(1)
 fn far(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], qs: [int], out: [u32], sums: [long], fs: [float]) {
 	let i = int(id.x)
-	let at = i*30
+	let at = i*35
 	let k = xs[i]
 	let u = us[i]
 	out[at] = u32(k<LIMIT)+u32(k<PART)*2+u32(k>-LIMIT)*4
@@ -68,6 +68,13 @@ fn far(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], qs: [int]
 	sums[at+27] = q-GB*k
 	sums[at+28] = q/(GB*4)+(GB<<(u&7))
 	sums[at+29] = -(DAY*k)+min(k, FEW)
+	// a computed constant is a long next to one, also below other operators
+	sums[at+30] = q+((GB<<(u&3))|1)
+	sums[at+31] = (GB<<(u&3))>>1
+	sums[at+32] = q+~(GB*k)
+	sums[at+33] = q+min(GB*k, 5)
+	// a real u32 wraps, and only then becomes a long
+	sums[at+34] = ((u&65280)>>8)-5
 	out[at+8] = u32(k<TWICE)+u32(EDGE>5)*2+u32(k<PART-1)*4
 	var n = 0
 	for a in LIMIT-LIMIT..PART {
@@ -93,10 +100,20 @@ fn main() {
 	let xs = [7, -7, 0, -1, -1000, 268435455, -268435455, 65536]
 	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967294, 3000000019, 9]
 	let qs = [0, 1, 3, 31, 32, 35, 2, 7]
-	let out: [u32] = array(240, 0)
-	let sums: [long] = array(240, 0)
-	let fs: [float] = array(240, 0.0)
+	let out: [u32] = array(280, 0)
+	let sums: [long] = array(280, 0)
+	let fs: [float] = array(280, 0.0)
 	for i in 0..8 { far(uvec3(u32(i), 0, 0), xs, us, qs, out, sums, fs) }
+	let gb: long = 1073741824
+	for i in 0..8 {
+		let at = i*35
+		let q = long(qs[i])
+		let k = long(xs[i])
+		let u = long(us[i])
+		let g = gb*(1<<int(u%4))
+		assert sums[at+30]==q+g+1&&sums[at+31]==g/2&&sums[at+32]==q-gb*k-1&&sums[at+33]==q+min(gb*k, long(5))
+		assert sums[at+34]==(u/256%256+4294967291)%4294967296
+	}
 	for x in out { print(x) }
 	for x in sums { print(x) }
 	for x in fs { print(x) }

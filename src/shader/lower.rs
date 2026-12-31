@@ -916,7 +916,8 @@ impl Lower<'_> {
         }
     }
     fn ints_long(&mut self, e: &mut Expr) {
-        let const_left = matches!(&e.k, EK::Bin(Op::Shl, a, _) if self.has_const(a));
+        // only for a computed constant: the steps that a program does with ints otherwise
+        let all = self.has_const(e);
         match &mut e.k {
             EK::Int(_) => {}
             EK::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem), a, b) if !is_int(a) || !is_int(b) => {
@@ -928,14 +929,26 @@ impl Lower<'_> {
                     *e = self.call("shader_i64".into(), x.sp, vec![x]);
                 }
             }
-            EK::Bin(Op::Shl, a, _) if const_left => {
-                if is_int(a) {
-                    self.long_lit(a);
-                } else {
-                    self.ints_long(a);
+            EK::Bin(op @ (Op::Shl | Op::Shr), a, _) if all => {
+                let wraps = *op == Op::Shl;
+                self.long_item(a);
+                if wraps {
+                    let x = take(e);
+                    *e = self.call("shader_i64".into(), x.sp, vec![x]);
                 }
-                let x = take(e);
-                *e = self.call("shader_i64".into(), x.sp, vec![x]);
+            }
+            EK::Bin(Op::BitAnd | Op::BitOr | Op::BitXor, a, b) if all => {
+                self.long_item(a);
+                self.long_item(b);
+            }
+            EK::Inv(a) if all => self.long_item(a),
+            EK::Call(n, _, a, _) if all => {
+                let wraps = n == "abs";
+                a.iter_mut().for_each(|x| self.long_item(x));
+                if wraps {
+                    let x = take(e);
+                    *e = self.call("shader_i64".into(), x.sp, vec![x]);
+                }
             }
             EK::Neg(a) => {
                 self.ints_long(a);
@@ -1225,6 +1238,10 @@ impl Lower<'_> {
         value(self, e, wide).map(|v| (v, wide)).or_else(|| value(self, e, true).filter(|_| self.has_const(e)).map(|v| (v, true)))
     }
 
+    /// The same for a part of it that must be a long by its type, a number too
+    fn long_item(&mut self, e: &mut Expr) {
+        if is_int(e) { self.long_lit(e) } else { self.ints_long(e) }
+    }
     /// Is there a computed constant in this int expression, `const GB = 1024*1024*1024`? What goes into a long is then done with longs.
     fn has_const(&self, e: &Expr) -> bool {
         match &e.k {
@@ -1232,6 +1249,7 @@ impl Lower<'_> {
             EK::Var(n, _) => self.num_of(n).is_some() && self.const_ty(n) == G::Other,
             EK::Neg(x) | EK::Inv(x) | EK::Bin(Op::Shl | Op::Shr, x, _) => self.has_const(x),
             EK::Bin(_, a, b) => self.has_const(a) || self.has_const(b),
+            EK::Call(n, _, a, _) if matches!(n.as_str(), "min" | "max" | "abs") => a.iter().any(|x| self.has_const(x)),
             _ => false,
         }
     }
@@ -3226,8 +3244,10 @@ fn soft(e: &Expr) -> Soft {
     match &e.k {
         EK::Int(v) => Soft { number: u32_only(*v), ..Soft::default() },
         EK::Neg(a) | EK::Inv(a) => soft(a),
-        EK::Bin(Op::Shr, ..) if exact_shift(e) => Soft { number: true, ..Soft::default() },
-        EK::Bin(Op::Shl | Op::Shr, a, _) => Soft { other: true, ..soft(a) },
+        EK::Bin(Op::Shl | Op::Shr, a, _) => match soft(a) {
+            x if !x.real && exact_shift(e) => Soft { number: true, ..Soft::default() },
+            x => Soft { other: true, ..x },
+        },
         EK::Bin(op, a, b) if !op.is_cmp() && !matches!(op, Op::And | Op::Or) => soft(a).and(soft(b)),
         EK::Call(n, _, a, _) => match n.as_str() {
             "shader_u32" if far(e).is_some() => Soft { number: true, far: true, ..Soft::default() },
