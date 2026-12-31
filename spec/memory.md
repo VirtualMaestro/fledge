@@ -116,6 +116,10 @@ Memory is given back by regions, never one value at a time:
   - a store that runs once per run of the loop (followed by `return`, or by `break` of the loop) frees nothing;
   - a value of another type read from older data and stored again (`w.focus = w.ents[3]`) has two places: the
     function never frees values of that type;
+  - a swap of two places leaves each value one place: `let x = a[i]`, `a[i] = a[j]`, `a[j] = x`, one right after the other, also
+    of fields (`w.front`, `w.back`). So does `a[k] = a[len(a)-1]`, `pop(a)`. See tests/memory/swaps.fdg.
+    What `pop(a)` or `remove(a, i)` takes out moves too: `let x = pop(a)`, then one store of x, or one in each branch of
+    an `if` or `match`. See tests/memory/taken_items.fdg.
   - "made by this run" is checked by address against the arena below the loop, so values made before the loop
     began, or by an earlier call, are never freed;
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
