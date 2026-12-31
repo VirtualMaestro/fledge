@@ -12,7 +12,7 @@ data.py and images.c make ours; the Canterbury, Silesia and Kodak sets come from
 where) and are checked against SHA256SUMS. Sets that are not there are left out, and the tables say so.
 $UNTUNED_PHOTOS: a folder of more PNG pictures, which the pages say more about. $FLEDGE_BIN: another fledge than target/release/fledge.
 """
-import hashlib, io, json, os, shutil, statistics, subprocess, sys, zipfile
+import atexit, hashlib, io, json, os, shutil, statistics, subprocess, sys, tempfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules"))
@@ -247,9 +247,8 @@ def timed(title, groups, cmds, reps, free=lambda n: False):
 
 def main():
     inputs()
-    tmp = os.path.join(WORK, "tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
-    os.makedirs(tmp)
+    tmp = tempfile.mkdtemp(dir=WORK)  # one for each step: bench/builds.py keeps what was built in it
+    atexit.register(lambda: shutil.rmtree(tmp, ignore_errors=True))
     say(f"<!-- bench/untuned/bench.py {' '.join(sys.argv[1:])} -->\n{machine()}; {STAT_NAME} of {RUNS} runs (small files: {max(RUNS, 5) * 4}).")
     bytes20 = lambda p: max(1, min(200, 20_000_000 // os.path.getsize(p)))  # noqa: E731
     rust = os.path.join(HERE, "rust")
