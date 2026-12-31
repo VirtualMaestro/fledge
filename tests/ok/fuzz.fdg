@@ -117,6 +117,8 @@ test "zero minus an int that is zero is no negative zero" {
 	let n = int(half_zero(0.0))
 	assert str(0.0-float(n))=="0.0"&&str(f32(0.0)-f32(n))=="0.0"&&str((1.0-1.0)-float(n))=="0.0"
 	assert str(0.0-float(n+0))=="0.0"&&str(-float(n))=="-0.0"&&str(float(0)-float(n*2))=="0.0"
+	assert str(0.0+-float(n))=="0.0"&&str(-float(n)+0.0)=="0.0"&&str(f32(0.0)+-f32(n))=="0.0"&&str(float(n)*-1.0+0.0)=="0.0"
+	assert str(-(0.0-float(n)))=="-0.0"&&str(0.0-abs(float(n)))=="0.0"&&str(-0.0-float(n))=="-0.0"
 	assert 1.0/(0.0-float(n))>0.0&&0.0-float(n+3)==-3.0
 }
 
