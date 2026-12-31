@@ -721,7 +721,9 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
                 }
             }
             if let (None, Target::Loop(n)) = (site.call, t) {
-                if !w.keeps_as_is(site.value, keep[n]) {
+                // an item that goes back into its own array (`within`) stays the same value, however old that array is
+                let back = site.push.is_none() && w.within.contains_key(&site.stmt) && shallow_copy(site.value).is_none();
+                if !back && !w.keeps_as_is(site.value, keep[n]) {
                     // A shallow copy owns its outer array only. Its rows
                     // already live in the enclosing arena or an older one.
                     // So do the older parts of a literal (`mixed`).
