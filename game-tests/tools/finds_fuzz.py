@@ -16,6 +16,7 @@ enum E {
 	One(U)
 	Two(U, str)
 	Lst([U])
+	Bag(Hit)
 }
 struct W { us: [U], sel: U, near: [U], hit: Hit?, h: Hit, e: E, ks: [K], k: K, m: {int: U}, g: [[U]], dp: Deep?, hs: [Hit], ho: [Hit], du: Duo, tr: Tree }
 fn mk(i: int) -> K = K { name: $"k{i}", tags: [$"a{i}", $"b{i}"] }
@@ -44,6 +45,7 @@ fn he(e: E) -> int = match e {
 	One(u) => hu(u, 1)
 	Two(u, s) => hu(u, 1)+hs(s)
 	Lst(a) => hl(a)
+	Bag(h) => (hu(h.u, 1)+h.at*7+hs(h.s))%1000003
 }
 fn seek(t: Tree, i: int) -> U? {
 	if t.u.hp == i%11 { return t.u }
@@ -146,6 +148,7 @@ class P:
             if x < .15: return 'w.e'
             if x < .25: return 'Non'
             if x < .5: return f'One({s.old("U", names, d+1)})'
+            if x < .6: return f'Bag({s.old("Hit", names, d+1)})'
             if x < .75: return f'Two({s.old("U", names, d+1)}, {chr(36)}"e{{i}}")'
             return f'Lst({s.old("[U]", names, d+1)})'
         if t == 'K':
@@ -183,8 +186,26 @@ class P:
                 b = f'b{n}'
                 us = [x for x, q in names if q == 'U'] + ['w.sel']
                 return [f'{ind}var {b}: U? = none', f'{ind}for x in w.us {{ if x.hp > i%7 {{ {b} = x }} }}', f'{ind}{r.choice(us)}.target = {b}']
-            return [f'{ind}let {n} = {v}'] + mid + [f'{ind}{p} = {n}' if r.random() < .7 else f'{ind}if i%3 == 0 {{ {p} = {n} }}'] + ([f'{ind}{p} = {n}'] if r.random() < .1 else [])
+            var = [f'{ind}let {n} = {v}']
+            if r.random() < .3: # one of two values
+                var = [f'{ind}var {n} = {v}', f'{ind}if i%{r.randint(2, 4)} == 1 {{ {n} = {s.old(t, names)} }}']
+            late = s.change(ind, n, t) if r.random() < .5 else []
+            return var + mid + [f'{ind}{p} = {n}' if r.random() < .7 else f'{ind}if i%3 == 0 {{ {p} = {n} }}'] + ([f'{ind}{p} = {n}'] if r.random() < .1 else []) + late
         return [f'{ind}{p} = {v}' if r.random() < .7 else f'{ind}if i%3 == {r.randint(0, 2)} {{ {p} = {v} }}']
+
+    def change(s, ind, n, t):
+        """changes parts of the value in variable n, after it was stored: every place that has it sees that"""
+        r = s.r
+        u = lambda x: r.choice([f'{x}.hp += 3', f'{x}.name = {chr(36)}"c{{i}}"', f'{x}.k = mk(i+90)', f'{x}.target = w.sel', f'push({x}.k.tags, "z")'])
+        if t == 'U': return [ind + u(n)]
+        if t == 'K': return [f'{ind}if len({n}.tags) < 9 {{ push({n}.tags, "y") }}']
+        if t == 'Hit': return [ind + r.choice([f'{n}.at += 5', f'{n}.u = w.us[{s.ix()}]', f'{n}.s = {chr(36)}"g{{i}}"', u(n + '.u')])]
+        if t == '[U]': return [f'{ind}if len({n}) > 0 && len({n}) < 8 {{ {r.choice([f"{n}[0] = w.sel", f"push({n}, w.sel)", u(n + "[0]")])} }}']
+        if t == '[Hit]': return [f'{ind}if len({n}) > 0 {{ {n}[0].at += 7 }}']
+        if t == 'Duo': return [ind + r.choice([f'{n}.h.at += 3', f'{n}.h = w.h', f'{n}.a = w.near'])]
+        if t == 'E':
+            return [f'{ind}match {n} {{', f'{ind}{IND}One(x) => {{ {u("x")} }}', f'{ind}{IND}Two(x, _) => {{ {u("x")} }}', f'{ind}{IND}Lst(x) => {{ if len(x) < 8 {{ push(x, w.sel) }} }}', f'{ind}{IND}Bag(x) => {{ x.at += 11 }}', f'{ind}{IND}_ => {{}}', ind + '}']
+        return []
 
     def stmts(s, ind, names, n, d=0):
         r, out = s.r, []
@@ -297,8 +318,19 @@ class P:
             s.out.append('fn act(w: W, u: U, i: int) {\n' + IND + 'var t = 0\n' + '\n'.join(b) + '\n' + IND + 'u.hp += t%3\n}\n')
             act = [IND*2 + r.choice(['act(w, w.sel, i)', 'for x in w.us { act(w, x, i) }', 'act(w, w.us[i%5], i)'])]
         else: act = []
+        if small and not act and r.random() < .5: # one store in a function, of a value that it goes on to change
+            t = r.choice(['E', 'E', 'E', 'Hit', '[U]', 'Duo', '[Hit]', 'U'])
+            p = r.choice([x for x in s.PLACES[t] if 'X' not in x and 'N' not in x]).replace('I', s.ix())
+            new = {'U': 'mu(i+20)', '[U]': '[mu(i+40)]', 'Hit': 'Hit { u: mu(i+50), at: 1, s: "n" }', 'E': r.choice(['Bag(Hit { u: w.sel, at: i, s: "n" })', 'Two(mu(i+60), "n")', 'Lst([w.us[i%5]])', 'Lst([])', 'One(mu(i))']), '[Hit]': '[Hit { u: w.sel, at: 2, s: "m" }]', 'Duo': 'Duo { a: [], h: Hit { u: mu(i), at: 3, s: "d" }, b: [], hs: [] }'}[t]
+            a, b = r.choice([(new, s.old(t, [('u', 'U')])), (new, s.old(t, [('u', 'U')])), (s.old(t, [('u', 'U')]), new)])
+            l = [IND + r.choice(['for x in w.us { if x.hp == i%9 { return } }', 'if i%5 == 4 { return }', ''])] + [f'{IND}var e = {a}'] + ([f'{IND}if i%{r.randint(2, 9)} == 1 {{ e = {b} }}'] if r.random() < .7 else []) + [f'{IND}{p} = e'] + s.change(IND, 'e', t)
+            s.out.append('fn step(w: W, u: U, i: int) {\n' + '\n'.join(x for x in l if x.strip()) + '\n}\n')
+            return s.main(rounds, [IND*2 + r.choice(['step(w, w.sel, i)', 'step(w, w.us[i%5], i)', 'if i%3 < 2 { step(w, w.sel, i) }'])])
         body = s.focus() if small and [t for t in s.PLACES if [f for f in s.f[t] if f[0] != 'deep']] and r.random() < .8 else sum((s.store(IND*2, []) for _ in range(r.randint(1, 2))), []) if small else s.stmts(IND*2, [], r.randint(1, 4))
         body.insert(r.randint(0, 0) if r.random() < .5 else len(body), '\n'.join(act)) if act else None
+        return s.main(rounds, body)
+
+    def main(s, rounds, body):
         return HEAD + ''.join(s.out) + 'fn main() {\n\tlet us = map(range(0, 5), k => mu(k))\n\tlet w = W { us: us, sel: us[0], near: [us[1]], hit: none, h: Hit { u: us[2], at: 0, s: "" }, e: Non, ks: map(range(0, 5), k => mk(k+9)), k: mk(8), m: {}, g: [[], [us[1]], []], dp: none, hs: [], ho: [Hit { u: us[0], at: 9, s: "o" }], du: Duo { a: [], h: Hit { u: us[2], at: 0, s: "" }, b: [], hs: [] }, tr: Tree { u: us[0], kids: map(range(0, 3), k => Tree { u: us[k+1], kids: [Tree { u: us[4], kids: [] }] }) } }\n\tvar t = 0\n\tfor i in 0..' + str(rounds) + ' {\n\t\tlet junk = $"round {i} {w.sel.name}"\n\t\tlet e = map(range(0, 40), k => [i, k+i, k, k*i%77])\n\t\tt += len(e)+hw(w)%1000\n' + '\n'.join(body) + '\n\t\tlet g = map(range(0, 40), k => [k, i, k+i, k*i%77])\n\t\tprint(hs(junk)+hw(w)+t%1000+g[3][2]+len(g))\n\t}\n}\n'
 
 
