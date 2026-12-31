@@ -26,8 +26,8 @@ Peak memory of tests/memory/sorted_copies.fdg, 1,000,000 frames:
 
 | | before | after |
 |---|---|---|
-| `build --release` | 361 MB | 2 MB |
-| `fledge run` | 392 MB | 18 MB |
+| `build --release` | 433 MB | 2 MB |
+| `fledge run` | 462 MB | 18 MB |
 
 Bytes that stay per frame, release build, in small loops with one text of 32 bytes and one of these:
 
@@ -42,6 +42,8 @@ Bytes that stay per frame, release build, in small loops with one text of 32 byt
 
 The last one keeps the new unit, because its type is shared now.
 
-TESTED
+I tested it with random programs that make such copies, change them before and after the store, store them in loops, branches and functions: 20,000 with `fledge run` and 2,000 release builds under ASan, all the same as `--interpret`.
+
+It touches the same lines of src/own.rs as #200 and #204 (`only_used` has one more argument). When one of them is in, I bring this branch up to date.
 
 Cheers

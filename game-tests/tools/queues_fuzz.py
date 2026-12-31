@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""queues_fuzz.py COMPILER FROM TO [run|release|asan]: queues of events, options, structs and rows that loops fill and cut:
+"""queues_fuzz.py COMPILER FROM TO [run|trace|release|asan]: queues of events, options, structs and rows that loops fill and cut:
 slices, `filter` and `copy` in the same or another place, `pop`, `remove`, items that have a name or a second place.
 The output must be that of --interpret. SHOW=1 prints the program FROM, ROUNDS its rounds."""
 import concurrent.futures as cf, os, random, resource, subprocess, sys, tempfile
@@ -122,6 +122,8 @@ class P:
                 [f'{b} = map({c}, x => x)'], [f'{b} = map(range(0, len({c})), k => {c}[k])'], [f'if len({a}) > 0 {{ {a}[0] = {new} }}', f'if len({c}) > 0 {{ {s.use(t, c+"[0]")} }}'], [f'for x in {c} {{ {one} = x }}'], [f'for x in {c} {{ {s.use(t, "x")} }}'],
                 [f'if len({a}) > 1 {{ pop({a}) }}', f'for x in {c} {{ {s.use(t, "x")} }}']])
             if out[-1][:1] != ind[:1]: out = [o if o[:1] == '\t' else ind + o for o in out]
+            # the copy lives on after the store
+            if r.random() < .35: out += [ind + r.choice([f'push({c}, {T[t][1]})', f'push({c}, {new})', f'sort_by({c}, x => {s.key(t, "x")})', f'reverse({c})', f'if len({c}) > 1 {{ pop({c}) }}', f'if len({c}) > 0 {{ {c}[0] = {new} }}', f'if len({b}) < 9 {{ push({b}, {new}) }}']), f'{ind}w.n = (w.n+len({c})*7+len({b}))%1000003']
         # some stores stand in a branch
         return [f'{o[:len(ind)]}if i%{r.randint(2, 4)} == 0 {{ {o[len(ind):]} }}' if '= '+c in o and o.startswith(ind+'w.') and r.random() < .7 else o for o in out]
 
@@ -169,7 +171,11 @@ class P:
             for _ in range(r.randint(0, 2)): fn += s.func()
         for _ in range(r.randint(2, 5)): body += s.stmt(I)
         if r.random() < .4:
-            fn += 'fn act(w: W, i: int) {\n' + '\n'.join(sum((s.stmt('\t') for _ in range(r.randint(1, 3))), [])) + '\n}\n'
+            loop = r.random() < .4
+            inner = sum((s.stmt('\t\t' if loop else '\t') for _ in range(r.randint(1, 3))), [])
+            # a `return` in a loop keeps the body out of the loop that calls it
+            if loop: inner = ['\tfor j in 0..3 {'] + ([f'\t\tif (i+j)%7 == 6 {{ return }}'] if r.random() < .7 else []) + inner + ['\t}']
+            fn += 'fn act(w: W, i: int) {\n' + '\n'.join(inner) + '\n}\n'
             body.insert(r.choice([0, len(body)]), I + r.choice(['act(w, i)', 'for k in 0..3 { act(w, i+k) }']))
         if r.random() < .2: body = [I + 'for k in 0..3 {'] + body + [I + '}']
         # the arrays stay short
@@ -203,8 +209,8 @@ def one(seed):
             return seed, 'slow'
         if '"errors"' in w[1]:
             return seed, 'refused ' + w[1][:300]
-        if MODE == 'run':
-            g = run([C, 'run', 'x.fdg'], d)
+        if MODE in ('run', 'trace'):
+            g = run([C, 'run'] + (['--trace'] if MODE == 'trace' else []) + ['x.fdg'], d)
         else:
             b = run([C, 'build', '--release', 'x.fdg', '-o', 'x', '--emit-c', 'x.c'], d, 90)
             if b[0]:

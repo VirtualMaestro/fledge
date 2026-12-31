@@ -34,6 +34,8 @@ What a function takes out and gives back (`return remove(w.units, 0)`) still sta
 
 I tested it with random programs whose functions remove items after they gave them a second name, stored them or gave them back: 10,000 with `fledge run` and 1,000 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/removing_functions.fdg and tests/memory/removing_functions.fdg.
 
+It touches the lines about `idle` in src/fast.rs that #203 changes too. When one of the two is in, I bring the other up to date.
+
 It can wait for 1.1.
 
 Cheers
