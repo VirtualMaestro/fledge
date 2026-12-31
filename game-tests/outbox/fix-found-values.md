@@ -29,8 +29,8 @@ Peak memory of tests/memory/found_values.fdg, 1,000,000 frames:
 
 | | before | after |
 |---|---|---|
-| `build --release` | 388 MB | 2 MB |
-| `fledge run` | 438 MB | 18 MB |
+| `build --release` | 401 MB | 2 MB |
+| `fledge run` | 449 MB | 18 MB |
 
 Bytes that stay per frame, release build, in small loops with one text of 32 bytes and one of these:
 
@@ -44,6 +44,6 @@ Bytes that stay per frame, release build, in small loops with one text of 32 byt
 | `for u in w.units { u.target = find(w, id) }` | 283 | 0 |
 | `for t in filter(w.units, f) { t.target = w.units[k] }` | 136 | 0 |
 
-I tested it with random programs whose functions find, make, or do both, and also put something new into the world first: 12,000 with `fledge run` and 1,000 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/found_values.fdg, tests/memory/found_values.fdg and a case in tests/hot.sh.
+I tested it with random programs whose functions find, make, or do both, and also put something new into the world first: 16,000 with `fledge run` and 1,400 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/found_values.fdg, tests/memory/found_values.fdg and a case in tests/hot.sh.
 
 Cheers
