@@ -446,6 +446,16 @@ impl Needs {
         h.pieces.iter().zip(want).filter(|x| x.1).map(|(p, _)| p.1.as_str()).collect()
     }
 }
+/// A number that the C compiler knows from this expression alone
+fn known(e: &Expr) -> bool {
+    match &e.k {
+        EK::Float(_) | EK::Int(_) => true,
+        EK::Neg(x) | EK::Widen(x) => known(x),
+        EK::Bin(_, l, r) => known(l) && known(r),
+        EK::Call(_, _, a, Callee::Builtin(B::Float | B::F32)) => known(&a[0]),
+        _ => false,
+    }
+}
 /// The words of C text.
 fn words(t: &str) -> impl Iterator<Item = &str> {
     t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| !w.is_empty())
@@ -3056,7 +3066,11 @@ impl<'a> C<'a> {
                     }
                 }
                 let a = self.peek(l);
-                let b = self.peek(r);
+                let mut b = self.peek(r);
+                // gcc 12 and later make `0.0 - (double)n` in one expression -0.0 when n is 0
+                if *op == Op::Sub && matches!(e.ty, Ty::Float | Ty::F32) && known(l) {
+                    b = self.atom(&r.ty, &b);
+                }
                 if op.is_cmp() {
                     self.cmp(*op, &l.ty, &a, &b)
                 } else {
