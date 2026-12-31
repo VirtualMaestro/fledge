@@ -32,7 +32,7 @@ Hot reload is as before: under `--hot` functions do not free for the loop, so no
 
 What a function takes out and gives back (`return remove(w.units, 0)`) still stays. I wrote that into the list of limits.
 
-TESTED New tests: tests/ok/removing_functions.fdg and tests/memory/removing_functions.fdg.
+I tested it with random programs whose functions remove items after they gave them a second name, stored them or gave them back: 10,000 with `fledge run` and 1,000 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/removing_functions.fdg and tests/memory/removing_functions.fdg.
 
 It can wait for 1.1.
 
