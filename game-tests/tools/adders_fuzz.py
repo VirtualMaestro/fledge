@@ -13,7 +13,7 @@ enum E {
 	Two(U, [str])
 	In(E?)
 }
-struct W { q: [E], r: [E], hist: [[E]], us: [U], old: [U], o: [U?], p: [U?], g: [[int]], h: [[int]], last: E, best: U?, row: [int], cur: U, m: {int: U}, ms: {str: [int]}, mt: {str: str}, n: int }
+struct W { q: [E], r: [E], hist: [[E]], us: [U], old: [U], o: [U?], p: [U?], g: [[int]], h: [[int]], last: E, best: U?, row: [int], cur: U, m: {int: U}, ms: {str: [int]}, mu: {str: U}, mt: {str: str}, n: int }
 fn mu(i: int) -> U = U { id: i, name: $"unit {i}", tags: [i, i*3] }
 fn me(i: int) -> E = match i%6 {
 	0 => Non
@@ -93,6 +93,8 @@ fn hw(w: W) -> int {
 		 h = (h+k*31+hu(u)*17)%1000003 }
 	for k in keys(w.ms) { let a = w.ms[k]
 		 h = (h+hs(k)*31+hr(a)*13)%1000003 }
+	for k in keys(w.mu) { let u = w.mu[k]
+		 h = (h+hs(k)*31+hu(u)*19)%1000003 }
 	for k in keys(w.mt) { let t = w.mt[k]
 		 h = (h+hs(k)*31+hs(t)*11)%1000003 }
 	return (h*31+he(w.last)+ho(w.best)*3+hr(w.row)+hu(w.cur))%1000003
@@ -149,11 +151,11 @@ class P:
         ret = r.choice(['-> U ', '-> U ', '-> U ', '-> U? ', '-> [int] ', '-> [int] '])
         if ret == '-> [int] ':
             make = r.choice(['[i, 2]', '[i, i*3, 5]', 'map(range(0, i%5), k => k+i)', 'copy(w.row)', 'map(range(0, 1200), k => k%7)', 'range(0, i%4)'])
-            put = r.choice(['push(w.g, @)', 'push(w.g, @)', 'w.row = @', 'w.cur.tags = @', 'push(w.h, @)', 'w.us[0].tags = @', 'w.us[i%len(w.us)].tags = @', 'w.ms["k1"] = @', 'last(w).tags = @', 'if i%3 > 0 { push(w.g, @) }'])
+            put = r.choice(['push(w.g, @)', 'push(w.g, @)', 'w.row = @', 'w.cur.tags = @', 'push(w.h, @)', 'w.us[0].tags = @', 'w.us[i%len(w.us)].tags = @', 'w.ms["k1"] = @', 'w.ms[$"k{i%5}"] = @', 'w.ms[w.us[0].name] = @', 'last(w).tags = @', 'if i%3 > 0 { push(w.g, @) }'])
             change = [f'push({x}, i)', f'if len({x}) > 0 {{ {x}[0] = i }}', f'w.n = (w.n+len({x}))%1000003', f'w.n = (w.n+hr({x}))%1000003', f'if len({x}) > 2 {{ pop({x}) }}', f'w.row = {x}', f'push(w.h, {x})']
         else:
             make = r.choice(['mu(i)', 'mu(i)', 'mu(i)', 'U { id: i, name: "n", tags: [] }', 'U { id: i, name: $"n{i}", tags: range(0, i%5) }', 'U { id: i, name: w.cur.name, tags: [i] }', 'U { id: i, name: $"n{i}", tags: map(range(0, 1200), k => k%9) }', 'U { id: i, name: "s", tags: w.row }', 'op(i) ?? mu(3)'])
-            put = r.choice(['push(w.us, @)', 'push(w.us, @)', 'push(w.us, @)', 'push(w.old, @)', 'w.cur = @', 'w.cur = @', 'w.m[i%5] = @', 'w.m[i%5] = @', 'w.best = @', 'push(w.o, @)', 'w.us[i%len(w.us)] = @', 'w.last = Got(@)', 'if i%3 > 0 { push(w.us, @) }', 'let l = w.us\npush(l, @)', 'let l = i%2 == 0 ? w.us : w.old\npush(l, @)'])
+            put = r.choice(['push(w.us, @)', 'push(w.us, @)', 'push(w.us, @)', 'push(w.old, @)', 'w.cur = @', 'w.cur = @', 'w.m[i%5] = @', 'w.mu[$"u{i%5}"] = @', 'w.mu[w.cur.name] = @', 'w.best = @', 'push(w.o, @)', 'w.us[i%len(w.us)] = @', 'w.last = Got(@)', 'if i%3 > 0 { push(w.us, @) }', 'let l = w.us\npush(l, @)', 'let l = i%2 == 0 ? w.us : w.old\npush(l, @)'])
             change = [f'{x}.id += 1', f'{x}.name = $"now {{i}}"', f'push({x}.tags, i)', f'{x}.tags = [i, 8]', f'{x}.tags = w.row', f'w.n = (w.n+{x}.id)%1000003', f'w.n = (w.n+len({x}.name))%1000003', f'w.n = (w.n+hu({x}))%1000003', f'w.sel(', f'w.cur = {x}', f'push(w.old, {x})', f'w.row = {x}.tags']
             change = [c for c in change if c[-1] != '(']
         few = change[:-2] if ret == '-> [int] ' else change[:7]
@@ -234,7 +236,7 @@ class P:
         r.shuffle(body)
         if r.random() < .3: body.append(s.store(I))
         body += [I+'if len(w.us) > 9 { w.us = w.us[5..] }', I+'if len(w.us) < 2 { w.us = [mu(i), mu(i+1), mu(i+2)] }', I+'if len(w.old) > 9 { w.old = [] }', I+'if len(w.o) > 9 { w.o = [] }', I+'if len(w.p) > 9 { w.p = [] }', I+'if len(w.q) > 9 { w.q = [] }', I+'if len(w.r) > 9 { w.r = [] }', I+'if len(w.g) > 9 { w.g = w.g[5..] }', I+'if len(w.h) > 9 { w.h = [] }']
-        return HEAD + ''.join(fns) + 'fn main() {\n\tlet w = W { q: [], r: [], hist: [[], []], us: map(range(0, 5), k => mu(k)), old: [], o: [], p: [], g: [], h: [], last: Non, best: none, row: [], cur: mu(0), m: {}, ms: {}, mt: {}, n: 0 }\n\tfor i in 0..' + str(rounds) + ' {\n\t\tlet e = map(range(0, 40), k => [i, k+i, k, k*i%77])\n\t\tw.n = (w.n+hw(w)+len(e))%1000003\n' + '\n'.join(body) + '\n\t\tlet g = map(range(0, 40), k => [k, i, k+i, k*i%77])\n\t\tprint(hw(w), w.n+g[3][2]+len(g))\n\t}\n}\n'
+        return HEAD + ''.join(fns) + 'fn main() {\n\tlet w = W { q: [], r: [], hist: [[], []], us: map(range(0, 5), k => mu(k)), old: [], o: [], p: [], g: [], h: [], last: Non, best: none, row: [], cur: mu(0), m: {}, ms: {}, mu: {}, mt: {}, n: 0 }\n\tfor i in 0..' + str(rounds) + ' {\n\t\tlet e = map(range(0, 40), k => [i, k+i, k, k*i%77])\n\t\tw.n = (w.n+hw(w)+len(e))%1000003\n' + '\n'.join(body) + '\n\t\tlet g = map(range(0, 40), k => [k, i, k+i, k*i%77])\n\t\tprint(hw(w), w.n+g[3][2]+len(g))\n\t}\n}\n'
 
 
 MODE = sys.argv[4] if len(sys.argv) > 4 else 'run'

@@ -4,7 +4,7 @@ branch: fix-added-items
 base: main
 
 Hi Alex,
-almost every game has functions like these, a spawn, a timer, a node of a graph:
+almost every game has functions like these, a spawn, a timer, a cache of loaded files:
 
 ```
 fn spawn_at(w: World, x: int) -> Unit {
@@ -24,18 +24,18 @@ After the store u is a part of the data of w, as in `return w.units[len(w.units)
 - `born_let` lets a `return u` stand after the store in the same block;
 - for `Find` such a function gives back what is in the data of w (`Older::stored`). All the rest is as in fix-found-values: the caller may read it, change it and store it again, which makes the type shared.
 
-`w.by_id[id] = u` is fine too now: a number as key takes no memory. With a text as key it is as before.
+`w.by_id[id] = u` and `w.cache[key] = u` are fine too now, with a number or a text as key. Before, `born_let` left out every store into a map.
 
 A function that stores it only at times and returns it in both cases is not one of these.
 
-Peak memory of tests/memory/added_items.fdg, 1,000,000 frames with a unit, a timer and a map by id:
+Peak memory of tests/memory/added_items.fdg, 1,000,000 frames with a unit, a timer, a map by id and a cache by name:
 
 | | before | after |
 |---|---|---|
-| `build --release` | 245 MB | 2 MB |
-| `fledge run` | 321 MB | 18 MB |
+| `build --release` | 283 MB | 2 MB |
+| `fledge run` | 376 MB | 18 MB |
 
-It stands on #203 (fix-found-values), so please take that one first; only the last commit is new.
+It stands on #203 (fix-found-values), so please take that one first; only the last two commits are new.
 
 TESTED New tests: tests/ok/added_items.fdg and tests/memory/added_items.fdg.
 

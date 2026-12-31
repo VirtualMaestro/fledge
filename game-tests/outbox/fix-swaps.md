@@ -1,4 +1,4 @@
-# Loops that free: a swap of two places no longer stops the freeing of that type
+# Loops that free: a swap, or an item that moves with `pop`, no longer stops the freeing of that type
 
 branch: fix-swaps
 base: main
@@ -25,7 +25,18 @@ But after these lines each value has one place, as before. `Swaps` in src/own.rs
 - the stores of a swap free nothing, since nothing is replaced for good;
 - `a[k] = a[len(a)-1]` frees what was at k, and the `pop` after it frees nothing, because the last item is at k now.
 
-Also with `let last = len(a)-1` just before. If x is stored once more after the swap, that store makes the type shared, as it does now.
+Also with `let last = len(a)-1` just before.
+
+The second commit does the same for the other way to write it, which every `take` of a heap has:
+
+```
+let top = h[0]
+let last = pop(h)
+if len(h) > 0 { h[0] = last }
+```
+
+What `pop` or `remove` takes out has no place, and the one store gives it one. So that store makes no type shared either. One store in each branch of an `if` or `match` is fine; with a second store on the same way, or one in a loop, it is as before.
+ If the x of a swap is stored once more after it, that store makes the type shared, as it does now.
 
 Peak memory of tests/memory/swaps.fdg, 1,000,000 frames with a heap, the `pop` form and two buffers:
 
@@ -34,9 +45,16 @@ Peak memory of tests/memory/swaps.fdg, 1,000,000 frames with a heap, the `pop` f
 | `build --release` | 120 MB | 2 MB |
 | `fledge run` | 134 MB | 18 MB |
 
-It stands on fix-same-array, so please take that one first; only the last commit is new.
+and of tests/memory/taken_items.fdg, with a heap and a pool:
 
-I tested it with random programs that swap items, arrays, options and enums, and many lines that only look like a swap: 16,000 with `fledge run` and 2,000 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/swaps.fdg and tests/memory/swaps.fdg.
+| | before | after |
+|---|---|---|
+| `build --release` | 66 MB | 2 MB |
+| `fledge run` | 81 MB | 18 MB |
+
+It stands on fix-same-array, so please take that one first; only the last two commits are new. In src/own.rs it conflicts by text with #203 and #206; I will bring them together when one of them is in.
+
+I tested it with random programs that swap items, arrays, options and enums, and many lines that only look like a swap: 16,000 with `fledge run` and 2,000 release builds under ASan, and 16,000 and 1,000 more where `pop` moves items. All give the same as `--interpret`. New tests: swaps.fdg and taken_items.fdg, both in tests/ok and tests/memory.
 
 It can wait for 1.1.
 
