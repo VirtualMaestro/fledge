@@ -540,7 +540,7 @@ const ONE_FILE: &str = "#define TN_ONE
 /// `lib`: a library for C hosts (src/export.rs): no `main`, and a unit with the exported functions.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool, lib: Option<(&crate::export::Lib, &str)>) -> Units {
-    let (mut facts, names, starts) = (Facts::new(p).closed_calls(p, lib.is_none()), names(p), starts(p));
+    let (mut facts, names, starts) = (Facts::new(p).removers(p).closed_calls(p, lib.is_none()), names(p), starts(p));
     // one for each thread: functions and units are made on all cores for a large program
     let closed = lib.is_none() && dbg.is_none() && !trace && p.attrs.is_empty() && p.native.js.is_empty() && p.funcs.len() < 512;
     let direct = if closed { single_targets(p) } else { Default::default() };
