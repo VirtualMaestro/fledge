@@ -1,10 +1,28 @@
 #!/usr/bin/env python3
 """moves_fuzz.py COMPILER FROM TO [run|release|asan]: swaps of two places, `a[k] = a[len(a)-1]` with `pop(a)`, and some that only
-look so, and values that a `pop` or `remove` takes out and a store (or two, or one in a branch) takes over, in functions and loops, next to stores of the same types and removals.
+look so, and values that a `pop` or `remove` takes out and a store (or two, or one in a branch) takes over, and items that go back to a place where another array may be by then, in functions and loops, next to stores of the same types and removals.
 The output must be that of --interpret. SHOW=1 prints the program FROM, ROUNDS its rounds."""
 import concurrent.futures as cf, os, random, resource, subprocess, sys, tempfile
 C, A, B = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
-HEAD = """struct U { id: int, name: str, tags: [int] }
+FEW = float(os.environ.get('FEW', '.3'))
+BACK = float(os.environ.get('BACK', '.2'))
+HEAD = """struct Tu { a: [U], b: [U] }
+struct Tg { a: [[int]], b: [[int]] }
+fn putTu(t: Tu, w: W, i: int) {
+	if i%2 == 0 { t.a = w.us } else { t.b = [mu(i), mu(i+1)] }
+}
+fn putTg(t: Tg, w: W, i: int) {
+	if i%2 == 0 { t.a = w.g } else { t.b = [[i], [i, 2]] }
+}
+fn freshTu(t: Tu, w: W, i: int) -> int {
+	putTu(t, w, i)
+	return i%2
+}
+fn freshTg(t: Tg, w: W, i: int) -> int {
+	putTg(t, w, i)
+	return i%2
+}
+struct U { id: int, name: str, tags: [int] }
 enum E {
 	Non
 	Say(str)
@@ -13,7 +31,7 @@ enum E {
 	Two(U, [str])
 	In(E?)
 }
-struct W { q: [E], r: [E], hist: [[E]], us: [U], old: [U], o: [U?], p: [U?], g: [[int]], h: [[int]], last: E, best: U?, row: [int], cur: U, m: {int: U}, ms: {str: [int]}, mt: {str: str}, n: int }
+struct W { q: [E], r: [E], hist: [[E]], us: [U], old: [U], o: [U?], p: [U?], g: [[int]], h: [[int]], last: E, best: U?, row: [int], cur: U, m: {int: U}, ms: {str: [int]}, mt: {str: str}, tu: Tu, tg: Tg, n: int }
 fn mu(i: int) -> U = U { id: i, name: $"unit {i}", tags: [i, i*3] }
 fn me(i: int) -> E = match i%6 {
 	0 => Non
@@ -93,6 +111,10 @@ fn hw(w: W) -> int {
 		 h = (h+k*31+hu(u)*17)%1000003 }
 	for k in keys(w.ms) { let a = w.ms[k]
 		 h = (h+hs(k)*31+hr(a)*13)%1000003 }
+	for u in w.tu.a { h = (h*31+hu(u))%1000003 }
+	for u in w.tu.b { h = (h*31+hu(u))%1000003 }
+	for a in w.tg.a { h = (h*31+hr(a))%1000003 }
+	for a in w.tg.b { h = (h*31+hr(a))%1000003 }
 	for k in keys(w.mt) { let t = w.mt[k]
 		 h = (h+hs(k)*31+hs(t)*11)%1000003 }
 	return (h*31+he(w.last)+ho(w.best)*3+hr(w.row)+hu(w.cur))%1000003
@@ -143,6 +165,40 @@ class P:
     def store(s, ind):
         r = s.r
         return ind + r.choice(['push(w.us, mu(i))', 'push(w.us, mu(i))', 'w.cur = mu(i)', 'push(w.g, [i, i+1])', 'push(w.g, map(range(0, i%4), k => k*i))', 'w.m[i%5] = mu(i)', 'w.m[i%7] = mu(i+1)', 'w.ms[$"k{i%5}"] = [i, 3]', 'w.mt[$"k{i%6}"] = $"text {i}"', 'push(w.q, me(i))', 'push(w.o, mu(i))', 'push(w.old, mu(i))', 'w.last = me(i)', 'w.best = mu(i)', (lambda z: f'let {z} = mu(i)\n{ind}push(w.us, {z})\n{ind}{z}.id += 2')(s.v()), 'if len(w.us) > 1 { w.cur = w.us[i%len(w.us)] }', 'if len(w.us) > 1 { w.us[0] = mu(i) }', 'if len(w.us) > 1 { push(w.old, w.us[0]) }'])
+    # an item goes back into the array at the same place, where another one may be by then
+    def back(s, ind, of=None):
+        r = s.r
+        t, x, out = s.v(), s.v(), []
+        u = r.random() < .7 if of is None else of
+        A, B, mk = ('w.us', 'w.old', 'mu(i%s)') if u else ('w.g', 'w.h', '[i%s, 7]')
+        ty = 'Tu' if u else 'Tg'
+        def arr(): return r.choice([A, A, B, '['+', '.join(mk % ('+'+str(k)) for k in range(3))+']', f'copy({A})'])
+        k = r.random() if of is None else 2
+        lit = lambda: f'{ty} {{ a: {arr()}, b: {arr()} }}'
+        if k < .5: out.append(f'let {t} = {lit()}')
+        elif k < .75: out.append(f'let {t} = i%2 == 0 ? {"w.tu" if u else "w.tg"} : {lit()}')
+        elif k == 2: t = 't'
+        else: t = 'w.tu' if u else 'w.tg'
+        f, g = r.choice([('a', 'b'), ('b', 'a')])
+        q = f'{t}.{f}'
+        need = f'len({q}) > 1 && len({A}) > 1 && len({B}) > 1 && len({t}.{g}) > 1'
+        ix = lambda: r.choice(['0', '1', 'i%2', f'len({q})-1'])
+        change = lambda: r.choice([f'{q} = {t}.{g}', f'{q} = {t}.{g}', f'{q} = {A}', f'{q} = {B}', f'{q} = copy({q})', f'{t}.{g} = {q}', f'put{ty}({t}, w, i)', s.store(''), f'{A} = {q}', f'w.n += len({q})'])
+        body = []
+        z = r.random()
+        if z < .7:
+            body.append(f'let {x} = {q}[{ix()}]')
+            for _ in range(r.randint(0, 2)): body.append(change())
+            st = f'{q}[{ix()}] = {x}'
+            y = r.random()
+            if y < .6: body.append(st)
+            elif y < .8: body += [f'if i%3 > 0 {{', '\t'+st, '}']
+            else: body += ['for z in 0..2 {', '\t'+st, '\t'+change(), '}']
+        elif z < .85: body += [f'for {x} in {q} {{', '\t'+change(), f'\tif len({q}) > 1 {{ {q}[{ix()}] = {x} }}', '}']
+        else: body.append(f'{q}[{r.choice([ix(), f"fresh{ty}({t}, w, i)"])}] = {q}[{r.choice([ix(), f"fresh{ty}({t}, w, i)"])}]')
+        if r.random() < .3: body.append(change())
+        b = out + [f'if {need} {{'] + ['\t'+o for o in body] + ['}']
+        return [ind+o for o in ['if i >= 0 {'] + ['\t'+o for o in b] + ['}']]
     # a value that a pop takes out, and what takes it over
     def move(s, ind):
         r = s.r
@@ -190,6 +246,7 @@ class P:
     # a swap, or something near to one: the lines of a block
     def swap(s, ind):
         r = s.r
+        if r.random() < BACK: return s.back(ind)
         if r.random() < .65: return s.move(ind)
         q, x, c, out = r.random(), s.v(), [], []
         def idx(a): return r.choice([f'i%len({a})', '0', f'len({a})-1', f'(i+1)%len({a})', '1'])
@@ -330,10 +387,25 @@ class P:
                 h = s.v()
                 c = f'if len(w.us) > 1 {{\n{I}let {h} = w.us[{r.choice(["0", "i%len(w.us)", "len(w.us)-1"])}]\n{I}{c}\n{I}{s.use(h, "U")}\n{I}}}'
             body.append(I+c)
+        # few statements: more of these loops free
+        if r.random() < FEW:
+            fns, body = [], []
+            for n in range(r.randint(1, 2)):
+                if r.random() < .5: body.append('\n'.join(s.back(I)))
+                else:
+                    u = r.random() < .7
+                    ty, two = ('Tu', '[mu(i), mu(i+1)]') if u else ('Tg', '[[i], [i, 5]]')
+                    old, more = ('w.us', 'w.old') if u else ('w.g', 'w.h')
+                    fns.append(f'fn g{n}(t: {ty}, w: W, i: int) {{\n' + '\n'.join(s.back('\t', u)) + '\n}\n')
+                    c = r.choice([f'{ty} {{ a: {two}, b: {old} }}', f'{ty} {{ a: {old}, b: {two} }}', f'{ty} {{ a: {two}, b: {more} }}', 'w.tu' if u else 'w.tg', f'i%2 == 0 ? {"w.tu" if u else "w.tg"} : {ty} {{ a: {two}, b: {two} }}'])
+                    y = s.v()
+                    body.append(f'{I}let {y} = {c}\n{I}g{n}({y}, w, i)')
+            if r.random() < .4: body.append(s.store(I))
+            body.append(f'{I}if len(w.g) < 2 {{ w.g = [[i, 1], [i, 2]] }}\n{I}if len(w.old) < 2 {{ w.old = [mu(i), mu(i+9)] }}\n{I}if len(w.h) < 2 {{ w.h = [[i], [i, 4, 5]] }}')
         r.shuffle(body)
         if r.random() < .3: body.append(s.store(I))
         body += [I+'if len(w.us) > 9 { w.us = w.us[5..] }', I+'if len(w.us) < 2 { w.us = [mu(i), mu(i+1), mu(i+2)] }', I+'if len(w.old) > 9 { w.old = [] }', I+'if len(w.o) > 9 { w.o = [] }', I+'if len(w.p) > 9 { w.p = [] }', I+'if len(w.q) > 9 { w.q = [] }', I+'if len(w.r) > 9 { w.r = [] }', I+'if len(w.g) > 9 { w.g = w.g[5..] }', I+'if len(w.h) > 9 { w.h = [] }']
-        return HEAD + ''.join(fns) + 'fn main() {\n\tlet w = W { q: [], r: [], hist: [[], []], us: map(range(0, 5), k => mu(k)), old: [], o: [], p: [], g: [], h: [], last: Non, best: none, row: [], cur: mu(0), m: {}, ms: {}, mt: {}, n: 0 }\n\tfor i in 0..' + str(rounds) + ' {\n\t\tlet e = map(range(0, 40), k => [i, k+i, k, k*i%77])\n\t\tw.n = (w.n+hw(w)+len(e))%1000003\n' + '\n'.join(body) + '\n\t\tlet g = map(range(0, 40), k => [k, i, k+i, k*i%77])\n\t\tprint(hw(w), w.n+g[3][2]+len(g))\n\t}\n}\n'
+        return HEAD + ''.join(fns) + 'fn main() {\n\tlet w = W { q: [], r: [], hist: [[], []], us: map(range(0, 5), k => mu(k)), old: [], o: [], p: [], g: [], h: [], last: Non, best: none, row: [], cur: mu(0), m: {}, ms: {}, mt: {}, tu: Tu { a: [mu(1), mu(2)], b: [mu(3), mu(4)] }, tg: Tg { a: [[1], [2]], b: [[3], [4]] }, n: 0 }\n\tfor i in 0..' + str(rounds) + ' {\n\t\tlet e = map(range(0, 40), k => [i, k+i, k, k*i%77])\n\t\tw.n = (w.n+hw(w)+len(e))%1000003\n' + '\n'.join(body) + '\n\t\tlet g = map(range(0, 40), k => [k, i, k+i, k*i%77])\n\t\tprint(hw(w), w.n+g[3][2]+len(g))\n\t}\n}\n'
 
 
 MODE = sys.argv[4] if len(sys.argv) > 4 else 'run'
