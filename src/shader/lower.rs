@@ -1658,7 +1658,9 @@ impl Lower<'_> {
             (G::V(S::I, 1), G::V(S::U, 1)) if matches!(op, Op::Shl | Op::Shr) => {
                 // int(x) of the CPU stops where a u32 is too large for an int. 6 bits: the int may become a long
                 let mut x = take(&mut b);
-                if !is_int(&x) {
+                if let EK::Int(v) = &mut x.k {
+                    *v &= 63;
+                } else if !is_int(&x) {
                     x = self.call("shader_low_63_u32".into(), x.sp, vec![x]);
                 }
                 b = mk(EK::Call("int".into(), x.sp, vec![x], Callee::Unresolved), sp);
@@ -2759,9 +2761,9 @@ impl Lower<'_> {
             },
             Fk::Select => {
                 let c = ts[2].clone();
-                // a literal next to a 64-bit integer is one
+                // a literal next to a 64-bit integer or a u32 is one
                 for (i, j) in [(0, 1), (1, 0)] {
-                    if is_int(&args[i]) && ts[j].kind().is_some_and(S::wide) {
+                    if is_int(&args[i]) && (ts[j] == U1 || ts[j].kind().is_some_and(S::wide)) {
                         ts[i] = ts[j].clone();
                     }
                 }
