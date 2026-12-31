@@ -1,5 +1,5 @@
 // A function that replaces long texts of its caller in a loop, called again and again: the texts of the last call are
-// freed by the next one, and what the caller's round holds stays right. It kept two more texts after each call before
+// freed by the next one, and what the caller's round holds stays right. Before, all of them stayed
 struct Part {
 	text: str
 	n: int

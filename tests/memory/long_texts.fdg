@@ -35,6 +35,21 @@ fn whole(o: Out, size: int) -> long {
 	return h
 }
 
+fn first(s: str) -> int = s[0]+len(s)%3
+
+// a variable that is older than the round, and whose value is used
+fn last(o: Out) -> int {
+	let base = long(9000)
+	var last = "x"
+	var h = 0
+	for i in 0..20000 {
+		o.text = str(i)
+		h = (h+first(last))%1000003
+		last = base+str(i)
+	}
+	return h+len(last)
+}
+
 fn main() {
 	let n = int("30000")
 	let o = Out { text: "", parts: ["", ""], by: {"log": "", "last": ""} }
@@ -50,4 +65,12 @@ fn main() {
 	var h: long = 0
 	for size in [4091, 4092, 4093, 65531, 65532, 65533, 100000] { h += whole(o, size) }
 	print(h, tail(o.parts[0]), tail(o.parts[1]), len(o.by["last"]))
+	print(last(o))
+	let key = long(9000)
+	for i in 0..20000 {
+		o.by[key+str(i)] = "x"
+		h += len(o.by)
+		remove(o.by, key+str(i))
+	}
+	print(h)
 }
