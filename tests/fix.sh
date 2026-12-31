@@ -489,6 +489,18 @@ bad_file 'struct P {\n    a: f32\n    next: P\n}\n@compute(1)\nfn cs(ps: [P], ou
 printf 'struct N {\n    a: int\n    next: N?\n    same: N\n}\n@fragment\nfn fs(@builtin(position) p: vec4) -> vec4 {\n    return p\n}\nfn main() {\n}\n' > n.fdg
 out=$("$fledge" check n.fdg 2>&1)
 [ "$out" = '{"ok":true}' ] || { echo "FAIL a struct that holds itself next to a shader: $out"; bad=1; }
+# more than 2000 instances, and a chain of 60 functions with a short way to its middle: right, no type gets larger
+{
+    for k in $(seq 0 39); do printf 'struct Q%d {\n    n: int\n}\n' $k; done
+    for k in $(seq 0 50); do printf 'fn u%d[T](x: T) -> int {\n    return len([x]) * %d\n}\n' $k $k; done
+    printf 'fn w0[T](x: T) -> int {\n    return mid(x) + w1(x)\n}\nfn mid[T](x: T) -> int {\n    return w30(x)\n}\nfn w60[T](x: T) -> int {\n    return 1\n}\n'
+    for k in $(seq 1 59); do printf 'fn w%d[T](x: T) -> int {\n    return w%d(x) + 1\n}\n' $k $((k + 1)); done
+    printf 'fn main() {\n    var n = 0\n'
+    for q in $(seq 0 39); do printf '    let q%d = Q%d { n: 1 }\n' $q $q; for k in $(seq 0 50); do printf '    n += u%d(q%d)\n' $k $q; done; done
+    printf '    print(n, w0(1))\n}\n'
+} > n.fdg
+out=$("$fledge" run n.fdg 2>&1)
+[ "$out" = '51000 91' ] || { echo "FAIL generics with many instances: $(echo "$out" | head -c 300)"; bad=1; }
 # also when each of them makes two, or types of twice the size: the first one ends it
 bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1) + f({1: x}, n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
 bad_file 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f[A, B](x: A, y: B, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f(P { a: x, b: y }, P { a: y, b: x }, n - 1)\n}\nfn main() {\n    print(f(1, "a", 3))\n}' FDG0016 'calls itself with ever larger types'

@@ -125,6 +125,8 @@ pub struct Checker<'a> {
     /// how many instances led to the one being checked, and struct instances being made inside each other
     depth: usize,
     sdepth: usize,
+    /// letters of the longest list of type arguments of a function, see generic::MANY
+    longest: usize,
     /// may new enums for `T?` and `T!E` be made now; not while functions are checked in parallel
     grow: bool,
     /// module-level variables by name: their number in `Prog::globals`
@@ -607,6 +609,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         nfuncs: p.funcs.len(),
         depth: 0,
         sdepth: 0,
+        longest: 0,
         grow: true,
         warns: vec![],
         f32_at: None,

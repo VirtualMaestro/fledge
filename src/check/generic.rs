@@ -29,7 +29,8 @@ const DEEP: usize = 40;
 /// So is a generic whose types have names with more letters than this: `f(Pair { a: x, b: x })` doubles them each time.
 const LONG: usize = 1000000;
 /// With more instances than this the last one made is checked next, and not the first: a generic that makes several more
-/// each time has 2^40 of them before the first one is DEEP.
+/// each time has 2^40 of them before the first one is DEEP. In that order a generic that ends can be DEEP too, by a longer
+/// way than the first one: it is an error only when its types have longer names than those of the first MANY.
 const MANY: usize = 2000;
 const LARGER: &str = " with ever larger types";
 
@@ -347,7 +348,11 @@ impl<'a> Checker<'a> {
         let g = self.gen.clone();
         let (tps, f) = &g.funcs[t];
         let name = args.iter().map(|t| self.name(t)).collect::<Vec<_>>().join(", ");
-        if self.depth >= DEEP || name.len() > LONG {
+        let many = self.finst.len() > MANY;
+        if !many {
+            self.longest = self.longest.max(name.len().min(1000));
+        }
+        if self.depth >= DEEP && (!many || name.len() > self.longest) || name.len() > LONG {
             self.err("FDG0016", sp, format!("`{}` calls itself{LARGER}, here {}[{}]; generics are made for each type, so this never ends", f.name, f.name, cut(name)));
             return None;
         }
