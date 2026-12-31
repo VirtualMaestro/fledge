@@ -916,8 +916,6 @@ impl Lower<'_> {
         }
     }
     fn ints_long(&mut self, e: &mut Expr) {
-        // only for a computed constant: the steps that a program does with ints otherwise
-        let all = self.has_const(e);
         match &mut e.k {
             EK::Int(_) => {}
             EK::Bin(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem), a, b) if !is_int(a) || !is_int(b) => {
@@ -929,7 +927,7 @@ impl Lower<'_> {
                     *e = self.call("shader_i64".into(), x.sp, vec![x]);
                 }
             }
-            EK::Bin(op @ (Op::Shl | Op::Shr), a, _) if all => {
+            EK::Bin(op @ (Op::Shl | Op::Shr), a, _) => {
                 let wraps = *op == Op::Shl;
                 self.long_item(a);
                 if wraps {
@@ -937,12 +935,12 @@ impl Lower<'_> {
                     *e = self.call("shader_i64".into(), x.sp, vec![x]);
                 }
             }
-            EK::Bin(Op::BitAnd | Op::BitOr | Op::BitXor, a, b) if all => {
+            EK::Bin(Op::BitAnd | Op::BitOr | Op::BitXor, a, b) => {
                 self.long_item(a);
                 self.long_item(b);
             }
-            EK::Inv(a) if all => self.long_item(a),
-            EK::Call(n, _, a, _) if all => {
+            EK::Inv(a) => self.long_item(a),
+            EK::Call(n, _, a, _) if matches!(n.as_str(), "min" | "max" | "abs") => {
                 let wraps = n == "abs";
                 a.iter_mut().for_each(|x| self.long_item(x));
                 if wraps {
