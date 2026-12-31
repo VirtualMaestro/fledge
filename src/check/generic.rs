@@ -20,36 +20,17 @@ pub struct Inst {
     /// of a function: parameter and result types
     pub ps: Vec<Ty>,
     pub ret: Ty,
-    pub growth: Growth,
+    /// how many instances led to this one
+    pub depth: usize,
 }
 
-/// How far instances led to larger ones: a generic that never ends makes ever larger types, and one that ends may still
-/// have many instances inside each other, such as a long chain of calls or the orders of five types.
-#[derive(Clone, Copy, Default)]
-pub struct Growth {
-    /// how often a list of type arguments was longer than all before it
-    pub times: usize,
-    /// the longest one, in letters
-    longest: usize,
-    /// of structs: how many are inside each other
-    nested: usize,
-}
-impl Growth {
-    /// One more instance, whose type arguments have names of n letters together. None: too much.
-    fn next(self, n: usize) -> Option<Growth> {
-        let g = Growth { times: self.times + (n > self.longest) as usize, longest: self.longest.max(n), nested: self.nested + 1 };
-        (g.times <= DEEP && (g.times <= FIRST || n <= LONG)).then_some(g)
-    }
-}
-/// Types that grew more often than this grow for ever.
+/// More instances inside each other than this is a generic that calls itself with ever larger types.
 const DEEP: usize = 40;
-/// So do types with longer names than this: `f(Pair { a: x, b: x })` doubles them with each instance.
-const LONG: usize = 20000;
-/// From this growth on the last instance made is checked next, so that one with ever larger types is found after a few
-/// of them, also when each makes several more.
-const FIRST: usize = 4;
-/// Structs are resolved by recursion: not more of them inside each other than this.
-const NESTED: usize = 500;
+/// So is a generic whose types have names with more letters than this: `f(Pair { a: x, b: x })` doubles them each time.
+const LONG: usize = 1000000;
+/// With more instances than this the last one made is checked next, and not the first: a generic that makes several more
+/// each time has 2^40 of them before the first one is DEEP.
+const MANY: usize = 2000;
 const LARGER: &str = " with ever larger types";
 
 /// Type names for a message, not more than fits a line.
@@ -366,10 +347,10 @@ impl<'a> Checker<'a> {
         let g = self.gen.clone();
         let (tps, f) = &g.funcs[t];
         let name = args.iter().map(|t| self.name(t)).collect::<Vec<_>>().join(", ");
-        let Some(growth) = self.growth.next(name.len()) else {
+        if self.depth >= DEEP || name.len() > LONG {
             self.err("FDG0016", sp, format!("`{}` calls itself{LARGER}, here {}[{}]; generics are made for each type, so this never ends", f.name, f.name, cut(name)));
             return None;
-        };
+        }
         let home = self.files.at(f.sp.s);
         let n = self.errs.len();
         let (ps, ret) = self.within(home, Self::env(tps, &args), |c| (f.params.iter().map(|p| c.ty(&p.2)).collect::<Vec<_>>(), f.ret.as_ref().map_or(Ty::Void, |r| c.ty(r))));
@@ -379,11 +360,11 @@ impl<'a> Checker<'a> {
             for d in &mut self.errs[n..] {
                 d.span = sp;
                 d.fix = None;
-                d.msg += &format!(", in the types of {}[{}]", f.name, shown.join(", "));
+                d.msg += &format!(", in the types of {}[{}]", f.name, cut(shown.join(", ")));
             }
             return None;
         }
-        let inst = Inst { t, args, idx: self.nfuncs + self.finst.len(), ps, ret, growth };
+        let inst = Inst { t, args, idx: self.nfuncs + self.finst.len(), ps, ret, depth: self.depth + 1 };
         self.finst.push(inst.clone());
         Some(inst)
     }
@@ -395,27 +376,27 @@ impl<'a> Checker<'a> {
         let g = self.gen.clone();
         let (tps, s) = &g.structs[t];
         let shown = args.iter().map(|t| self.name(t)).collect::<Vec<_>>().join(", ");
-        if self.sgrowth.nested > 0 && self.errs.iter().any(|d| d.msg.contains(LARGER)) {
+        if self.sdepth > 0 && self.errs.iter().any(|d| d.msg.contains(LARGER)) {
             return Ty::Err; // the first one says it
         }
-        let Some(growth) = self.sgrowth.next(shown.len()).filter(|g| g.nested <= NESTED) else {
+        if self.sdepth >= DEEP || shown.len() > LONG {
             self.err("FDG0016", sp, format!("struct `{}` holds itself{LARGER}; generics are made for each type, so this never ends", s.name));
             return Ty::Err;
-        };
+        }
         let home = self.files.at(s.sp.s);
         let idx = self.structs.len();
         self.structs.push((format!("{}[{shown}]", s.name), vec![], s.by_value));
         self.homes.0.push(home);
-        self.sinst.push(Inst { t, args: args.clone(), idx, ps: vec![], ret: Ty::Void, growth });
-        let before = std::mem::replace(&mut self.sgrowth, growth);
+        self.sinst.push(Inst { t, args: args.clone(), idx, ps: vec![], ret: Ty::Void, depth: 0 });
+        self.sdepth += 1;
         let fields: Vec<(String, Ty)> = self.within(home, Self::env(tps, &args), |c| s.fields.iter().map(|(n, _, te)| (n.clone(), c.stored(te))).collect());
-        self.sgrowth = before;
+        self.sdepth -= 1;
         if s.by_value {
             let name = self.structs[idx].0.clone();
             self.value_fields(&name, &fields, &vec![sp; fields.len()]);
         }
         self.structs[idx].1 = fields;
-        if s.by_value {
+        if s.by_value && !self.errs.iter().any(|d| d.msg.contains(LARGER)) {
             self.value_ends(idx, &[sp]);
         }
         Ty::Struct(idx)
@@ -690,7 +671,7 @@ impl<'a> Checker<'a> {
         let errs = take(&mut self.errs);
         let at = self.at;
         let state = (take(&mut self.locals), take(&mut self.unwrapped), take(&mut self.ranges), take(&mut self.narrowed), take(&mut self.scopes), take(&mut self.tenv), take(&mut self.tps), self.ret.clone());
-        let flags = (self.loops, self.in_main, self.top, self.funs, self.fence, self.growth, self.sgrowth, self.grow, self.f32_at);
+        let flags = (self.loops, self.in_main, self.top, self.funs, self.fence, self.depth, self.sdepth, self.grow, self.f32_at);
         f(self);
         let new = std::mem::replace(&mut self.errs, errs);
         self.structs.truncate(lens.0);
@@ -703,7 +684,7 @@ impl<'a> Checker<'a> {
         self.needs.truncate(lens.7);
         self.warns.truncate(lens.8);
         (self.locals, self.unwrapped, self.ranges, self.narrowed, self.scopes, self.tenv, self.tps, self.ret) = state;
-        (self.loops, self.in_main, self.top, self.funs, self.fence, self.growth, self.sgrowth, self.grow, self.f32_at) = flags;
+        (self.loops, self.in_main, self.top, self.funs, self.fence, self.depth, self.sdepth, self.grow, self.f32_at) = flags;
         self.enter_file(at);
         new
     }
@@ -759,13 +740,13 @@ impl<'a> Checker<'a> {
                 next += 1;
                 continue;
             }
-            // in the order in which they were made; from FIRST on the last one, see there
-            let k = (next + 1..made.len()).rev().take_while(|k| self.finst[*k].growth.times > FIRST).find(|k| made[*k].is_none()).unwrap_or(next);
+            // in the order in which they were made, but see MANY
+            let k = if made.len() > MANY { (next..made.len()).rev().find(|k| made[*k].is_none()).unwrap() } else { next };
             let i = self.finst[k].clone();
             let (tps, tf) = &g.funcs[i.t];
             let mut f = tf.clone();
-            if larger && i.growth.times > FIRST {
-                made[k] = Some(f); // there is an error already, and these may double without end
+            if larger {
+                made[k] = Some(f); // there is an error already, and the rest may double without end
                 continue;
             }
             let shown: Vec<String> = i.args.iter().map(|t| self.name(t)).collect();
@@ -773,11 +754,11 @@ impl<'a> Checker<'a> {
             f.ret_ty = i.ret.clone();
             f.nparams = i.ps.len();
             f.locals = i.ps.clone();
-            self.growth = i.growth;
+            self.depth = i.depth;
             let n = self.errs.len();
             let home = self.files.at(f.sp.s);
             self.within(home, Self::env(tps, &i.args), |c| c.func(&mut f));
-            self.growth = Growth::default();
+            self.depth = 0;
             // an error in an instance that the generic function itself does not have: show the types
             let new = self.errs.split_off(n);
             larger |= new.iter().any(|d| d.msg.contains(LARGER));

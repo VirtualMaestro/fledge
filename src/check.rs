@@ -123,8 +123,8 @@ pub struct Checker<'a> {
     /// functions written in the program; instances come after them
     nfuncs: usize,
     /// how many instances led to the one being checked, and struct instances being made inside each other
-    growth: generic::Growth,
-    sgrowth: generic::Growth,
+    depth: usize,
+    sdepth: usize,
     /// may new enums for `T?` and `T!E` be made now; not while functions are checked in parallel
     grow: bool,
     /// module-level variables by name: their number in `Prog::globals`
@@ -605,8 +605,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         finst: vec![],
         sinst: vec![],
         nfuncs: p.funcs.len(),
-        growth: Default::default(),
-        sgrowth: Default::default(),
+        depth: 0,
+        sdepth: 0,
         grow: true,
         warns: vec![],
         f32_at: None,
