@@ -14,7 +14,7 @@ w.near = a[..3]
 
 Any of these in a frame, also in a function that the frame calls, made the whole loop no keep loop, so all that a frame made stayed until the end. The items were there before the round, but this was known only for `w.near = filter(..)` itself, not for a copy in a variable. `sort_by` was not in the list of uses that are fine, and neither was `map(w.ids, k => w.units[k])`.
 
-It stands on fix-found-values and fix-event-queues, so please take those first; only the last commit is new. What it does in src/own.rs:
+It stands on fix-found-values and fix-event-queues, so please take those first; the commits about copies are new. What it does in src/own.rs:
 
 - `gathered`: an array that is new while its items are not. Besides `copy`, `filter` and slices, it knows `map` whose function gives a place: `map(ids, i => w.units[i])`, `map(kids, k => k.unit)`.
 - `let a = copy(w.units)` with one store later in the same block is made in the arena of this store, as `let b = [..]` already is. So `push(a, unit(i))` goes there too, and an item of `a` counts as older: `u.target = a[0]`.
@@ -42,7 +42,7 @@ Bytes that stay per frame, release build, in small loops with one text of 32 byt
 
 The last one keeps the new unit, because its type is shared now.
 
-I tested it with random programs that make such copies, change them before and after the store, store them in loops, branches and functions: 20,000 with `fledge run` and 2,000 release builds under ASan, all the same as `--interpret`.
+I tested it with random programs that make such copies, change them before and after the store, store them in loops, branches and functions: 13,000 with `fledge run` and 1,000 release builds under ASan, all the same as `--interpret`.
 
 It touches the same lines of src/own.rs as #200 and #204 (`only_used` has one more argument). When one of them is in, I bring this branch up to date.
 
