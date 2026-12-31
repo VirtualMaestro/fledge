@@ -3484,7 +3484,7 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
         }
     }
-    if given(f, v) {
+    if handed(f, v) {
         // nothing is stored into it: that would go to the arena of the caller, before the value does
         let mut stores = vec![];
         collect(&f.body, &mut stores);
@@ -3504,7 +3504,7 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
     stores.iter().filter(|(_, place, whole, ..)| !*whole && root(place) == Some(v)).all(|(.., value, _, _)| new(value))
 }
 /// Is v a parameter that this function stores as it is, of a copy of the function whose callers give it new values (`give`)?
-fn given(f: &Func, v: usize) -> bool {
+fn handed(f: &Func, v: usize) -> bool {
     v < f.nparams && f.has & has::GIVEN != 0
 }
 /// Does the block of statement `at` end with a `return`, and does nothing between them use variable v? `b.slots[i] = x`,
@@ -3517,7 +3517,7 @@ fn leaves_after(b: &[Stmt], v: usize, at: &Stmt) -> bool {
 }
 /// Does a copy of `f` that has `has::GIVEN` give each of these parameters one place, and use none of them after it?
 pub(crate) fn takes_over(p: &Prog, values: &Vals, f: &Func, params: &BTreeSet<usize>) -> bool {
-    params.iter().all(|v| given(f, *v) && moves_out(p, values, f, *v, 0))
+    params.iter().all(|v| handed(f, *v) && moves_out(p, values, f, *v, 0))
 }
 /// Is argument `e` of a call in statement `s` of `f` a new value that nothing uses after the call: `give(bag, item(i))`, or
 /// `give(bag, x)` as the last use of x?
@@ -3550,7 +3550,7 @@ fn moves_out(p: &Prog, values: &Vals, f: &Func, v: usize, depth: usize) -> bool 
     }
     let mut sites = vec![];
     find(&f.body, v, &mut sites);
-    let own = given(f, v);
+    let own = handed(f, v);
     let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, own) == Some(true) || own && leaves_after(&f.body, v, s);
     let at: Vec<*const Stmt> = sites.iter().map(|(s, _)| *s as *const Stmt).collect();
     depth <= 20 && !sites.is_empty() && sites.iter().all(|(s, e)| stores_once(e, v, values) && last(s)) && alone(p, values, f, v, &at, depth)
