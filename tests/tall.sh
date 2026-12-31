@@ -36,10 +36,12 @@ fn main() {
 	let t = "a"
 	let o: int? = none
 	print($(rep x+ 1990)x)
+	let u: u32 = 1
+	print($(rep u+ 1980)u)
 	let v = vec3(1.0)
 	print(($(rep v+ 1980)v).x)
 	let m = mat4(1.0)
-	print(($(rep m+ 1980)m)[0].x)
+	print(($(rep m+ 300)m)[0].x)
 	let xs = array(1600, 4)
 	print(xs[$(rep x+ 1500)x])
 	print(len($(rep t+ 1980)t))
@@ -48,16 +50,18 @@ fn main() {
 	print(len(\$"$(rep '{x}b' 100)"))
 }
 END
-same "long expressions" "1991 1981.0 1981.0 4 1981 true 7 200 "
+same "long expressions" "1991 1981 1981.0 301.0 4 1981 true 7 200 "
 
-# (clang takes long for so many numbers in one text; main took this too)
+# (a C compiler takes a minute or more for these)
 cat > x.fdg <<END
 fn main() {
 	let x = len(args())+1
 	print(len(\$"$(rep '{x}b' 7000)"))
+	let m = mat4(1.0)
+	print(($(rep m+ 1980)m)[0].x)
 }
 END
-same "text with values" "14000 " run
+same "text with values, sum of matrices" "14000 1981.0 " run
 
 # `build -g` took twice as long for every level of `if let`
 cat > x.fdg <<END
