@@ -5,9 +5,11 @@
 const LIMIT = 9000000000
 const PART = 3000000000
 const LAST = 4294967295
+const GB = 1024*1024*1024
 const TWICE = PART*2
 const DAY = 86400000000/1000
 const EDGE: long = 9000000000
+const FEW: long = 5
 
 fn size(big: bool) -> int {
 	if big {
@@ -26,7 +28,7 @@ fn far_size(big: bool) -> long {
 @compute(1)
 fn far(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], qs: [int], out: [u32], sums: [long], fs: [float]) {
 	let i = int(id.x)
-	let at = i*25
+	let at = i*30
 	let k = xs[i]
 	let u = us[i]
 	out[at] = u32(k<LIMIT)+u32(k<PART)*2+u32(k>-LIMIT)*4
@@ -61,6 +63,11 @@ fn far(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], qs: [int]
 	sums[at+17] = k+TWICE
 	sums[at+18] = long(k-PART)
 	sums[at+19] = u*LIMIT
+	sums[at+25] = ((k&LAST)>>1)*3-(PART>>(k&15))
+	sums[at+26] = q+GB*3
+	sums[at+27] = q-GB*k
+	sums[at+28] = q/(GB*4)+(GB<<(u&7))
+	sums[at+29] = -(DAY*k)+min(k, FEW)
 	out[at+8] = u32(k<TWICE)+u32(EDGE>5)*2+u32(k<PART-1)*4
 	var n = 0
 	for a in LIMIT-LIMIT..PART {
@@ -86,9 +93,9 @@ fn main() {
 	let xs = [7, -7, 0, -1, -1000, 268435455, -268435455, 65536]
 	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967294, 3000000019, 9]
 	let qs = [0, 1, 3, 31, 32, 35, 2, 7]
-	let out: [u32] = array(200, 0)
-	let sums: [long] = array(200, 0)
-	let fs: [float] = array(200, 0.0)
+	let out: [u32] = array(240, 0)
+	let sums: [long] = array(240, 0)
+	let fs: [float] = array(240, 0.0)
 	for i in 0..8 { far(uvec3(u32(i), 0, 0), xs, us, qs, out, sums, fs) }
 	for x in out { print(x) }
 	for x in sums { print(x) }
