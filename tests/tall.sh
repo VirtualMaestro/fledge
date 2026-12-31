@@ -48,9 +48,12 @@ fn main() {
 	print($(rep 'x==1&&' 1980)true)
 	print($(rep 'o??' 900)7)
 	print(len(\$"$(rep '{x}b' 100)"))
+	print($(rep 'o??' 450)(x==1 ? $(rep 'o??' 450)7 : 1))
+	print($(rep 'o??' 450){"a": $(rep 'o??' 450)8}["a"])
+	print(len(t$(rep '[0..]' 900)))
 }
 END
-same "long expressions" "1991 1981 1981.0 301.0 4 1981 true 7 200 "
+same "long expressions" "1991 1981 1981.0 301.0 4 1981 true 7 200 7 8 1 "
 
 # (a C compiler takes a minute or more for these)
 cat > x.fdg <<END
@@ -78,11 +81,25 @@ fn main() { print(nested(3)) }
 END
 same "nested code" "9 "
 
+# the compiler in a thread of `run --hot`
+long() { printf 'fn h(x: int) -> int = %sx%s\n\nfn main() {\n\tprint("on")\n\tfor _ in 0..500 {\n\t\tif h(1)>1990 { return print("new") }\n\t\tsleep(20)\n\t}\n}\n' "$(rep x+ 1980)" "$1" > x.fdg; }
+long ""
+"$fledge" run --hot x.fdg > log 2>&1 &
+for _ in $(seq 100); do grep -q on log && break; sleep 0.1; done
+sleep 0.5
+long +100
+wait $!
+got=$(line < log); [[ $got == *new* ]] || fail "run --hot: ${got:0:300}"
+
 refused "sum" "$(rep x+ 20000)x"
 refused "sum of texts" "$(rep t+ 3100)t"
 refused "&&" "$(rep 'x==1&&' 3100)true"
 refused "??" "$(rep 'o??' 20000)7"
+refused "?? in ?:" "$(rep 'o??' 800)(x==1 ? $(rep 'o??' 800)7 : 1)"
+refused "?? in a map" "$(rep 'o??' 800){1: $(rep 'o??' 800)7}[1]"
+refused "sum in ?: in ??" "$(rep 'o??' 800)(x==1 ? (x==2 ? 1 : $(rep 'x+' 1000)1) : 1)"
 refused "fields" "s$(rep .l 1500).k"
+refused "slices" "t$(rep '[0..]' 1500)"
 
 [ $bad = 0 ] && echo "tall: passed"
 exit $bad

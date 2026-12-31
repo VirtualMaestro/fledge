@@ -1025,7 +1025,8 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
         if let Some((file, seen)) = hot {
             fledge::hot::started();
             let cur = prog.clone();
-            s.spawn(move || {
+            // the compiler in it needs the stack of the main thread, see `tall` in parser.rs
+            let t = std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, move || {
                 fledge::hot::watch(file, seen, cur, table.len(), true, stopped, &mut |plan| {
                     let (m, c) = jit(&plan.prog, false, Some(table.as_ptr() as usize));
                     // without room for its traps errors of the new code would have no line; hot::watch counts the reloads
@@ -1034,6 +1035,7 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
                     std::mem::forget(m); // frames and function values may still use the old code
                 })
             });
+            t.unwrap_or_else(|e| fledge::die(format!("cannot start the thread for --hot: {e}")));
         }
         unsafe {
             tn_init();

@@ -175,6 +175,12 @@ pub(crate) fn ex(k: EK, sp: Span) -> Expr {
         EK::Call(_, _, v, _) | EK::Array(v) => 2 + v.iter().map(|x| x.height).max().unwrap_or(0),
         EK::Fmt(v) => 2 + v.len().min(PIECES) + v.len() / PIECES + v.iter().map(|x| x.height).max().unwrap_or(0),
         EK::Struct(_, v) => 2 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
+        // also what is in the statements of the arms
+        EK::Match(_) | EK::Map(_) => {
+            let mut most = 0;
+            crate::fast::parts_of(&k, &mut |x| most = most.max(x.height));
+            2 + most
+        }
         _ => 0,
     };
     Expr { k, sp, ty: Ty::Err, paren: false, height, rg: ANY }
@@ -1901,7 +1907,9 @@ impl Parser {
         }
         let st = self.cur().sp;
         let m = self.matching(true)?;
-        Ok(ex(EK::Match(Box::new(m)), st.to(self.prev())))
+        let e = ex(EK::Match(Box::new(m)), st.to(self.prev()));
+        tall(&e)?;
+        Ok(e)
     }
 
     /// A match, from its keyword to its `}`. With `value`, arms hold expressions.
@@ -2082,6 +2090,7 @@ impl Parser {
             let yes = arm(PK::Lit(ex(EK::Bool(true), q)), a, q);
             let no = arm(PK::Rest, b, colon);
             e = ex(EK::Match(Box::new(Match { on: e, arms: vec![yes, no] })), sp);
+            tall(&e)?;
         }
         self.nest -= 1;
         Ok(e)
