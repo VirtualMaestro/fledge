@@ -1943,8 +1943,7 @@ fn shallow_copy(e: &Expr) -> Option<(&Expr, &Ty)> {
     let EK::Call(_, _, a, Callee::Builtin(b)) = &e.k else { return None };
     let Ty::Arr(row) = &e.ty else { return None };
     let good = match b {
-        B::Copy => matches!(&**row, Ty::Arr(t) if scalar(t)),
-        B::Filter | B::Slice => matches!(&**row, Ty::Arr(_) | Ty::Struct(_)) && a[0].ty == e.ty,
+        B::Copy | B::Filter | B::Slice => matches!(&**row, Ty::Arr(_) | Ty::Struct(_) | Ty::Enum(_, 0)) && a[0].ty == e.ty,
         _ => false,
     };
     good.then(|| (&a[0], &**row))
