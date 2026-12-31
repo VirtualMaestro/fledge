@@ -140,6 +140,8 @@ Windows: Fledge uses MinGW-w64 gcc (MSYS2, winlibs, or the one on GitHub runners
 with `pacman -S mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-gcc-compat`, its `bin` on PATH; and the variables `CC_...`, `AR_...` and
 `CARGO_TARGET_..._LINKER` as [CI sets them](.github/actions/windows-arm64/action.yml). Builds write NAME.exe. The tests run in Git Bash.
 Differences: `/dev/null` means NUL; arguments and paths are UTF-8 (Windows cannot pass bytes that are not).
+Known limit of 1.0 on x64: gcc of MinGW-w64 reads thread variables through a function call, so programs that call small functions or
+make small values very often can take several times as long as on Linux.
 
 `--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off. A few hot loops of the runtime and the standard modules (find, split and replace on texts, regex prefilters, base64 and hex) have hand-written vector code for ARM64 (NEON) and x86-64 (SSE2, AVX2 when the processor has it), chosen when the program starts; `FLEDGE_NO_ASM=1` runs the plain C instead.
 `build --release` compiles its C in parts on all cores and keeps the object files in `~/Library/Caches/fledge` (macOS) or `$XDG_CACHE_HOME/fledge`, so building again after a small change is quick; `FLEDGE_CACHE` sets another folder, `FLEDGE_CACHE=off` keeps nothing.

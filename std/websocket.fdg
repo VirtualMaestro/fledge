@@ -25,12 +25,14 @@ fn start(port: int, handler: fn(Socket)) -> Server! {
 
 // wss://: cert and key are PEM files (OpenSSL 3); "" for both is plain ws://.
 fn start_tls(port: int, cert: str, key: str, handler: fn(Socket)) -> Server! {
+	if contains(cert, chr(0))||contains(key, chr(0)) { fail("websocket: a path with a zero byte") }
 	let id = core.start(port, handler, cert, key)
 	if id==0 { fail(core.start_error()) }
 	return Server { id: id, port: core.port(id) }
 }
 
 fn serve_tls(port: int, cert: str, key: str, handler: fn(Socket)) -> ! {
+	if contains(cert, chr(0))||contains(key, chr(0)) { fail("websocket: a path with a zero byte") }
 	let e = core.serve(port, handler, cert, key)
 	if e!="" { fail(e) }
 }
@@ -41,6 +43,7 @@ fn stop(s: Server) {
 
 // a client connection to ws://host:port/path or wss://host:port/path
 fn connect(url: str) -> Socket! {
+	if contains(url, chr(0)) { fail("websocket: a URL with a zero byte") }
 	let c = core.connect(url, 30000)
 	if c.id==0 { fail(c.error) }
 	return Socket { id: c.id }

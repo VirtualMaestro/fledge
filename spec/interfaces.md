@@ -115,6 +115,7 @@ fn main() {
   expected, also in a generic function, for an `x: T` with `[T: Shape]`. A `match` on it has an arm per type, named like the type, and always needs `_ => ...`: more types
   may implement the interface later (plugins, below). If types of several files share a name, those outside the
   interface's file have their file in front: `round_Circle(c) => ...` for the Circle of round.fdg.
+  Files of one name in several folders also have the folder: `wood_box_Lid(x)` and `iron_box_Lid(x)` for wood/box.fdg and iron/box.fdg.
 - An interface may list operators, as `fn +(a: Self, b: Self) -> Self`. A type gives them by the operator
   functions of the program, or, for numbers, by the operators of the language:
 

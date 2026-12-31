@@ -137,7 +137,8 @@ Calling `physics_thread_end()` during a call has no effect. Call it after contro
 
 An object with state is a function value: the export makes a struct and gives back a function that captured it. C calls that
 function for each operation, with a number that says which. For an object that lives as long as the thread, `keep` is
-enough. Objects that come and go, or that go to another thread, get a memory each:
+enough. Objects that come and go, or that go to another thread, get a memory each. The C name is `object_open`, as the C library
+has an `open` of its own:
 
 ```
 struct State {
@@ -145,7 +146,7 @@ struct State {
 	total: long
 }
 
-@export fn open() -> fn(int, long) -> long {
+@export(object_open) fn open() -> fn(int, long) -> long {
 	let s = State { names: [], total: 0 }
 	return (what, x) => step(s, what, x)
 }
@@ -166,7 +167,7 @@ fn work(s: State, what: int, x: long) -> long {
 ```c
 fl_memory *m = physics_memory_new(0);
 fl_memory *before = physics_memory_use(m);
-fl_fn_int_long__long f = open();
+fl_fn_int_long__long f = object_open();
 physics_memory_use(before);
 
 before = physics_memory_use(m);            // around each operation

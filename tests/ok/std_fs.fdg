@@ -172,6 +172,21 @@ test "on the disk" {
 	fs.remove(d)?
 }
 
+test "permissions" {
+	let d = fs.temp_dir()?
+	let f = fs.join(d, "a.txt")
+	fs.write(f, "one")?
+	if let _ = fs.set_mode(f, 256) { // 0o400
+		assert fs.info(f)?.mode&128==0
+		fs.set_mode(f, 384)? // 0o600
+		assert fs.info(f)?.mode&384==384
+		if target.os!="windows" { assert fs.info(f)?.mode==384 }
+		fs.write(f, "two")?
+	} else e { assert contains(e, "ot supported") } // WASI
+	if let _ = fs.set_mode(fs.join(d, "none"), 384) { assert false } else e { assert starts_with(e, "fs: cannot set the permissions of ") }
+	fs.remove(d)?
+}
+
 test "a lock" {
 	let d = fs.temp_dir()?
 	let f = fs.join(d, "a.lock")

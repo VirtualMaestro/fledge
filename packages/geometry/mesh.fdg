@@ -91,6 +91,20 @@ struct _Mixes {
 	part: [f64]      // how far it is from the first to the second
 }
 
+fn _row(x: _Mixes, a, b: int, t: f64) -> int {
+	push(x.from, a)
+	push(x.from, b)
+	push(x.part, t)
+	return x.first+len(x.part)-1
+}
+
+// The mean of some rows, as halves of halves, so that `_mix` does not go deep.
+fn _mean(x: _Mixes, rows: [int], from, to: int) -> int {
+	if to-from==1 { return rows[from] }
+	let half = from+(to-from)/2
+	return _row(x, _mean(x, rows, from, half), _mean(x, rows, half, to), f64(to-half)/f64(to-from))
+}
+
 fn _move(h: _Half, i: int) -> int {
 	if h.moved[i]<0 { h.moved[i] = _copy(h.out, h.from, i) }
 	return h.moved[i]
@@ -115,10 +129,7 @@ fn _on_edge(h: _Half, i, j: int, far: [f64]) -> int {
 	let t = far[a]/(far[a]-far[b])
 	push(h.out.points, m.points[a]+(m.points[b]-m.points[a])*t)
 	if let x = h.mixes {
-		push(h.out.values, f64(x.first+len(x.part)))
-		push(x.from, int(m.values[a]))
-		push(x.from, int(m.values[b]))
-		push(x.part, t)
+		push(h.out.values, f64(_row(x, int(m.values[a]), int(m.values[b]), t)))
 	} else {
 		for k in 0..m.width {
 			let v = m.values[a*m.width+k]
@@ -381,12 +392,16 @@ fn _star(line: [_Spot]) -> bool {
 }
 
 // Triangles from the middle to each edge.
-fn _fan(m: Mesh, line: [_Spot], mark: int) {
+fn _fan(m: Mesh, line: [_Spot], mark: int, mixes: _Mixes?) {
 	let n = f64(len(line))
 	var middle = space.vec(0.0, 0.0, 0.0)
 	for s in line { middle = middle+m.points[s.at] }
 	push(m.points, middle*(1.0/n))
-	for k in 0..m.width { push(m.values, sum(line, s => m.values[s.at*m.width+k])/n) }
+	if let x = mixes {
+		push(m.values, f64(_mean(x, map(line, s => int(m.values[s.at])), 0, len(line))))
+	} else {
+		for k in 0..m.width { push(m.values, sum(line, s => m.values[s.at*m.width+k])/n) }
+	}
 	let hub = len(m.points)-1
 	for s in line { _copy(m, m, s.at) }
 	for i in 0..len(line) { _triangle(m, hub, hub+1+i, hub+1+(i+1)%len(line), mark) }
@@ -550,7 +565,7 @@ fn _clip_ears(line: [_Spot]) -> [int] {
 }
 
 // Closes the mesh at the plane. `out` points away from the mesh.
-fn _close(m: Mesh, plane: space.Plane, out: space.Vec, mark: int) {
+fn _close(m: Mesh, plane: space.Plane, out: space.Vec, mark: int, mixes: _Mixes?) {
 	let near: [int] = []
 	for i in 0..len(m.points) {
 		if abs(space.dot(m.points[i]-plane.point, plane.normal))<=2.0*_NEAR { push(near, i) }
@@ -577,7 +592,7 @@ fn _close(m: Mesh, plane: space.Plane, out: space.Vec, mark: int) {
 	}
 	for area in _areas(loops) {
 		if len(area.holes)==0&&_star(area.line) {
-			_fan(m, area.line, mark)
+			_fan(m, area.line, mark, mixes)
 			continue
 		}
 		let line = _joined(area)
@@ -639,7 +654,7 @@ fn _part(m: Mesh, plane: space.Plane, mark, sign: int, mixes: _Mixes?) -> Mesh {
 	if !any_front||!any_back { return any_front==(sign>0) ? m : _empty(m.width) }
 	let out = _half(m, normal, far, side, sign, mixes)
 	if len(out.marks)==0 { return _empty(m.width) }
-	_close(out, space.Plane { point: plane.point, normal: normal }, normal*f64(-sign), mark)
+	_close(out, space.Plane { point: plane.point, normal: normal }, normal*f64(-sign), mark, mixes)
 	return out
 }
 
@@ -955,6 +970,27 @@ test "a hollow box" {
 	let c = cut(hollow, space.Plane { point: space.vec(2.0, 2.0, 2.0), normal: space.vec(0.3, 0.2, 1.0) }, 1)?
 	assert _closed(c.front)&&_closed(c.back)&&_near(mass(c.front)?.volume, 28.0)
 	assert len(parts(c.front)?)==1&&len(parts(hollow)?)==2
+}
+
+// A value that is a place stays the place, also in the middle of a lid.
+test "values of shards" {
+	let box = _box(space.vec(0.0, 0.0, 0.0), space.vec(1.0, 2.0, 1.0))
+	box.width = 2
+	for p in box.points {
+		push(box.values, p.x+4.0*p.y)
+		push(box.values, 1.0-p.z)
+	}
+	let g = random.pcg(9, 1)
+	let sites = map(range(0, 12), i => space.vec(_part_of_one(g), 2.0*_part_of_one(g), _part_of_one(g)))
+	for n in [1, 2, 12] {
+		for s in shatter(box, sites[0..n], 1)? {
+			let m = s.mesh
+			for i in 0..len(m.points) {
+				let p = m.points[i]
+				assert abs(m.values[2*i]-p.x-4.0*p.y)<0.0001&&abs(m.values[2*i+1]+p.z-1.0)<0.0001
+			}
+		}
+	}
 }
 
 test "shards fill the box" {

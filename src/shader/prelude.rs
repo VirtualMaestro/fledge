@@ -212,6 +212,10 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
         }
     }
     match parts[0] {
+        "low" => {
+            let t = G::builtin(parts[2]).unwrap();
+            format!("{} {{\n    return a & {}\n}}", sig(std::slice::from_ref(&t), &t), parts[1])
+        }
         "u32" => "fn shader_u32(a: long) -> long { return a & 4294967295 }".into(),
         "cvt" => {
             let (to, from) = (G::builtin(parts[1]).unwrap(), G::builtin(parts[2]).unwrap());
@@ -308,6 +312,8 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
                         more.push(format!("shader_neg_{}", v.name()));
                         format!("shader_neg_{}(a.{})", v.name(), L[i])
                     }
+                    // a u32 is a long on the CPU
+                    G::V(S::U, _) => format!("-a.{} & 4294967295", L[i]),
                     _ => format!("-a.{}", L[i]),
                 })
                 .collect();
@@ -363,7 +369,10 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
             let t = G::builtin(parts[1]).unwrap();
             let l = parts[2];
             let v = G::V(t.kind().unwrap(), l.len() as u8);
-            let st: Vec<String> = l.chars().enumerate().map(|(i, c)| format!("    a.{c} = b.{}", L[i])).collect();
+            // all lanes are read before the first is written: in `v.yx = v` both are one vector
+            let read = l.chars().enumerate().skip(1).map(|(i, _)| format!("    let {0}{0} = b.{0}", L[i]));
+            let write = l.chars().enumerate().map(|(i, c)| if i == 0 { format!("    a.{c} = b.x") } else { format!("    a.{c} = {0}{0}", L[i]) });
+            let st: Vec<String> = read.chain(write).collect();
             format!("{} {{\n{}\n}}", sig(&[t, v], &G::Void), st.join("\n"))
         }
         "assign" => {
@@ -1290,7 +1299,8 @@ fn copy(name: &str, key: &str, t: &str, more: &mut Vec<String>, structs: &HashMa
             build(&g, &(0..n as usize).map(|i| part(format!("a.{}", L[i]), &v, more)).collect::<Vec<_>>())
         }
         _ => {
-            let fs = &structs[key];
+            // a type that no file declares: the check of the program reports it where it stands
+            let Some(fs) = structs.get(key) else { return format!("fn {name}(a: {t}) -> {t} {{\n    return a\n}}") };
             let inits: Vec<String> = fs.iter().map(|(f, g)| format!("{f}: {}", part(format!("a.{f}"), g, more))).collect();
             format!("{t} {{ {} }}", inits.join(", "))
         }
@@ -1349,6 +1359,7 @@ fn builtin(name: &str, f: &str, ts: &[G], more: &mut Vec<String>) -> String {
         more.push("shader_hr".into());
     }
     let body: String = match f {
+        "sqrt" => "return sqrt(a)".into(),
         "inversesqrt" => "return 1.0 / sqrt(a)".into(),
         "fract" => "return a - floor(a)".into(),
         "radians" => "return a * 0.017453292519943295".into(),

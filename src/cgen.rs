@@ -530,6 +530,7 @@ const ONE_FILE: &str = "#define TN_ONE
 #pragma STDC FP_CONTRACT OFF
 #elif defined(__GNUC__)
 #pragma GCC optimize(\"fp-contract=off\") // gcc ignores the standard one
+#pragma GCC optimize(\"no-ipa-bit-cp\") // gcc 15 and 16 lose arguments there
 #if defined(_WIN32) && !defined(__OPTIMIZE__)
 #define TN_NO_AVX2 // 32-byte values on a stack aligned to 16 crash (gcc bug 54412); our builds have UNALIGNED
 #endif
@@ -1830,6 +1831,16 @@ impl<'a> C<'a> {
             self.line(format!("int32_t {t}; if (__builtin_expect(__builtin_{f}_overflow({l}, {r}, &{t}), 0)) tn_panic(217, {line}, 0, 0);"));
             return t;
         }
+        // gcc 12 and later take a number for 0.0 or for no -0.0 when they see an int become it, or its `fabs`, in the same
+        // expression, and make `0.0 - (double)n` and `0.0 + -(double)n` -0.0 for n = 0. They do not look into a variable.
+        if matches!(op, Op::Add | Op::Sub) && matches!(ty, Ty::Float | Ty::F32) {
+            let sees = |v: &str| ["(double)", "(float)", "fabs", " ? "].iter().any(|w| v.contains(w));
+            if sees(l) || sees(r) {
+                let l = if sees(l) { self.atom(ty, l) } else { l.into() };
+                let r = if sees(r) { self.atom(ty, r) } else { r.into() };
+                return self.inline(ty, format!("{l} {} {r}", if op == Op::Add { "+" } else { "-" }));
+            }
+        }
         let v = match (op, ty) {
             (Op::Add, Ty::Str) => return self.tmp(ty, format!("tn_concat({l}, {r})")),
             (Op::Div | Op::Rem, _) if ty.is_integer() => {
@@ -2076,6 +2087,51 @@ impl<'a> C<'a> {
                 let v = self.expr(e);
                 self.tmp(&e.ty, v)
             }
+        }
+    }
+
+    /// The place `e`, and the line that finds it again when one of `after` may have changed it, see `lval_again`.
+    fn lval_for(&mut self, e: &Expr, after: &[Expr]) -> (String, Option<String>) {
+        if after.iter().all(|x| x.is_quiet(self.p)) { (self.lval(e), None) } else { self.lval_again(e) }
+    }
+    /// `lval` for a store whose value may change what is there. A field of a value struct in an array or a map: also the
+    /// line that looks for that item or key again.
+    fn lval_again(&mut self, e: &Expr) -> (String, Option<String>) {
+        let ln = self.ln(e.sp.line);
+        match &e.k {
+            EK::Field(x, _, _, i) if self.p.value(&x.ty).is_some() => {
+                let f = self.fld(self.p.value(&x.ty).unwrap(), *i);
+                let (x, again) = self.lval_again(x);
+                (format!("{x}.{f}"), again)
+            }
+            // an object that may be deleted by then
+            EK::Field(x, _, _, i) if matches!(x.ty, Ty::Struct(s) if self.live_mark(s).is_some()) => {
+                let Ty::Struct(s) = x.ty else { unreachable!() };
+                let (f, off, ln) = (self.fld(s, *i), self.live_mark(s).unwrap(), self.ln(x.sp.line));
+                let x = self.object(x);
+                (format!("{x}->{f}"), Some(format!("tn_live({x}, {off}, {ln});")))
+            }
+            EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                let m = self.expr(a);
+                let kv = self.expr(k);
+                let key = self.key(&k.ty, &kv);
+                let ty = self.map_ty(&e.ty);
+                let star = if self.boxed(&e.ty) { "*" } else { "" };
+                self.n += 1;
+                let p = format!("p{}", self.n);
+                let find = format!("{p} = tn_map_at({m}, {key}, {ln});");
+                self.line(format!("{ty} *{find}"));
+                (format!("({star}*{p})"), Some(find))
+            }
+            EK::Index(a, i) if a.ty != Ty::Str && !self.sure.contains_key(&(e as *const Expr)) => {
+                let av = self.expr(a);
+                let iv = self.index(i);
+                let check = |len: &str| format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t){len}, 0)) tn_panic(1, {ln}, {iv}, {len});");
+                // nothing in the loop changes the length of an array whose length is kept
+                let check = self.head(&av).is_none().then(|| check(&format!("{av}->len")));
+                (self.item_at(&av, &iv, self.p.place(e), ln), check)
+            }
+            _ => (self.lval(e), None),
         }
     }
 
@@ -2406,11 +2462,16 @@ impl<'a> C<'a> {
                         return;
                     }
                 }
+                let mut again = None;
                 let place = match &l.k {
                     EK::Var(_, id) => format!("v{id}"),
                     EK::Field(x, _, _, i) => match self.cached_field(x, *i) {
                         Some(c) => c,
-                        None => self.lval(l),
+                        None => {
+                            let (place, find) = self.lval_for(l, std::slice::from_ref(r));
+                            again = find;
+                            place
+                        }
                     },
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                         let m = self.expr(a);
@@ -2522,6 +2583,7 @@ impl<'a> C<'a> {
                             let v: Vec<String> = std::iter::once(old).chain(v.iter().map(|x| self.piece(x))).collect();
                             let v = self.concat(&v);
                             let v = self.keep_str(v, pt, keep);
+                            again.into_iter().for_each(|x| self.line(x));
                             self.drop_old(s, keep, &place);
                             self.line(format!("{place} = {v};"));
                             return;
@@ -2530,6 +2592,7 @@ impl<'a> C<'a> {
                     }
                     None => self.value(r, pt, keep),
                 };
+                again.into_iter().for_each(|x| self.line(x));
                 self.drop_rest(s, keep, &place, &v);
                 self.drop_old(s, keep, &place);
                 self.line(format!("{place} = {v};"));
@@ -3621,16 +3684,25 @@ impl<'a> C<'a> {
             return Some(self.expr(&args[0]));
         }
         if rest.starts_with("assign_") {
-            let l = self.lval(&args[0]);
+            let (l, again) = self.lval_for(&args[0], &args[1..]);
             let v = self.expr(&args[1]);
+            again.into_iter().for_each(|x| self.line(x));
             self.line(format!("{l} = {v};"));
             return Some(String::new());
         }
         if rest.starts_with("set_") {
             let lanes: Vec<usize> = rest.rsplit('_').next().unwrap().chars().map(|c| lane(&c.to_string())).collect();
-            let l = self.lval(&args[0]);
+            let (l, again) = self.lval_for(&args[0], &args[1..]);
             let v = self.expr(&args[1]);
-            let v = self.atom(&args[1].ty, &v);
+            let mut v = self.atom(&args[1].ty, &v);
+            // `v.yx = v`: the lanes that are written first are read later
+            if lanes.len() > 1 && matches!(args[1].k, EK::Var(..) | EK::Field(..) | EK::Index(..)) {
+                self.n += 1;
+                let (t, n) = (self.ty(&args[1].ty), self.n);
+                self.line(format!("{t} t{n} = {v};"));
+                v = format!("t{n}");
+            }
+            again.into_iter().for_each(|x| self.line(x));
             for (k, f) in lanes.iter().enumerate() {
                 let x = match self.p.value(&args[1].ty) {
                     Some(s1) => format!("{v}.{}", self.fld(s1, k)),
@@ -3642,7 +3714,7 @@ impl<'a> C<'a> {
         }
         if rest.starts_with("put_") {
             let fs: Vec<usize> = ["x", "y", "z", "w"].iter().take(self.p.structs[si].tys.len()).map(|c| lane(c)).collect();
-            let l = self.lval(&args[0]);
+            let (l, again) = self.lval_for(&args[0], &args[1..]);
             let i = self.expr(&args[1]);
             let mut i = self.atom(&args[1].ty, &i);
             let mut to: Vec<String> = fs.iter().map(|f| format!("{l}.{}", self.fld(si, *f))).collect();
@@ -3658,6 +3730,7 @@ impl<'a> C<'a> {
             let val = args.last()?;
             let v = self.expr(val);
             let v = self.atom(&val.ty, &v);
+            again.into_iter().for_each(|x| self.line(x));
             let mut o = String::new();
             for (k, p) in to.iter().enumerate() {
                 if k + 1 < to.len() {

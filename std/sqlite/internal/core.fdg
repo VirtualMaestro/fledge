@@ -63,8 +63,9 @@ extern fn db_cache(d: ptr) -> ptr = "fdg_sqlite_cache"
 extern fn row_other(d: ptr) -> bool = "fdg_sqlite_row_other"
 extern fn db_row(d: ptr, now: long) -> long = "fdg_sqlite_row"
 extern fn db_last(d: ptr, gen: long) -> long = "fdg_sqlite_last"
-extern fn rows_new(st: ptr) -> ptr = "fdg_sqlite_rows_new"
+extern fn rows_new(st, db: ptr, db_gen: long) -> ptr = "fdg_sqlite_rows_new"
 extern fn rows_gen(r: ptr) -> long = "fdg_sqlite_rows_gen"
+extern fn rows_left(r: ptr, gen: long) -> bool = "fdg_sqlite_rows_left"
 extern fn rows_st(r: ptr, gen: long, end: bool) -> ptr = "fdg_sqlite_rows_st"
 extern fn late(on: bool) = "fdg_sqlite_late"
 
@@ -87,6 +88,7 @@ fn stmt(db: sqlite.Db, sql: str) -> ptr! {
 	let cache = db_cache(db.d)
 	let kept = cache_get(cache, sql, long(len(sql)))
 	if !is_null(kept) { return kept }
+	if contains(sql, chr(0)) { fail("sqlite: a zero byte in the SQL: "+sql) }
 	let text = dup(sql, long(len(sql)))
 	let out: [ptr] = [null()]
 	let tail: [ptr] = [null()]
