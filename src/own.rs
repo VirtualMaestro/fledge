@@ -816,7 +816,12 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, finds: &[Option<Find
 /// The new value with older parts that `value`, stored by `s`, is: from a call, or in a variable that holds an enum, as in
 /// `var best: Unit? = none`, `best = x`, `u.target = best`
 fn found_for<'a>(p: &Prog, values: &'a Vals, f: &'a Func, older: &'a Older<'a>, s: &'a Stmt, value: &'a Expr) -> Option<Find> {
-    let may = matches!(value.k, EK::Call(_, _, _, Callee::User(_))) || matches!((&value.k, &value.ty), (EK::Var(..), Ty::Enum(_, 0) | Ty::Arr(_))) || gathered(value).is_some();
+    let may = match (&value.k, &value.ty) {
+        (EK::Call(_, _, _, Callee::User(_)), _) | (EK::Var(..), Ty::Enum(_, 0)) => true,
+        // the store copies an array, so nothing may use the variable after it: `w.near = c`, `push(c, u)`
+        (EK::Var(_, v), Ty::Arr(_)) => after(&f.body, *v, s, false) == Some(true),
+        _ => gathered(value).is_some(),
+    };
     given(p, values, f, older, may.then_some((s, value)).into_iter().collect()).filter(|x| x.new)
 }
 /// What a function of `Facts::pkeep` stores into the data of its parameters as it is (`u.target = t`, `push(g.near, g.units[i])`):
@@ -943,7 +948,7 @@ impl<'a> Older<'a> {
                         of.iter().all(|(e, each)| if *each { self.from(e, seen, params) } else { self.inside(e, seen, params) })
                     })
                 }
-                EK::Variant(_, _, v) => v.iter().all(|x| x.ty == Ty::Str || self.from(x, seen, params)),
+                EK::Array(v) | EK::Variant(_, _, v) => v.iter().all(|x| x.ty == Ty::Str || self.from(x, seen, params)),
                 _ => self.from(e, seen, params),
             },
         }
