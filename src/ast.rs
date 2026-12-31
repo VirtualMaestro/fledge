@@ -452,11 +452,17 @@ pub mod has {
     pub const CONC: u8 = 16;
     /// an assignment to a field or an item, or a call that changes a vector in place
     pub const STORE: u8 = 32;
+    /// something its caller can see may be another after a call (values.rs, `changes`); set after all other passes
+    pub const CHANGES: u8 = 64;
 }
 impl Func {
     /// May its body have one of these (`has`)?
     pub fn may(&self, what: u8) -> bool {
         self.ext.is_none() && (self.has & has::KNOWN == 0 || self.has & what != 0)
+    }
+    /// May a call change something that its caller can see?
+    pub fn changes(&self) -> bool {
+        self.has & has::KNOWN == 0 || self.has & has::CHANGES != 0
     }
 }
 /// A C function: its symbol, and the types C sees, filled in by the checker. Parameters of the Fledge function
@@ -647,6 +653,18 @@ pub struct Prog {
     pub modes: Vec<Mode>,
     /// the types of arrays and maps that a `delete` of the program frees; structs have `Struct::del` (src/delete.rs)
     pub deleted: Vec<Ty>,
+    /// what values of a type can hold, for src/own.rs
+    pub reach: Reach,
+}
+/// Names of the types that a value of a type can hold or be, and whether there may be others: kept, as src/own.rs asks for each store.
+/// It counts for so many structs and enums; a copy of a program starts without.
+#[derive(Debug, Default)]
+pub struct Reach(pub std::sync::RwLock<(usize, usize, Reached)>);
+type Reached = std::collections::HashMap<Ty, std::sync::Arc<(std::collections::HashSet<String>, bool)>>;
+impl Clone for Reach {
+    fn clone(&self) -> Self {
+        Reach::default()
+    }
 }
 /// The text of a block `checked { }` or `unchecked { }` or of an expression `checked(x)`, with the word.
 #[derive(Clone, Copy, Debug)]
@@ -818,6 +836,11 @@ impl Ty {
 }
 
 impl Prog {
+    /// For a program that runs without its tests: what they do with a function, such as a callback that keeps what it gets,
+    /// must not count in what the program may free.
+    pub fn leave_tests(&mut self) {
+        self.funcs.iter_mut().filter(|f| f.is_test).for_each(|f| f.body.clear());
+    }
     /// Does the program delete values of this type somewhere (spec/delete.md)?
     pub fn deletes(&self, t: &Ty) -> bool {
         match t {
@@ -946,29 +969,41 @@ pub fn op_range(op: Op, ty: &Ty, l: Rg, r: Rg) -> Rg {
     (a.clamp(full.0 as i128, full.1 as i128) as i64, b.clamp(full.0 as i128, full.1 as i128) as i64)
 }
 
+impl B {
+    /// A whitelist: a new built-in counts as harmful until it is added here.
+    pub fn computes(self) -> bool {
+        matches!(
+            self,
+            B::Str | B::Len | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
+                | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
+                | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
+                | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy | B::Hash
+                | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat | B::Wrap | B::Checked
+        )
+    }
+}
 impl Expr {
     /// True when evaluating this cannot call user code or change the size of an array or map.
     pub fn is_simple(&self) -> bool {
+        self.simple(&|_| false)
+    }
+    /// The same, but functions that only compute count as harmless too.
+    pub fn is_quiet(&self, p: &Prog) -> bool {
+        self.simple(&|f| !p.funcs[f].changes())
+    }
+    /// `calls`: is a call of this function harmless?
+    pub fn simple(&self, calls: &dyn Fn(usize) -> bool) -> bool {
         match &self.k {
             EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
-            EK::Bin(_, l, r) | EK::Index(l, r) => l.is_simple() && r.is_simple(),
-            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => x.is_simple(),
+            EK::Bin(_, l, r) | EK::Index(l, r) => l.simple(calls) && r.simple(calls),
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => x.simple(calls),
             EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Match(_) | EK::Known | EK::Generic(..) => false,
             EK::Closure(..) | EK::CallFn(..) | EK::Fmt(_) => false,
-            EK::Cap(x, _) => x.is_simple(),
-            EK::Variant(_, _, a) => a.iter().all(|x| x.is_simple()),
-            EK::Fun(_, body) => body.is_simple(),
-            // a whitelist: a new built-in counts as harmful until it is added here
-            EK::Call(_, _, a, Callee::Builtin(b)) => {
-                matches!(
-                    b,
-                    B::Str | B::Len | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
-                        | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
-                        | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
-                        | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy | B::Hash
-                        | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat | B::Wrap | B::Checked
-                ) && a.iter().all(|x| x.is_simple())
-            }
+            EK::Cap(x, _) => x.simple(calls),
+            EK::Variant(_, _, a) => a.iter().all(|x| x.simple(calls)),
+            EK::Fun(_, body) => body.simple(calls),
+            EK::Call(_, _, a, Callee::Builtin(b)) => b.computes() && a.iter().all(|x| x.simple(calls)),
+            EK::Call(_, _, a, Callee::User(f)) => calls(*f) && a.iter().all(|x| x.simple(calls)),
             EK::Call(..) => false,
         }
     }

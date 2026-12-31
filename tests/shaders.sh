@@ -201,10 +201,21 @@ F
 out=$("$fledge" check "$dir/gpu2/main.fdg")
 [ "$out" = '{"ok":true}' ] || fail "twofiles gpu: $out"
 
+# Direct3D 11 and 12: a fragment shader that takes some values has the others too, so that the registers are the same
+for t in hlsl hlsl50; do
+    s=LOC
+    [ $t = hlsl ] || s=TEXCOORD
+    "$fledge" shader "$here/partvary.fdg" --target $t --entry part_fs -o "$dir/part.hlsl" >"$dir/log" 2>&1 || fail "$t partvary: $(head -c 400 "$dir/log")"
+    [ "$(tr -d '\r' <"$dir/part.hlsl" | sed -n '/^struct FragmentInput/,/^}/s/.*: \(.*\);/\1/p' | tr '\n' ' ')" = "${s}0 ${s}1 ${s}2 ${s}3 SV_Position " ] || fail "$t partvary: $(sed -n '/^struct FragmentInput/,/^}/p' "$dir/part.hlsl")"
+done
+
 # HLSL for Direct3D 9: the registers and semantics that a program sets, and what shader model 3.0 lacks
-for n in quad oldmath; do
+for n in quad oldmath oldlanes; do
     "$fledge" shader "$here/$n.fdg" --target hlsl30 -o "$dir/$n.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 $n: $(head -c 400 "$dir/log")"
 done
+"$fledge" shader "$here/oldloops.fdg" --target hlsl30 -o "$dir/oldloops.30.hlsl" >"$dir/log" 2>&1 || fail "hlsl30 oldloops: $(head -c 400 "$dir/log")"
+# FXC gets loops with these wrong for shader model 3.0
+grep -qE '^ *(break|continue);' "$dir/oldloops.30.hlsl" && fail "hlsl30 oldloops: a break or continue in the text"
 for w in '// quad_vs: fxc /T vs_3_0 /E quad_vs' '// quad_vs: quad_vs_u is c0 to c16' '// quad_fs: quad_fs_a with quad_fs_near is s0' '// quad_fs: quad_fs_b with quad_fs_soft is s1' \
     'uniform float4 quad_fs_u[17] : register(c0);' 'sampler2D quad_fs_b : register(s1);' ' : POSITION;' 'float3 normal : TEXCOORD1;' ' : COLOR0;'; do
     grep -qF "$w" "$dir/quad.30.hlsl" || fail "hlsl30 quad: no $w"
@@ -212,6 +223,12 @@ done
 for w in '// quad_vs: fxc /T vs_5_0 /E quad_vs' '// quad_fs: quad_fs_u is b0' '// quad_fs: quad_fs_b is t1' '// quad_fs: quad_fs_soft is s1' 'SamplerState quad_fs_soft : register(s1);' ' : TEXCOORD2;'; do
     grep -qF "$w" "$dir/quad.50.hlsl" || fail "hlsl50 quad: no $w"
 done
+# stores that do not go up in memory are alone in a loop (FXC loses some otherwise), the others are not
+grep -qF '{ stores_units.Store(4+i_1*24, asuint(int(4))); }' "$dir/stores.50.hlsl" || fail "hlsl50 stores: no loop around units[i].hp = 4"
+for w in 'left.Store(4+' 'right.Store(0+'; do
+    grep -q "\[loop\].*{ stores_$w" "$dir/stores.50.hlsl" || fail "hlsl50 stores: no loop around $w, another buffer is written in between"
+done
+! grep -q '\[loop\]' "$dir/funcs.50.hlsl" || fail "hlsl50 funcs: a loop around a store that needs none"
 old() {
     printf '%s\n' "$2" >"$dir/old.fdg"
     "$fledge" shader "$dir/old.fdg" --target "${3:-hlsl30}" >"$dir/log" 2>&1 && fail "hlsl30 took $1"
@@ -507,6 +524,33 @@ fn k(commands: draw_commands, @uniform(4) colors: [vec4]) {
     set_fragment_buffer(commands, 0, colors, 0, 0)
 }
 F
+expect FDG0013 'struct `Cell` holds itself' <<'F'
+struct Cell {
+	n: int
+	next: Cell
+}
+@compute(1)
+fn step(@builtin(global_invocation_id) id: uvec3, cells: [Cell]) {
+	cells[int(id.x)].n = 1
+}
+F
+expect FDG0013 'struct `Cell` holds itself' <<'F'
+struct Cell {
+	n: int
+	b: Box
+}
+struct Box {
+	c: Cell
+}
+@compute(1)
+fn step(@builtin(global_invocation_id) id: uvec3, @workgroup(4) cells: [Cell], o: [int]) {
+	o[0] = cells[0].n
+}
+F
+expect FDG0005 'unknown type `t`' <<'F'
+fn search(c: t) { var f = 0 }
+@compute() fn s(@b() c: [c], s: [c]) { e = search((t),) }
+F
 expect FDG0013 "a str cannot run on the GPU" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
@@ -609,6 +653,13 @@ out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of a long:
 case $out in *"64-bit integers"*) ;; *) fail "wgsl of a long: $out" ;; esac
 "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of a long"
 case $out in *'"FDG0023"'*) ;; *) fail "wgsl of a long: not FDG0023: $out" ;; esac
+# a constant that is infinite, no number or divides by zero has no value in WGSL: an error that shows it, not an internal one
+for x in '1.0/0.0' 'sqrt(-1.0)' '1e38*10.0' 'float(int(id.x)/NONE)'; do
+    printf 'const NONE = 0\n\n@compute(64)\nfn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {\n\tout[0] = %s\n}\n' "$x" >"$dir/l.fdg"
+    out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of $x: $out"
+    case $out in *'"FDG0023","message":"`k`: a constant in `k_out[0] = '*) ;; *) fail "wgsl of $x: $out" ;; esac
+    "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of $x"
+done
 # ray queries and mesh shaders: not in WGSL nor GLSL ES (FDG0023, naming the target)
 for t in wgsl:WGSL glsl:"GLSL ES"; do
     out=$("$fledge" shader "$here/rayquery.fdg" --target "${t%%:*}" 2>&1)
@@ -618,6 +669,42 @@ for t in wgsl:WGSL glsl:"GLSL ES"; do
 done
 out=$("$fledge" shader "$here/half.fdg" --target glsl --entry shade 2>&1)
 case $out in *'"FDG0023"'*"f16"*) ;; *) fail "glsl of an f16 buffer: $out" ;; esac
+# one image that is loaded and stored: GLSL ES and shader model 5 have it for 3 formats
+printf '@compute(1)\nfn cs(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) c: image2d) {\n\tstore(c, ivec2(id.xy), load(c, ivec2(id.xy))*2.0)\n}\n\nfn main() {}\n' >"$dir/both.fdg"
+for t in glsl hlsl50; do
+    out=$("$fledge" shader "$dir/both.fdg" --target $t)
+    case $out in *'"FDG0023"'*"rgba16float"*) ;; *) fail "$t loads and stores an rgba16float: $out" ;; esac
+done
+# always out of range: the same error as from check, no internal one
+wrong() {
+    printf 'const BIG = 2\n\n@compute(%s)\nfn cs(xs: [int], vs: [vec3], ms: [mat3]) {\n\t%s\n}\n\nfn main() {}\n' "$1" "$2" >"$dir/wrong.fdg"
+    out=$("$fledge" shader "$dir/wrong.fdg" --target spirv -o "$dir/wrong.spv")
+    case $out in *"\"$3\""*"$4"*) ;; *) fail "$2: $out" ;; esac
+    out=$("$fledge" check "$dir/wrong.fdg")
+    case $out in *"\"$3\""*"$4"*) ;; *) fail "check: $2: $out" ;; esac
+}
+wrong 1 'xs[0] = xs[-1]' FDG0030 "the index is -1 here"
+wrong 1 'vs[0].x = vs[0][3]' FDG0030 "the vector has 3 lanes, 0 to 2"
+wrong 1 'vs[0][-1] = 1.0' FDG0030 "the vector has 3 lanes, 0 to 2"
+wrong 1 'ms[0][4] = vs[0]' FDG0030 "the matrix has 3 columns, 0 to 2"
+wrong 1 'xs[0] = subgroup_broadcast(xs[1], -1)' FDG0030 "lanes start at 0"
+wrong 100000 'xs[0] = 1' FDG0015 "a workgroup of 100000"
+# where check does not look
+printf '@compute(1)\nfn cs(xs: [int]) {\n\tif atomic_exchange(xs[-1], 1)==0 {\n\t\txs[0] = 1\n\t}\n}\n\nfn main() {}\n' >"$dir/wrong.fdg"
+out=$("$fledge" shader "$dir/wrong.fdg" --target hlsl)
+case $out in *'"FDG0030"'*"always out of range"*) ;; *) fail "atomic_exchange(xs[-1], 1): $out" ;; esac
+# a conversion whose value nobody takes: `int(x);` declares an x in C++
+printf '@compute(1)\nfn cs(xs: [float], n: int) {\n\tfloat(n)\n\txs[0] = float(n)\n}\n\nfn main() {}\n' >"$dir/cast.fdg"
+out=$("$fledge" shader "$dir/cast.fdg" --target msl)
+[[ $out == *"(void)float(n);"* ]] || fail "a conversion as a statement: $out"
+# a mistake in a struct of a shader: an error, no panic
+printf 'struct Found {\n\tif x>1 {\n\tat: ivec3\n}\n\nfn f(a: Found) -> Found {\n\treturn a\n}\n\n@compute(1)\nfn cs(out: [int]) {\n\tlet a = f(Found { at: ivec3(1) })\n\tout[0] = a.at.x\n}\n' >"$dir/half.fdg"
+out=$("$fledge" check "$dir/half.fdg" 2>&1)
+case $out in *panicked*) fail "check of half a struct: $out" ;; *'"FDG0002"'*) ;; *) fail "check of half a struct: $out" ;; esac
+# a struct that does not exist
+printf 'fn search(k: int) -> Found {\n\tvar f = Found { at: k }\n\treturn f\n}\n\n@compute(1)\nfn cs(out: [int]) {\n\tlet f = search(1)\n\tout[0] = 1\n}\n\nfn main() {}\n' >"$dir/none.fdg"
+out=$("$fledge" check "$dir/none.fdg" 2>&1)
+case $out in *panicked* | *'"at":"1:1"'*) fail "check of an unknown struct: $out" ;; *'"FDG0005"'*'`Found`'*) ;; *) fail "check of an unknown struct: $out" ;; esac
 expect FDG0006 "f16" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [f16], xs: [float]) {

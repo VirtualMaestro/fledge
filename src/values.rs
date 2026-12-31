@@ -70,7 +70,7 @@ pub fn decide(p: &mut Prog) {
             let s = &p.structs[i];
             // a `value struct` is copied where it is stored (copies() below), so it may change
             let vector = is_vector(&s.name) || s.by_value;
-            if !s.tys.is_empty() && (vector || !changed[i]) && s.tys.iter().all(|t| scalar(t) || matches!(t, Ty::Struct(j) if value[*j])) {
+            if !s.tys.is_empty() && (vector || !changed[i]) && s.tys.iter().all(|t| scalar(t) || t.is_128() || matches!(t, Ty::Struct(j) if value[*j])) {
                 let l = Layout::placed(&sizes(p, &s.tys, &value, &[]), 0, s.c);
                 if vector || l.size <= MAX {
                     p.structs[i].vat = l;
@@ -90,7 +90,7 @@ pub fn decide(p: &mut Prog) {
     for e in 0..p.enums.len() {
         let en = &p.enums[e];
         let tys: Vec<Ty> = en.variants.iter().flat_map(|v| v.tys.clone()).collect();
-        if tys.is_empty() || seen_enums[e] || !tys.iter().all(|t| scalar(t) || matches!(t, Ty::Struct(j) if value[*j])) {
+        if tys.is_empty() || seen_enums[e] || !tys.iter().all(|t| scalar(t) || t.is_128() || matches!(t, Ty::Struct(j) if value[*j])) {
             continue;
         }
         let mut l = Layout::sized(&sizes(p, &tys, &value, &[]), 4);
@@ -254,28 +254,165 @@ fn expr(e: &Expr, p: &Prog, changed: &mut Vec<usize>) {
     parts(e, &mut |x| expr(x, p, changed));
 }
 
+/// Marks the functions that may change something their callers can see (`has::CHANGES`): a field or an item of
+/// something that others know, or a variable of the module. The others only compute, so `u.vel += drag(u.vel, 0.1)`
+/// needs no second look where `u.vel` is.
+pub fn changes(p: &mut Prog) {
+    // the functions that each one calls; none: it changes something itself
+    let calls: Vec<Option<Vec<usize>>> = p.funcs.iter().map(|f| {
+        let mut called = vec![];
+        let math = f.ext.is_some() && p.std_at(f.sp) == Some("math");
+        (math || f.ext.is_none() && !(f.sp.e == 0 && in_place(&f.name)) && computes(&f.body, p, &mut called)).then_some(called)
+    }).collect();
+    let mut callers = vec![vec![]; p.funcs.len()];
+    for (i, c) in calls.iter().enumerate() {
+        c.iter().flatten().for_each(|f| callers[*f].push(i));
+    }
+    let mut bad: Vec<bool> = calls.iter().map(|c| c.is_none()).collect();
+    let mut left: Vec<usize> = (0..bad.len()).filter(|i| bad[*i]).collect();
+    while let Some(i) = left.pop() {
+        for c in &callers[i] {
+            if !std::mem::replace(&mut bad[*c], true) {
+                left.push(*c);
+            }
+        }
+    }
+    for (f, bad) in p.funcs.iter_mut().zip(bad) {
+        f.has = f.has & !has::CHANGES | if bad { has::CHANGES } else if f.ext.is_some() { has::KNOWN } else { 0 };
+    }
+}
+/// The prelude functions that change a vector or matrix in place, see shader/lower.rs.
+fn in_place(name: &str) -> bool {
+    ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|s| name.starts_with(s))
+}
+/// Whether these statements change nothing but variables of their function, apart from what the functions in `called` do.
+fn computes(b: &[Stmt], p: &Prog, called: &mut Vec<usize>) -> bool {
+    // a variable, or a part of a value in one
+    fn own(e: &Expr, p: &Prog) -> bool {
+        match &e.k {
+            EK::Var(..) => true,
+            EK::Field(x, ..) => matches!(x.ty, Ty::Struct(i) if p.structs[i].by_value || is_vector(&p.structs[i].name)) && own(x, p),
+            _ => false,
+        }
+    }
+    fn only(e: &Expr, p: &Prog, called: &mut Vec<usize>) -> bool {
+        let here = match &e.k {
+            EK::Call(_, _, a, Callee::User(f)) if p.funcs[*f].sp.e == 0 && in_place(&p.funcs[*f].name) => own(&a[0], p),
+            EK::Call(_, _, _, Callee::User(f)) | EK::Func(f) => {
+                called.push(*f);
+                true
+            }
+            // the parts are looked at below
+            EK::Call(_, _, _, Callee::Builtin(b)) => b.computes(),
+            EK::CallFn(..) => false,
+            _ => true,
+        };
+        let mut ok = here;
+        parts(e, &mut |x| ok = ok && only(x, p, called));
+        ok
+    }
+    b.iter().all(|s| {
+        let place = match &s.k {
+            SK::Assign(l, ..) => own(l, p),
+            SK::Conc(_) => false,
+            _ => true,
+        };
+        place && exprs(s).into_iter().all(|(e, _)| only(e, p, called)) && blocks(s).into_iter().all(|b| computes(b, p, called))
+    })
+}
+
 /// Copies for `value struct`s (spec/values.md): wherever one is stored in a new place — a variable, item, field,
 /// map value, variant, capture, argument or result — and it is not new already, it becomes `copy(x)`. Compiled code
 /// keeps value structs in place, so there the copy costs nothing (the backends pass it through); the interpreter
 /// and the VM, which keep every struct on the heap, copy it, and so give the same results.
 /// Runs after `lift`, so that captures are expressions.
+///
+/// Vectors and matrices have their copies from shader/lower.rs. It knows no types inside a generic function, so
+/// the instances of those, `f[vec3]`, get them here.
 pub fn copies(p: &mut Prog) {
     let bv: Vec<bool> = p.structs.iter().map(|s| s.by_value).collect();
-    if !bv.contains(&true) {
-        return;
+    let all: Vec<bool> = p.structs.iter().map(|s| s.by_value || is_vector(&s.name)).collect();
+    for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
+        let bv = if f.name.contains('[') { &all } else { &bv };
+        if bv.contains(&true) {
+            Copies { bv, names: None }.block(&mut f.body);
+        }
     }
-    let c = Copies { bv: &bv };
+}
+/// The same for vectors and matrices, which are values everywhere (spec/shaders.md). Only the interpreter needs it:
+/// src/shader/lower.rs copies them where it knows the type, but not in `{1: v}`, `c ? v : w`, `At(v)` or what `m[k]`,
+/// `pop(xs)` and an option give.
+/// None if the program has none.
+pub fn vector_copies(p: &Prog) -> Option<Prog> {
+    let bv: Vec<bool> = p.structs.iter().map(|s| is_vector(&s.name)).collect();
+    if !bv.contains(&true) {
+        return None;
+    }
+    let (mut p, from) = (p.clone(), p);
+    let all: Vec<bool> = p.structs.iter().map(|s| s.by_value || is_vector(&s.name)).collect();
+    let quiet = |b: &[Stmt]| {
+        let mut called = vec![];
+        computes(b, &from, &mut called) && !called.iter().any(|f| from.funcs[*f].changes())
+    };
+    let c = Copies { bv: &bv, names: Some((&all, &quiet)) };
     for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
         c.block(&mut f.body);
     }
+    Some(p)
 }
 
 struct Copies<'a> {
     bv: &'a [bool],
+    /// for the variables of `for x in xs` and of patterns: all structs that are values, and whether a block changes
+    /// nothing but its variables
+    names: Option<(&'a [bool], &'a dyn Fn(&[Stmt]) -> bool)>,
 }
 impl Copies<'_> {
     fn is(&self, t: &Ty) -> bool {
         matches!(t, Ty::Struct(i) if self.bv[*i])
+    }
+    /// `for p in ps { p.x = 1.0 }`, and the names of a pattern: such a variable stands for the item itself, so one
+    /// that the block changes gets a copy at its start. So does the item of an array when the block may change the array.
+    fn name(&self, id: usize, each: bool, b: &mut Vec<Stmt>) {
+        fn root(e: &Expr) -> &Expr {
+            if let EK::Field(x, ..) = &e.k { root(x) } else { e }
+        }
+        let Some((all, quiet)) = self.names else { return };
+        let mut var: Option<Expr> = None;
+        let busy = each && !quiet(b);
+        crate::conc::walk(b, &mut |e| {
+            if busy && matches!(e.k, EK::Var(_, i) if i == id) {
+                var = Some(e.clone());
+            }
+            if let EK::Call(n, _, a, _) = &e.k {
+                if in_place(n) && matches!(root(&a[0]).k, EK::Var(_, i) if i == id) {
+                    var = Some(root(&a[0]).clone());
+                }
+            }
+        }, &mut |_| {});
+        fn assigned(b: &[Stmt], id: usize, var: &mut Option<Expr>) {
+            for s in b {
+                if let SK::Assign(l, ..) = &s.k {
+                    if matches!(l.k, EK::Field(..)) && matches!(root(l).k, EK::Var(_, i) if i == id) {
+                        *var = Some(root(l).clone());
+                    }
+                }
+                exprs(s).into_iter().for_each(|(e, _)| arms(e, id, var));
+                blocks(s).into_iter().for_each(|b| assigned(b, id, var));
+            }
+        }
+        fn arms(e: &Expr, id: usize, var: &mut Option<Expr>) {
+            if let EK::Match(m) = &e.k {
+                m.arms.iter().for_each(|a| assigned(&a.body, id, var));
+            }
+            parts(e, &mut |x| arms(x, id, var));
+        }
+        assigned(b, id, &mut var);
+        let Some(v) = var.filter(|v| matches!(v.ty, Ty::Struct(i) if all[i])) else { return };
+        let mut own = v.clone();
+        Copies { bv: all, names: None }.own(&mut own);
+        let sp = v.sp;
+        b.insert(0, Stmt { k: SK::Assign(v, None, own), sp });
     }
     fn block(&self, b: &mut [Stmt]) {
         for s in b {
@@ -295,9 +432,14 @@ impl Copies<'_> {
                 self.block(a);
                 self.block(b);
             }
-            SK::While(c, b) | SK::Each(_, _, c, b, _) => {
+            SK::While(c, b) => {
                 self.expr(c);
                 self.block(b);
+            }
+            SK::Each(_, _, c, b, id) => {
+                self.expr(c);
+                self.block(b);
+                self.name(*id, true, b);
             }
             SK::For(_, _, a, b, body, _) => {
                 self.expr(a);
@@ -324,6 +466,9 @@ impl Copies<'_> {
         self.expr(&mut m.on);
         for a in &mut m.arms {
             self.block(&mut a.body);
+            for (_, id) in a.binds.clone() {
+                self.name(id, false, &mut a.body);
+            }
             if let Some(v) = &mut a.value {
                 self.expr(v); // the match as a whole is copied where it is stored
             }
@@ -366,6 +511,8 @@ impl Copies<'_> {
                     if Some(k) == kept { self.own(x) } else { self.expr(x) }
                 }
             }
+            // the prelude of shaders reads its arguments, or changes the first one in place
+            EK::Call(n, _, a, Callee::User(_)) if n.starts_with("shader_") => a.iter_mut().for_each(|x| self.expr(x)),
             EK::Call(_, _, a, _) | EK::Array(a) | EK::Variant(_, _, a) | EK::Closure(_, a) => a.iter_mut().for_each(|x| self.own(x)),
             EK::Fmt(a) => a.iter_mut().for_each(|x| self.expr(x)),
             EK::CallFn(g, a) => {

@@ -16,6 +16,18 @@ printf '[user]\n\temail = t@t\n\tname = t\n[core]\n\tautocrlf = false\n[init]\n\
 file="file://$dir"; case $dir in /*) ;; *) file="file:///$dir" ;; esac
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
+# every file by itself, as many at once as there are cores
+one() {
+	out=$("$fledge" fmt --check "$1") || echo "FAIL $1: $out"
+	out=$("$fledge" lint "$1") || echo "FAIL $1: $out"
+	for mode in "" --interpret --release; do
+		out=$("$fledge" test $mode "$1" 2>&1) || echo "FAIL $1 $mode: $out"
+	done
+}
+export -f one; export fledge
+cores=$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 2)
+printf '%s\0' "$root"/packages/*/*.fdg | xargs -0 -n 1 -P "$cores" bash -c 'one "$1"' _ > "$dir/files"
+[ -s "$dir/files" ] && { cat "$dir/files"; bad=1; }
 mkdir -p "$dir/repo"; cp -R packages "$dir/repo/"
 (cd "$dir/repo" && git init -q && git add -A && git commit -qm packages) || fail "git"
 for p in packages/*/; do
@@ -30,11 +42,6 @@ for p in packages/*/; do
 	uses=
 	for f in "$root/$p"*.fdg; do
 		m=$(basename "$f" .fdg)
-		out=$("$fledge" fmt --check "$f") || fail "$f: $out"
-		out=$("$fledge" lint "$f") || fail "$f: $out"
-		for mode in "" --interpret --release; do
-			out=$("$fledge" test $mode "$f" 2>&1) || fail "$f $mode: $out"
-		done
 		[ "$m" = "$n" ] && uses="use $n
 $uses" || uses="${uses}use $n/$m
 "

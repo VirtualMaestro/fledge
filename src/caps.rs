@@ -45,9 +45,9 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("collections", "*", 0),
     ("csv", "open", READ),
     ("fixed", "*", 0),
-    ("fs", "list walk walk_info info exists is_dir lines read", READ),
-    ("fs", "make_dir remove rename temp_file temp_dir", WRITE),
-    ("fs", "copy", READ | WRITE),
+    ("fs", "list walk walk_info info exists is_dir is_link real free_space lines read", READ),
+    ("fs", "lock make_dir remove rename set_mode sync temp_file temp_dir", WRITE),
+    ("fs", "copy link", READ | WRITE),
     ("html", "*", 0),
     ("gl", "*", FFI),
     ("http", "serve serve_with start start_with send open get post", NET),
@@ -102,11 +102,12 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("csv", "oserror row field where system close none is_null", 0),
     ("encoding", "base64 copy hex from_base64 from_hex bad put cget is_utf8 f32_bits f64_bits f32_from \
         f64_from bget", 0),
-    ("fs", "list files stat kind is_link lines", READ),
-    ("fs", "mkdir unlink rmdir remove_tree rename write temp", WRITE),
-    ("fs", "copy clone inside", READ | WRITE),
+    ("fs", "list files stat kind is_link real space lines", READ),
+    ("fs", "lock mkdir unlink rmdir remove_tree rename set_mode write sync temp", WRITE),
+    ("fs", "copy clone inside link", READ | WRITE),
     ("fs", "read", READ),
-    ("fs", "text error last_errno system line next_line lines_close null read_failed files_close files_next file", 0),
+    ("fs", "text error last_errno system line next_line lines_close null read_failed files_close files_next file \
+        unlock", 0),
     ("gl", "*", FFI),
     ("http", "send open serve start", NET),
     ("http", "read stream_error close keep start_error port stop", 0),
@@ -152,7 +153,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free null is_null transient keep \
         dup blank copy allow limited sqlite3_limit cache_get cache_put cache_take cache_pop \
         sqlite3_get_autocommit sqlite3_set_last_insert_rowid db_new db_gen db_free c_enter c_leave leave_row leave_insert cache_at changes row_other db_handle \
-        db_cache db_row db_last rows_new rows_gen rows_st late db_keep", 0),
+        db_cache db_row db_last rows_new rows_gen rows_st rows_left late db_keep", 0),
     ("terminal", "isatty color_on size raw strip codes progress write set_color key", 0),
     ("time", "now monotonic sleep make duration offset split format parse", 0),
     ("unicode", "count_clusters width change starts codes is_letter is_digit is_space", 0),

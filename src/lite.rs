@@ -147,6 +147,7 @@ pub fn run(c: Command) -> ! {
         println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0017\",\"message\":{}}}]}}", diag::esc(&m));
         crate::exit(1)
     }
+    prog.leave_tests();
     if !c.trace {
         crate::lift::direct_arguments(&mut prog);
         crate::own::text_updates(&mut prog);

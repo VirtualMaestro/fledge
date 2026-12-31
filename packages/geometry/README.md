@@ -31,6 +31,50 @@ size; in `space`, the questions with yes or no say `false`.
 | `triangulate(polygon)` | three indices for each triangle; `none` if the polygon touches itself |
 | `simplify(line)` | the line without points that change nothing |
 
+`use geometry/hull`: exact, `Point { x, y, z }` with whole numbers up to 131072 either way.
+
+| | Result |
+|---|---|
+| `hull(points)` | the triangles and corners of the convex hull; `none` if all points are in one plane |
+| `planes(points, hull)`, `volume(points, hull)` | the planes around it, each once; 6 times its volume |
+
+`use geometry/parts`: a body of any shape as a few convex ones, for physics.
+
+| | Result |
+|---|---|
+| `cubes(corners, triangles, low, side, x, y, z)` | a closed mesh as a grid of small cubes |
+| `parts(cubes, settings)` | the hulls of its parts; `settings()` says how much empty space they may hold and how many there may be |
+
+`use geometry/fit`: `turned(points)` gives a small turned box around points, never larger than the plain one.
+`use geometry/ball`: the smallest ball around points (`smallest`), a quicker one (`quick`), balls around balls (`both`, `around`).
+
+`use geometry/distance`: how far points are from the surface of a closed mesh, negative inside.
+
+| | Result |
+|---|---|
+| `surface(points, corners)` | the triangles in a tree, for the others |
+| `signed(surface, x, y, z)`, `squared(…, most)`, `inside(…)` | the distance of a point, its square without the side, the side |
+| `grid(surface, Grid { … })` | the distances of all points of a grid, each found with the help of the one beside it |
+| `normals(points, corners)` | the ways out of each face, edge and corner, which tell the side of a point quickly |
+
+`use geometry/rooms`: what can be seen through doors and windows, for buildings and caves.
+
+| | Result |
+|---|---|
+| `rooms(count, gates)` | rooms and the polygons between them, for the others |
+| `seen(rooms, room, eye, view, most)` | the rooms that an eye sees |
+| `sets(rooms, settings())` | for each room those that can be seen from any place in it: `sees`, `seen_from`, `pack`, `unpack` |
+
+`use geometry/exact`: the sign of `turn(a, b, c)`, `side(a, b, c, d)` and `sphere(a, b, c, d, e)` without any error, for `Spot { x, y, z }` with f64.
+
+`use geometry/delaunay`: triangulations with exact decisions, for many points.
+
+| | Result |
+|---|---|
+| `plane(points)` | the triangles of points with whole coordinates up to 1048576 either way |
+| `space(points)` | the tetrahedra of points in space with the ones beside each, `failure` if all are on one plane |
+| `find(points, cells, sides, p, hint)` | the tetrahedron at a place and the weights of its corners, or the nearest side |
+
 `use geometry/plane`: `Vec { x, y }` with f64.
 
 | | Result |
@@ -50,7 +94,7 @@ at any angle).
 | `segments_squared_distance(a, b)` | between two segments |
 | `boxes_meet`, `box_meets_sphere`, `spheres_meet`, `capsules_meet`, `capsule_meets_sphere`, `turned_meet` | whether they touch |
 | `ray_box`, `ray_sphere`, `ray_plane`, `ray_triangle` | where a ray hits, in lengths of its direction |
-| `sweep_spheres`, `sweep_boxes` | when moving shapes touch |
+| `sweep_spheres`, `sweep_boxes`, `sweep_rounded` | when moving shapes touch; the last one is a box with round edges |
 
 `use geometry/convex`: bodies given by their corners, `[space.Vec]`.
 

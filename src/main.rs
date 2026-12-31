@@ -68,6 +68,7 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
+  fledge build --release --wide FILE   x86-64: loops also get code for AVX2, used where the processor has it
   fledge build --release --contracts=all FILE  also check ensures and invariant (release keeps requires)
   --no-contracts                  (run, test, build) check no requires, ensures or invariant
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
@@ -79,6 +80,8 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
                                   the C names of either kind
   fledge build --target wasm32-wasi FILE  WebAssembly for WASI (wasmtime); wasm32-browser also writes
                                   OUT.mjs, which runs it in a page or node (experimental, needs wasi-sdk)
+  fledge build --target wasm32-emscripten --lib static FILE [-o OUT.c]  the C of a library, its header and OUT.js,
+                                  its JavaScript, for emcc OUT.c --js-library OUT.js (spec/interop.md)
   fledge build --target T FILE    for a phone: T is aarch64-apple-ios, aarch64-apple-ios-sim,
                                   aarch64-linux-android, x86_64-linux-android, ... (experimental, spec/mobile.md)
   --feature NAME                  (run, test, check, build) feature(\"NAME\") is true; --target-os, --target-arch
@@ -198,7 +201,7 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     while i < args.len() && words < 2 {
         if ["-o", "--emit-c", "--allow", "--feature", "--target-os", "--target-arch", "--lcov", "--filter", "--in"].iter().any(|f| args[i] == *f) {
             i += 1;
-        } else if !["--release", "--native", "--time", "--help", "--interpret", "--hot", "--no-contracts", "--contracts=all", "--trace", "-g"].iter().any(|f| args[i] == *f) {
+        } else if !["--release", "--native", "--wide", "--time", "--help", "--interpret", "--hot", "--no-contracts", "--contracts=all", "--trace", "-g"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
                 if !is_script(&args[i]) {
                     return vec![];
@@ -300,6 +303,7 @@ fn migrate_float(files: &[std::ffi::OsString]) {
 }
 
 fn main() {
+    fledge::quiet_output();
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
         println!("{}", version());
@@ -376,6 +380,7 @@ fn main() {
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
+    let wide = flag("--wide");
     let resources = entry_main && flag("--resources");
     let entry_main = entry_main && flag("--entry-main");
     let debug = flag("-g");
@@ -489,6 +494,15 @@ fn main() {
     }
     if hot && args.first().map_or("", |a| a.as_str()) != "run" {
         die("--hot works only with run and watch".into());
+    }
+    if wide {
+        if !release && target.is_none() {
+            die("--wide works only with --release or --target".into());
+        }
+        if native {
+            die("--wide is for programs that run on other machines; --native already uses all of this one".into());
+        }
+        fledge::cgen::WIDE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     if native && !release {
         die("--native works only with --release".into());
@@ -614,9 +628,12 @@ fn main() {
     if !warns.is_empty() && matches!(cmd, "run" | "test") {
         eprintln!("{{\"ok\":true{warns}}}");
     }
-    if cmd != "check" && !prog.native.js.is_empty() && target.as_deref().and_then(wasm::parse) != Some(wasm::Kind::Browser) {
+    if cmd != "check" && !prog.native.js.is_empty() && target.as_deref().and_then(wasm::parse).is_none_or(|k| k == wasm::Kind::Wasi) {
         let names: Vec<&str> = prog.native.js.iter().map(|j| j.0.as_str()).collect();
         fail("FDG0017", format!("this program links JavaScript ({}): build it with `fledge build --target wasm32-browser` and run the .mjs in a page or node", names.join(", ")));
+    }
+    if matches!(cmd, "run" | "build") && hot.is_none() {
+        prog.leave_tests();
     }
     // Keep actual calls visible to reload, tracing, profiling and coverage.
     if matches!(cmd, "run" | "build" | "test") && hot.is_none() && !fledge::trace()
@@ -652,7 +669,18 @@ fn main() {
             };
             let code = result.unwrap_or_else(|e| match e.strip_prefix("FDG0023: ") {
                 Some(m) => fail("FDG0023", m.to_string()),
-                None => fail("FDG0000", e),
+                None => {
+                    // naga refuses an index that is always out of range: say it as `check` does
+                    let errs = if e.starts_with("internal error") { files.certain(&prog) } else { vec![] };
+                    if !errs.is_empty() {
+                        println!("{}", diag::report(&files, &errs));
+                        exit(1)
+                    }
+                    match fledge::shader::bad_index(&e) {
+                        Some(m) => fail("FDG0030", m),
+                        None => fail("FDG0000", e),
+                    }
+                }
             });
             tick("shader", t0);
             match out {
@@ -820,15 +848,21 @@ fn main() {
         _ if lib.is_some() => {
             let dir = temp_dir(t0);
             let t = Instant::now();
+            let kind = target.as_deref().and_then(wasm::parse);
             let web = match target.as_deref() {
                 None => false,
-                Some(t) if wasm::parse(t) == Some(wasm::Kind::Browser) => true,
-                Some(t) => die(format!("--lib goes with --target wasm32-browser, phones ({}) or none, not `{t}`", cross::TARGETS)),
+                Some(_) if kind.is_some_and(|k| k != wasm::Kind::Wasi) => true,
+                Some(t) => die(format!("--lib goes with --target wasm32-browser or wasm32-emscripten, phones ({}) or none, not `{t}`", cross::TARGETS)),
             };
-            if let Some(Err(e)) = web.then(|| wasm::check(&files, &prog, true)) {
+            if let Some(Err(e)) = web.then(|| wasm::check(&files, &prog, true, emit_c.is_some())) {
                 fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
             }
-            let ok = if web {
+            let ok = if kind == Some(wasm::Kind::Emscripten) {
+                if lib.as_deref() == Some("shared") {
+                    die("--target wasm32-emscripten goes with --lib static".into());
+                }
+                cross::emscripten_lib(&mut prog, &lib_stem(file), out.as_deref(), prefix.clone(), RUNTIME_C)
+            } else if web {
                 cross::web_lib(&prog, &lib_stem(file), &dir, out.as_deref(), emit_c.as_deref(), RUNTIME_C)
             } else {
                 let how = LibHow { shared: lib.as_deref() == Some("shared"), debug: !release, asan, prefix: prefix.clone() };
@@ -847,9 +881,12 @@ fn main() {
             }
         }
         _ => {
+            if target.as_deref().and_then(wasm::parse) == Some(wasm::Kind::Emscripten) {
+                die("--target wasm32-emscripten makes libraries for a program that emcc builds: add --lib static, or build a program with --target wasm32-browser".into());
+            }
             need_main(&prog);
             let wasm = target.as_deref().map(|t| wasm::parse(t).unwrap_or_else(|| die(format!("there is no build target `{t}`; there are {}, and for phones {}", wasm::TARGETS, cross::TARGETS))));
-            if let Some(Err(e)) = wasm.map(|_| wasm::check(&files, &prog, false)) {
+            if let Some(Err(e)) = wasm.map(|_| wasm::check(&files, &prog, false, false)) {
                 fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
             }
             if wasm.is_some() && native {
@@ -1304,7 +1341,7 @@ fn runtime_library(p: &ast::Prog, cc: &std::path::Path, time: bool) -> Result<st
     }
     let version = compiler_version(cc)?;
     let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-common", "-fPIC", "-w", "-c"].map(String::from).to_vec();
-    flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
+    flags.extend(fledge::UNALIGNED.iter().chain(fledge::gcc_flags(&version)).map(|a| a.to_string()));
     flags.extend(fledge::ARCH.iter().map(|a| a.to_string()));
     let links: Vec<String> = native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?.into_iter().filter(|a| a != "-O3" && !p.native.cfiles.contains(a)).collect();
     let units = [format!("#define TN_UNIT_RT\n#define TN_SHARED\n{RUNTIME_C}"), if std_c.is_empty() { String::new() } else { format!("#define TN_UNIT\n#define FDG_HOME\n{RUNTIME_C}\n{std_c}") }];
@@ -1439,7 +1476,7 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         // the crash handler of the host (SetUnhandledExceptionFilter, __try), and needs the tables for that
         flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     }
-    flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
+    flags.extend(fledge::UNALIGNED.iter().chain(fledge::gcc_flags(&version)).map(|a| a.to_string()));
     if native {
         // on arm64, -march=native of Apple clang leaves out features of the default CPU (AES, SHA2, SHA3, FP16):
         // -mcpu=native has them all

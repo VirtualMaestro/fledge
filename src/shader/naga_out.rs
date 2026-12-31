@@ -4,7 +4,28 @@
 use super::emit::{Made, PKind};
 
 fn module(wgsl: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String> {
-    let m = naga::front::wgsl::parse_str(wgsl).map_err(|e| format!("internal error: the WGSL written is wrong:\n{}\n{wgsl}", e.emit_to_string(wgsl)))?;
+    module_with(wgsl, |_| ())
+}
+
+/// WGSL refuses a constant that is infinite, not a number or outside of the range of a function: `1.0/0.0`, `sqrt(-1.0)`.
+/// That is a mistake of the program or a value that only MSL has, not one of the compiler.
+fn refused(wgsl: &str, message: &str, at: Option<usize>) -> Option<String> {
+    let known = ["overflowed", "out of valid range", "is infinite", "is NaN", "is greater than `high`", "cannot represent the abstract value", "division by zero"];
+    let message = known.iter().any(|k| message.contains(k)).then_some(message)?;
+    let at = at.filter(|&i| wgsl.is_char_boundary(i))?;
+    let line = wgsl[..at].rsplit('\n').next()?.len();
+    let line = wgsl[at - line..].lines().next()?.trim();
+    let name = wgsl[..at].rfind("\nfn ").and_then(|i| wgsl[i + 4..].split('(').next()).unwrap_or("a constant");
+    let tip = if message.contains("by zero") { "" } else { "; use a finite value in the range, such as 3.4e38 for infinity, or --target msl" };
+    Some(format!("FDG0023: `{name}`: a constant in `{line}` has no value in WGSL, from which SPIR-V, HLSL and GLSL are made too ({message}){tip}"))
+}
+
+/// The module of the WGSL after `change`
+fn module_with(wgsl: &str, change: impl FnOnce(&mut naga::Module)) -> Result<(naga::Module, naga::valid::ModuleInfo), String> {
+    let mut m = naga::front::wgsl::parse_str(wgsl).map_err(|e| {
+        refused(wgsl, e.message(), e.location(wgsl).map(|l| l.offset as usize)).unwrap_or_else(|| format!("internal error: the WGSL written is wrong:\n{}\n{wgsl}", e.emit_to_string(wgsl)))
+    })?;
+    change(&mut m);
     let mut v = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::SUBGROUP
             | naga::valid::Capabilities::SHADER_INT64
             | naga::valid::Capabilities::SHADER_FLOAT16
@@ -17,7 +38,11 @@ fn module(wgsl: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String>
     v.subgroup_operations(naga::valid::SubgroupOperationSet::all());
     let info = v
         .validate(&m)
-        .map_err(|e| format!("internal error: the WGSL written does not validate:\n{}\n{wgsl}", e.emit_to_string(wgsl)))?;
+        .map_err(|e| {
+            let text = e.emit_to_string(wgsl);
+            let refused = text.contains("Division by zero").then(|| refused(wgsl, "division by zero", e.location(wgsl).map(|l| l.offset as usize))).flatten();
+            refused.unwrap_or_else(|| format!("internal error: the WGSL written does not validate:\n{text}\n{wgsl}"))
+        })?;
     Ok((m, info))
 }
 
@@ -209,9 +234,100 @@ pub fn registers(e: &Made) -> Vec<(char, u32)> {
 }
 
 #[cfg(not(no_hlsl))]
+/// FXC loses a `return` in a loop in another loop when it can tell that it comes in the first rounds: it unrolls the
+/// loop, and the function goes on after both. Here such a `return` keeps its value and sets a flag, `break` leaves the
+/// loop, and the code after the loop looks at the flag. A `return` in at most `from` loops stays: one is right, but not
+/// for shader model 3.0.
+fn early_returns(m: &mut naga::Module, from: usize) {
+    use naga::{Block, Expression as E, Handle, Literal, Span, Statement as S};
+    const NO: Span = Span::UNDEFINED;
+    struct Vars {
+        done: Handle<E>,
+        yes: Handle<E>,
+        value: Option<Handle<E>>,
+        from: usize,
+    }
+    fn found(b: &Block, depth: usize, from: usize) -> bool {
+        b.iter().any(|s| match s {
+            S::Return { .. } => depth > from,
+            S::Block(b) => found(b, depth, from),
+            S::If { accept, reject, .. } => found(accept, depth, from) || found(reject, depth, from),
+            S::Switch { cases, .. } => cases.iter().any(|c| found(&c.body, depth, from)),
+            S::Loop { body, .. } => found(body, depth + 1, from),
+            _ => false,
+        })
+    }
+    /// After a loop or a switch that a changed `return` left: leave what is around it too.
+    fn on(out: &mut Block, ex: &mut naga::Arena<E>, v: &Vars, depth: usize) {
+        let mut load = |out: &mut Block, pointer| {
+            let from = ex.len();
+            let x = ex.append(E::Load { pointer }, NO);
+            out.push(S::Emit(ex.range_from(from)), NO);
+            x
+        };
+        let condition = load(out, v.done);
+        let mut accept = Block::new();
+        if depth > v.from {
+            accept.push(S::Break, NO);
+        } else {
+            let value = v.value.map(|p| load(&mut accept, p));
+            accept.push(S::Return { value }, NO);
+        }
+        out.push(S::If { condition, accept, reject: Block::new() }, NO);
+    }
+    fn change(b: &mut Block, ex: &mut naga::Arena<E>, v: &Vars, depth: usize) {
+        let mut out = Block::new();
+        for (mut s, span) in std::mem::take(b).span_into_iter() {
+            let mut left = false;
+            match &mut s {
+                S::Return { value } if depth > v.from => {
+                    if let (Some(pointer), Some(value)) = (v.value, *value) {
+                        out.push(S::Store { pointer, value }, span);
+                    }
+                    out.push(S::Store { pointer: v.done, value: v.yes }, span);
+                    s = S::Break;
+                }
+                S::Block(b) => change(b, ex, v, depth),
+                S::If { accept, reject, .. } => {
+                    change(accept, ex, v, depth);
+                    change(reject, ex, v, depth);
+                }
+                S::Switch { cases, .. } => {
+                    left = cases.iter().any(|c| found(&c.body, depth, v.from));
+                    cases.iter_mut().for_each(|c| change(&mut c.body, ex, v, depth));
+                }
+                S::Loop { body, .. } => {
+                    left = found(body, depth + 1, v.from);
+                    change(body, ex, v, depth + 1);
+                }
+                _ => (),
+            }
+            out.push(s, span);
+            if left {
+                on(&mut out, ex, v, depth);
+            }
+        }
+        *b = out;
+    }
+    let bool_ = naga::Type { name: None, inner: naga::TypeInner::Scalar(naga::Scalar::BOOL) };
+    let bool_ = m.types.insert(bool_, NO);
+    for f in m.functions.iter_mut().map(|f| f.1).chain(m.entry_points.iter_mut().map(|e| &mut e.function)) {
+        if !found(&f.body, 0, from) {
+            continue;
+        }
+        let ex = &mut f.expressions;
+        let no = ex.append(E::Literal(Literal::Bool(false)), NO);
+        let done = f.local_variables.append(naga::LocalVariable { name: Some("fledge_done".into()), ty: bool_, init: Some(no) }, NO);
+        let value = f.result.as_ref().map(|r| f.local_variables.append(naga::LocalVariable { name: Some("fledge_result".into()), ty: r.ty, init: None }, NO));
+        let v = Vars { from, done: ex.append(E::LocalVariable(done), NO), yes: ex.append(E::Literal(Literal::Bool(true)), NO), value: value.map(|x| ex.append(E::LocalVariable(x), NO)) };
+        change(&mut f.body, ex, &v, 0);
+    }
+}
+
+#[cfg(not(no_hlsl))]
 /// HLSL of shader model 3.0, for Direct3D 9.
 pub fn hlsl30(wgsl: &str, made: &[Made]) -> Result<String, String> {
-    let (m, info) = module(wgsl)?;
+    let (m, info) = module_with(wgsl, |m| early_returns(m, 0))?;
     let slots = made.iter().enumerate().flat_map(|(i, e)| e.resources.iter().zip(registers(e)).map(move |(r, (_, n))| (r.code.clone(), (i, n)))).collect();
     super::hlsl3::write(&m, &info, &slots)
 }
@@ -221,7 +337,7 @@ pub fn hlsl30(wgsl: &str, made: &[Made]) -> Result<String, String> {
 /// Direct3D 11 have them.
 pub fn hlsl50(wgsl: &str, made: &[Made]) -> Result<String, String> {
     use naga::back::hlsl;
-    let (mut m, info) = module(wgsl)?;
+    let (mut m, info) = module_with(wgsl, |m| early_returns(m, 1))?;
     let regs: std::collections::HashMap<&str, (char, u32)> = made.iter().flat_map(|e| e.resources.iter().zip(registers(e)).map(|(r, n)| (&r.code[..], n))).collect();
     let mut opt = hlsl::Options { shader_model: hlsl::ShaderModel::V5_0, restrict_indexing: false, force_loop_bounding: false, zero_initialize_workgroup_memory: false, ..Default::default() };
     for (_, g) in m.global_variables.iter_mut() {
@@ -286,7 +402,187 @@ pub fn hlsl50(wgsl: &str, made: &[Made]) -> Result<String, String> {
         out.push_str(rest);
         out.push('\n');
     }
-    Ok(out)
+    Ok(single_stores(&out))
+}
+
+#[cfg(not(no_hlsl))]
+/// FXC joins stores into one buffer that stand next to each other in memory, up to 16 bytes, and then loses some of them
+/// when they do not come in the order of their addresses: of `o[i] = a[i]`, `o[i].b = 4.0` only the first bytes stay. In
+/// that order all is right, when nothing else is written in between: else a load may move over that. The first store into a
+/// buffer can move too, over a load of it, when something else was written after that load. So as soon as a store is not surely behind the ones before it, it and each later store (a
+/// line, or the block with the parts of a struct) is in a loop of one round: FXC joins nothing across that. It also moves a
+/// store that is in both branches of an `if` behind them, over a load of the same place, but not out of such a loop.
+/// `[loop]` and the counter keep FXC from taking the loop away: `while(true) { ..; break; }` is not enough for the branches.
+fn single_stores(hlsl: &str) -> String {
+    /// An index `i + 1`, as naga writes it for an int or a u32: `i` and 1
+    fn plus(e: &str) -> Option<(&str, u64)> {
+        let (x, k) = match e.strip_prefix("asint(").and_then(|e| e.strip_suffix("))")) {
+            Some(e) => (e.rsplit_once(" + asuint(int(")?.0.strip_prefix("asuint(")?.strip_suffix(')')?, e.rsplit_once(" + asuint(int(")?.1.strip_suffix(')')?),
+            None => e.strip_prefix('(')?.strip_suffix("u)")?.rsplit_once(" + ")?,
+        };
+        let mut depth = 0;
+        let whole = x.chars().all(|c| {
+            depth += (c == '(') as i32 - (c == ')') as i32;
+            depth >= 0
+        });
+        (whole && depth == 0).then_some((x, k.parse().ok()?))
+    }
+    /// `o.Store3(i*32+4, x);`: the buffer, the address without the numbers in it, their sum, and the end
+    fn store(l: &str) -> Option<(&str, String, u64, u64)> {
+        let (buf, rest) = l.split_once(".Store")?;
+        if !buf.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        let (n, rest) = rest.split_once('(')?;
+        let words: u64 = if n.is_empty() { 1 } else { n.parse().ok()? };
+        let (mut depth, mut from, mut base, mut at) = (0, 0, String::new(), 0);
+        for (i, c) in rest.char_indices() {
+            depth += matches!(c, '(' | '[') as i32 - matches!(c, ')' | ']') as i32;
+            if depth == 0 && matches!(c, '+' | ',') {
+                let part = rest[from..i].trim();
+                match part.parse::<u64>() {
+                    Ok(k) => at += k,
+                    Err(_) => {
+                        let (mut e, size) = part.rsplit_once('*').unwrap_or((part, ""));
+                        while let (Some((x, k)), Ok(size)) = (plus(e), size.parse::<u64>()) {
+                            e = x;
+                            at += k * size;
+                        }
+                        base = base + "+" + e + "*" + size;
+                    }
+                }
+                from = i + 1;
+                if c == ',' {
+                    return Some((buf, base, at, at + 4 * words));
+                }
+            }
+        }
+        None
+    }
+    /// The stores into a buffer before this line
+    #[derive(Clone, PartialEq)]
+    enum Before {
+        /// maybe loads
+        None,
+        /// in order: the address without its numbers, and where the last one ends
+        Rising(String, u64),
+        Any,
+    }
+    let lines: Vec<&str> = hlsl.lines().collect();
+    let entries: std::collections::HashSet<&str> = lines.iter().filter_map(|l| l.strip_prefix("// ")?.split_once(": fxc /T ")?.1.split_once(" /E ")).map(|x| x.1).collect();
+    // other memory that a shader writes: images and what a workgroup shares
+    let shared: Vec<String> = lines.iter().filter(|l| l.starts_with("RWTexture") || l.starts_with("groupshared ")).filter_map(|l| l.split([':', ';', '[']).next()?.trim().rsplit(' ').next()).flat_map(|n| [format!("{n}["), format!("{n}."), format!("{n} =")]).collect();
+    // the buffers that a shader writes, as a load of them is written
+    let written: Vec<(&str, String)> = lines.iter().filter_map(|l| l.strip_prefix("RWByteAddressBuffer ")?.split([' ', ':', ';']).next()).map(|n| (n, format!("{n}.Load"))).collect();
+    // the functions that store, or only load from such a buffer: HLSL has a function before those that call it
+    let mut storing: Vec<(String, bool)> = vec![];
+    let (mut name, mut stores, mut loads, mut first) = ("", false, false, Before::None);
+    let mut before: std::collections::HashMap<&str, Before> = Default::default();
+    // for each open block whose line decides if or how often it runs: what was before it. None: another block
+    let mut open: Vec<Option<_>> = vec![];
+    let mut out = String::new();
+    let (mut n, mut loops) = (0, 0);
+    while n < lines.len() {
+        let l = lines[n];
+        let t = l.trim();
+        let pad = &l[..l.len() - l.trim_start().len()];
+        if pad.is_empty() && !l.starts_with(['}', '{', '/', '[']) && l.contains('(') && !l.ends_with(';') {
+            name = l.split('(').next().unwrap_or("").rsplit(' ').next().unwrap_or("");
+            (stores, loads) = (false, false);
+            before.clear();
+            // what the callers of another function stored is not known here
+            first = if entries.contains(name) { Before::None } else { Before::Any };
+        }
+        // one store: this line, or a block that only stores the parts of a value
+        let mut end = n + 1;
+        if t == "{" && !pad.is_empty() {
+            while end < lines.len() && !(lines[end].trim() == "}" && lines[end].len() == pad.len() + 1) {
+                end += 1;
+            }
+            end = lines.len().min(end + 1);
+        }
+        let parts: Vec<_> = lines[n..end].iter().filter_map(|l| store(l.trim())).collect();
+        let only = |l: &&str| matches!(l.trim(), "{" | "}") || store(l.trim()).is_some() || l.contains(" _value") && l.ends_with(';');
+        if !parts.is_empty() && lines[n..end].iter().all(only) {
+            let mut state = before.get(parts[0].0).unwrap_or(&first).clone();
+            for (_, base, at, to) in parts.iter() {
+                state = match state {
+                    Before::None => Before::Rising(base.clone(), *to),
+                    Before::Rising(b, e) if b == *base && e <= *at => Before::Rising(b, *to),
+                    _ => Before::Any,
+                };
+            }
+            if state != Before::Any {
+                lines[n..end].iter().for_each(|l| out.extend([l, "\n"]));
+            } else {
+                // naga gives no name of the program a digit at its end
+                loops += 1;
+                let head = format!("{pad}[loop] for (uint once{loops} = 0u; once{loops} < 1u; once{loops}++) {{");
+                if end == n + 1 {
+                    out.push_str(&format!("{head} {t} }}\n"));
+                } else {
+                    out.push_str(&format!("{head}\n"));
+                    lines[n + 1..end].iter().for_each(|l| out.extend([l, "\n"]));
+                }
+            }
+            before.values_mut().for_each(|b| *b = Before::Any);
+            before.insert(parts[0].0, state);
+            stores = true;
+            n = end;
+            continue;
+        }
+        n += 1;
+        if t.starts_with('}') {
+            if let Some(Some((was, b, f))) = open.pop() {
+                if stores {
+                    // which stores of the block ran is not known behind it
+                    before.clear();
+                    first = Before::Any;
+                } else {
+                    let inside = std::mem::replace(&mut before, b);
+                    first = f;
+                    inside.into_keys().for_each(|n| _ = before.entry(n).or_insert(first.clone()));
+                }
+                stores |= was;
+            }
+            if l == "}" && (stores || loads) {
+                storing.push((format!("{name}("), stores));
+            }
+        }
+        let named = |x: &str| t.match_indices(x).any(|(i, _)| !t[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'));
+        let called = storing.iter().filter(|f| named(&f.0)).map(|f| f.1).max();
+        for (n, load) in &written {
+            // from here on it matters what else is written
+            if called.is_some() || named(load) {
+                loads = true;
+                before.entry(n).or_insert(first.clone());
+            }
+        }
+        if t.ends_with('{') {
+            open.push((t != "{").then(|| (stores, before.clone(), first.clone())));
+            if t != "{" {
+                stores = false;
+            }
+            if t.starts_with("while") {
+                // the round before may have stored
+                before.clear();
+                first = Before::Any;
+            }
+        } else if called == Some(true) {
+            before.clear();
+            first = Before::Any;
+            stores = true;
+        } else if t.contains("Interlocked") || shared.iter().any(|x| t.starts_with(&x[..])) {
+            before.values_mut().for_each(|b| *b = Before::Any);
+        }
+        out.extend([l, "\n"]);
+    }
+    if loops > 0 {
+        // FXC warns of each such loop
+        let head = out.lines().take_while(|l| l.starts_with("//")).map(|l| l.len() + 1).sum();
+        out.insert_str(head, "#pragma warning(disable: 3557)\n");
+    }
+    out
 }
 
 #[cfg(not(no_hlsl))]

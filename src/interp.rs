@@ -112,7 +112,7 @@ extern "C" {
     fn tn_reverse(a: P, size: i64);
     fn tn_unique(a: P, kind: i64, line: i64) -> P;
     fn tn_index(a: P, x: i64, kind: i64) -> i64;
-    fn tn_arr_slice(a: P, i: i64, j: i64, size: i64, line: i64) -> P;
+    fn tn_arr_slice(a: P, i: i64, j: i64, size: i64, kind: i64, line: i64) -> P;
     fn tn_insert(a: P, i: i64, size: i64, line: i64) -> P;
     fn tn_remove_at(a: P, i: i64, size: i64);
     fn tn_replace(s: P, from: P, to: P, line: i64) -> P;
@@ -142,6 +142,7 @@ extern "C" {
     fn tn_del_map(m: P, bx: i64, kind: i64, line: i64);
     fn tn_del_alive(x: P, map: i64, line: i64);
     fn tn_del_arr_new(s: P, n: i64, size: i64, kind: i64, line: i64) -> P;
+    fn tn_del_arr_fill(n: i64, x: *const u8, size: i64, kind: i64, line: i64) -> P;
     fn tn_del_map_new(s: P, n: i64, kind: i64) -> P;
     fn tn_some(s: P, p: P, off: i64) -> P;
     fn tn_objc_pool();
@@ -1009,6 +1010,22 @@ unsafe fn at<K: Kd>(x: V, i: V, line: i64) -> P {
         fail(1, line, i as i64, n);
     }
     data(x).add(i as usize * K::SIZE)
+}
+/// `u.pos + step(u)`, `u.pos.xy = turn(u)`: a call of the prelude of shaders whose later arguments may change the vector
+/// that an earlier one names. Its arguments are not copied as those of other functions are.
+pub fn late_change(p: &Prog, f: usize, args: &[Expr]) -> bool {
+    let vectors = p.funcs[f].name.starts_with("shader_") && p.funcs[f].sp.e == 0;
+    let last = if vectors { args.iter().rposition(|x| !x.is_quiet(p)) } else { None };
+    last.is_some_and(|k| args[..k].iter().any(shared_vector))
+}
+/// Whether this argument may be the vector of a field, item or map entry itself, also through `c ? u.at : u.to`. What a call or
+/// a literal gives is new, and a variable keeps its value.
+fn shared_vector(x: &Expr) -> bool {
+    match &x.k {
+        EK::Var(..) | EK::Struct(..) | EK::CallFn(..) | EK::Call(_, _, _, Callee::User(_)) => false,
+        EK::Call(_, _, _, Callee::Builtin(b)) => !matches!(b, B::Copy | B::Pop | B::Remove),
+        _ => true,
+    }
 }
 fn load_item<K: Kd>(a: O, i: O, ln: i64) -> E {
     pair!(a, i, |m, x, i| unsafe { K::ld(at::<K>(x, i, ln)) })
@@ -1924,6 +1941,116 @@ impl<'a> C<'a> {
         }
     }
 
+    /// `x.field = r` for a value struct `x`: it lies in an object or an array, and `r` may put another value there. Then the
+    /// field of that one is meant, as in compiled code, so `x` is looked up again after `r`. Gives the object, or the item
+    /// of an array or a map, that holds `x`, and the offsets from there to `x`. None when `r` cannot do that.
+    pub fn value_place<'e>(&self, x: &'e Expr, r: &[Expr]) -> Option<(&'e Expr, Vec<usize>)> {
+        let (mut root, mut path) = (x, vec![]);
+        while let (EK::Field(y, _, _, i), Some(_)) = (&root.k, self.p.value(&root.ty)) {
+            let Ty::Struct(s) = y.ty else { break };
+            path.push(self.p.structs[s].at.off[*i] as usize);
+            root = y;
+        }
+        path.reverse();
+        let item = matches!(&root.k, EK::Index(..)) && self.p.value(&root.ty).is_some();
+        // an object that `r` may delete
+        let object = |s: usize| !self.p.structs[s].value && (!path.is_empty() || self.p.mark_at(s, false).is_some());
+        (r.iter().any(|x| !x.is_quiet(self.p)) && (item || matches!(root.ty, Ty::Struct(s) if object(s)))).then_some((root, path))
+    }
+
+    /// The place of `value_place`: first the two values that find it (an object, or an array or map and its key), then how
+    /// they find the value, before `r` and after it.
+    fn value_finder(&mut self, (root, path): (&Expr, Vec<usize>), ln: i64) -> (E, Option<E>, impl Fn(V, V) -> P + 'static) {
+        let (a, i) = match &root.k {
+            EK::Index(a, i) if self.p.value(&root.ty).is_some() => (self.expr(a), Some(self.expr(i))),
+            _ => (self.expr(root), None),
+        };
+        let item = i.is_some();
+        let live = if let (Ty::Struct(s), false) = (&root.ty, item) { self.p.mark_at(*s, false) } else { None };
+        let live = live.map(|off| (off as usize + 4, root.sp.line as i64));
+        let key = match &root.k {
+            EK::Index(a, k) if item && matches!(a.ty, Ty::Map(..)) => Some(key_str(&k.ty)),
+            _ => None,
+        };
+        let find = move |a: V, i: V| unsafe {
+            let mut p = match key {
+                Some(kind) => *(tn_map_at(ptr(a), bits(i), kind, ln) as *const P),
+                None if item && cfg!(target_pointer_width = "32") => *(at::<KU32>(a, i, ln) as *const P), // wasm32 (the playground)
+                None if item => *(at::<KU64>(a, i, ln) as *const P),
+                None => {
+                    if let Some((_, ln)) = live.filter(|(at, _)| *(ptr(a).add(*at) as *const i32) < 0) {
+                        fail(35, ln, 0, 0);
+                    }
+                    ptr(a)
+                }
+            };
+            for off in &path {
+                p = *(p.add(*off) as *const P);
+            }
+            p
+        };
+        (a, i, find)
+    }
+
+    /// `root.path.field = r`, see `value_place`.
+    fn assign_value(&mut self, place: (&Expr, Vec<usize>), (off, t): (usize, Ty), op: Option<Op>, r: &Expr, ln: i64) -> S {
+        let left = matches!(r.k, EK::Match(_));
+        let (a, i, find) = self.value_finder(place, ln);
+        let new: Box<dyn Fn(&mut M, V) -> V> = match op {
+            Some(op) => self.update(op, &t, r, ln),
+            None => {
+                let v = self.stored(r, &t);
+                Box::new(move |m, _| v(m))
+            }
+        };
+        by_kind!(t, K => Box::new(move |m| {
+            let (a, i) = (a(m), i.as_ref().map_or(0, |i| i(m)));
+            let old = unsafe { K::ld(find(a, i).add(off)) };
+            let v = new(m, old);
+            if left && m.pend != Flow::Next {
+                return std::mem::replace(&mut m.pend, Flow::Next);
+            }
+            unsafe { K::st(find(a, i).add(off), v) };
+            Flow::Next
+        }))
+    }
+
+    /// A function of the prelude of shaders with an argument that may change what an earlier one reads or where the
+    /// first one stores, see `late_change`.
+    fn vector_call(&mut self, n: &str, f: usize, args: &[Expr], ln: i64) -> E {
+        let stores = ["shader_set_", "shader_put_", "shader_assign_"].iter().any(|x| n.starts_with(x));
+        let place = if stores { self.value_place(&args[0], &args[1..]) } else { None };
+        if let Some(place) = place {
+            let (a, i, find) = self.value_finder(place, ln);
+            let rest: Vec<E> = args[1..].iter().map(|x| self.expr(x)).collect();
+            return Box::new(move |m| {
+                let (a, i) = (a(m), i.as_ref().map_or(0, |i| i(m)));
+                find(a, i);
+                let mut v = vec![0];
+                v.extend(rest.iter().map(|x| x(m)));
+                v[0] = find(a, i) as usize as V;
+                m.call(f, &v)
+            });
+        }
+        let a: Vec<E> = (0..args.len())
+            .map(|k| {
+                let x = self.expr(&args[k]);
+                let late = args[k + 1..].iter().any(|x| !x.is_quiet(self.p));
+                match plan(self.p, &args[k].ty).filter(|_| late && !stores && shared_vector(&args[k])) {
+                    Some(pl) => Box::new(move |m: &mut M| unsafe { copy_plan(&pl, ptr(x(m))) as usize as V }) as E,
+                    None => x,
+                }
+            })
+            .collect();
+        Box::new(move |m| {
+            let v: Vec<V> = a.iter().map(|x| x(m)).collect();
+            if crate::trace() {
+                unsafe { tn_tr_line(ln) };
+            }
+            m.call(f, &v)
+        })
+    }
+
     fn assign(&mut self, l: &Expr, op: Option<Op>, r: &Expr) -> S {
         self.top = r;
         let ln = l.sp.line as i64;
@@ -1997,6 +2124,9 @@ impl<'a> C<'a> {
             EK::Field(x, _, _, i) => {
                 let Ty::Struct(s) = x.ty else { unreachable!() };
                 let (off, t) = (self.p.structs[s].at.off[*i] as usize, self.p.structs[s].tys[*i].clone());
+                if let Some(place) = self.value_place(x, std::slice::from_ref(r)) {
+                    return self.assign_value(place, (off, t), op, r, ln);
+                }
                 let x = self.object(x);
                 match op {
                     Some(op) => {
@@ -2497,6 +2627,7 @@ impl<'a> C<'a> {
                     call_c(&x, addr, &v[..a.len()], ln, r.as_deref())
                 })
             }
+            EK::Call(n, _, args, Callee::User(f)) if late_change(self.p, *f, args) => self.vector_call(n, *f, args, ln),
             EK::Call(_, _, args, Callee::User(f)) if crate::trace() => {
                 // the same, with the line of the call for traces
                 let f = *f;
@@ -2807,13 +2938,17 @@ impl<'a> C<'a> {
                 let Ty::Arr(t) = &ty else { unreachable!() };
                 let t = (**t).clone();
                 let ln1 = args[1].sp.line as i64;
+                let del = self.p.deletes_data(&ty);
                 two!(|n, x| {
                     if t.small() {
                         fit(&t, x, ln1);
                     }
                     let mut buf = [0u8; 16];
                     set(&t, buf.as_mut_ptr(), x);
-                    p(tn_arr_fill(n as i64, buf.as_ptr(), t.size(), ln))
+                    p(match del {
+                        Some(kind) => tn_del_arr_fill(n as i64, buf.as_ptr(), t.size(), kind, ln),
+                        None => tn_arr_fill(n as i64, buf.as_ptr(), t.size(), ln),
+                    })
                 })
             }
             // a bool is 1 or 0
@@ -2894,9 +3029,10 @@ impl<'a> C<'a> {
                 let (f0, f1) = (next(), next());
                 let f2: E = if open { Box::new(|_| i64::MAX as V) } else { next() };
                 let arr = matches!(t0, Ty::Arr(_));
+                let kind = self.p.deletes_data(&ty).unwrap_or(-1);
                 Box::new(move |m: &mut M| {
                     let (s, x, y) = (f0(m), f1(m) as i64, f2(m) as i64);
-                    unsafe { p(if arr { tn_arr_slice(ptr(s), x, y, size, ln) } else { tn_slice(ptr(s), x, y, ln) }) }
+                    unsafe { p(if arr { tn_arr_slice(ptr(s), x, y, size, kind, ln) } else { tn_slice(ptr(s), x, y, ln) }) }
                 })
             }
             B::Insert => {
@@ -3246,6 +3382,8 @@ impl Program {
         Program::build(p, tests, room, deny, false)
     }
     fn build(p: &Prog, tests: bool, room: usize, deny: &Deny, fixed_code: bool) -> Program {
+        let copied = crate::values::vector_copies(p);
+        let p = copied.as_ref().unwrap_or(p);
         let prog = Program {
             funcs: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
             codes: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
@@ -3292,6 +3430,8 @@ impl Program {
     /// # Safety
     /// Not at the same time as another `install` or `set_native`.
     pub unsafe fn install(&self, p: &Prog, which: &[usize], deny: &Deny) {
+        let copied = crate::values::vector_copies(p);
+        let p = copied.as_ref().unwrap_or(p);
         let mut c = C { p, fixed_code: false, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), constants: vec![], own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
         let made: Vec<(usize, Fun)> = which.iter().map(|&i| (i, c.compiled(i))).collect();
         for (i, f) in made {

@@ -362,6 +362,8 @@ pub struct C<'a> {
     sides: Vec<usize>,
     /// C names of the functions
     names: &'a [String],
+    /// functions that `widen` may make a second copy of, by number; empty without `--wide`
+    wide: &'a [bool],
     /// of the current function: 1 + number of its file, and the line before that file; see `ln`
     base: (usize, usize),
     /// the first lines of the files, as in `Prog::files`
@@ -450,7 +452,7 @@ fn words(t: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Marks where a function definition begins; becomes `static ` when no other unit calls it.
-const DEF: char = '\u{1}';
+pub const DEF: char = '\u{1}';
 
 /// `std`: C code of the standard modules the program uses; it goes to a unit of its own.
 pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
@@ -526,6 +528,7 @@ const ONE_FILE: &str = "#define TN_ONE
 #pragma STDC FP_CONTRACT OFF
 #elif defined(__GNUC__)
 #pragma GCC optimize(\"fp-contract=off\") // gcc ignores the standard one
+#pragma GCC optimize(\"no-ipa-bit-cp\") // gcc 15 and 16 lose arguments there
 #if defined(_WIN32) && !defined(__OPTIMIZE__)
 #define TN_NO_AVX2 // 32-byte values on a stack aligned to 16 crash (gcc bug 54412); our builds have UNALIGNED
 #endif
@@ -581,6 +584,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         keep_to: None,
         sides: vec![],
         names: &names,
+        wide: &[],
         base: (0, 0),
         starts: &starts,
         dbg,
@@ -612,6 +616,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     // A program keeps only the functions main reaches: those of a module it uses but does not call would otherwise
     // be compiled, and could make the program one more unit, whose functions the linker cannot see through. `fledge
     // check` has checked all of them. Libraries, debug builds and programs with attributes (@export) keep all.
+    let all = fs.clone();
     let (fs, sizes) = if lib.is_none() && dbg.is_none() && p.attrs.is_empty() && p.native.js.is_empty() {
         let mut at = vec![usize::MAX; p.funcs.len()];
         fs.iter().enumerate().for_each(|(k, i)| at[*i] = k);
@@ -628,6 +633,9 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     } else {
         (fs, sizes)
     };
+    // functions that --wide may compile for AVX2 as well
+    let wide = if wide() && dbg.is_none() && !trace { widened(p, &names_of, &all) } else { vec![] };
+    let new_c = || C { wide: &wide, ..new_c() };
     // Retain cross-function optimisation on small closed programs with
     // indirect calls. Bound the total C body size and keep large builds split.
     let together = !direct.is_empty() && sizes.iter().sum::<usize>() <= 128 * 1024;
@@ -754,7 +762,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 let i = i.parse::<usize>().unwrap();
                 if !open(i) {
                     u.push_str("static ");
-                    if lib.is_none() && dbg.is_none() && !trace && enum_reader(p, &p.funcs[i], sizes[at[i]]) {
+                    if dbg.is_none() && !trace && (lib.is_none() && enum_reader(p, &p.funcs[i], sizes[at[i]]) || leaf(rest)) {
                         u.push_str("inline ");
                     }
                 }
@@ -770,6 +778,44 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     }
     let start = if one { String::new() } else { head.start };
     Units { units, start, header, parts }
+}
+
+/// `build --release --wide`: on x86-64, functions with loops that C compilers make vector code of stand twice, the second
+/// time for AVX2, and the program takes the one for its processor (`widen`). Set once, before anything is compiled.
+pub static WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn wide() -> bool {
+    WIDE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Where `--wide` makes a second copy of a function: x86-64 without AVX2 in every processor it is compiled for.
+const WIDE_C: &str = "defined(__x86_64__) && !defined(__AVX2__) && !defined(TN_NO_AVX2)";
+
+/// The functions that `--wide` may compile for AVX2 too: C passes vectors of 32 bytes in other places there, so none
+/// that calls, itself or further down, a function that takes or gives one.
+fn widened(p: &Prog, names_of: &[Vec<usize>], fs: &[usize]) -> Vec<bool> {
+    fn has(p: &Prog, t: &Ty) -> bool {
+        let Ty::Struct(s) = t else { return false };
+        let st = &p.structs[*s];
+        st.value && (p.std_at(st.sp) == Some("simd") && st.tys.len() * if matches!(st.tys[0], Ty::Float | Ty::Long) { 8 } else { 4 } > 16 && st.tys[0] != Ty::U8 || st.tys.iter().any(|t| has(p, t)))
+    }
+    let mut ok = vec![false; p.funcs.len()];
+    let mut callers = vec![vec![]; p.funcs.len()];
+    for (i, named) in fs.iter().zip(names_of) {
+        ok[*i] = p.funcs[*i].ext.is_none();
+        named.iter().for_each(|j| callers[*j].push(*i));
+    }
+    let mut todo: Vec<usize> = fs.iter().copied().filter(|i| {
+        let f = &p.funcs[*i];
+        has(p, &f.ret_ty) || f.locals[..f.nparams].iter().any(|t| has(p, t))
+    }).collect();
+    let mut seen = vec![false; p.funcs.len()];
+    while let Some(i) = todo.pop() {
+        if !std::mem::replace(&mut seen[i], true) {
+            ok[i] = false;
+            todo.extend(&callers[i]);
+        }
+    }
+    ok
 }
 
 /// A small fixed triangle of pairs. Unrolling its outer loop exposes the
@@ -938,6 +984,12 @@ fn enum_reader(p: &Prog, f: &Func, bytes: usize) -> bool {
         })
     }
     short(&f.body)
+}
+
+/// A small function without loops that calls no other: gcc puts it into its callers only when it is told so, because
+/// it counts the checks of indexes as if they were work.
+fn leaf(text: &str) -> bool {
+    text.len() < 2000 && !text.contains("for (") && idents(text).count() == 1
 }
 
 #[cfg(all(test, not(target_family = "wasm")))]
@@ -1170,11 +1222,22 @@ impl<'a> C<'a> {
         // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
         // an operator of simd floats lane by lane: one operation of the vector of clang, or each field of gcc's struct
         o.push_str("#ifdef __clang__\n#define TN_LANEWISE(v, s) (v)\n#else\n#define TN_LANEWISE(v, s) s\n#endif\n");
+        // the lanes of a mask are bytes of 0 or 1 in memory, but numbers as wide as those they came from in the vectors
+        // of clang (see `mask_vector`)
+        o.push_str("#if defined(__clang__) && __clang_major__ >= 15\n#define TN_MASKS 1\n");
+        for n in [2, 4, 8, 16] {
+            let _ = writeln!(o, "typedef unsigned char tn_m{n} __attribute__((ext_vector_type({n})));");
+        }
+        o.push_str("#define TN_MASK(S, n, c) __extension__({ tn_m##n m_ = __builtin_convertvector((c), tn_m##n) & (tn_m##n)1; S r_; __builtin_memcpy(&r_, &m_, n); r_; })\n");
+        o.push_str("#define TN_BYTES(n, m) __extension__({ tn_m##n m_; __builtin_memcpy(&m_, &(m), n); m_; })\n#else\n#define TN_MASKS 0\n#endif\n");
         o.push_str("#ifdef __clang__\n#define TN_UNROLL _Pragma(\"clang loop unroll(full)\")\n#else\n#define TN_UNROLL\n#endif\n");
         o.push_str(runtime);
         // float to int saturates, NaN gives 0; written with selects, which loops can do in vectors (on arm64 the
         // conversion itself saturates)
-        o.push_str("\nstatic inline int64_t tn_f2i(double x) { double c = x > -9223372036854775808.0 ? x : -9223372036854775808.0; return x != x ? 0 : c >= 9223372036854775808.0 ? INT64_MAX : (int64_t)c; }\n");
+        // SSE2 converts one number and gives INT64_MIN for all that is out of range: one comparison that is never true
+        // instead of selects, whose steps a chain like `long(sqrt(x))` waits for. Only AVX512DQ has that conversion for vectors.
+        o.push_str("\n#if defined(__x86_64__) && defined(__GNUC__) && !defined(__AVX512DQ__)\n#include <emmintrin.h>\nstatic inline int64_t tn_f2i(double x) { int64_t r = _mm_cvttsd_si64(_mm_set_sd(x)); return __builtin_expect(r != INT64_MIN, 1) ? r : x != x ? 0 : x > 0 ? INT64_MAX : INT64_MIN; }\n#else\n");
+        o.push_str("static inline int64_t tn_f2i(double x) { double c = x > -9223372036854775808.0 ? x : -9223372036854775808.0; return x != x ? 0 : c >= 9223372036854775808.0 ? INT64_MAX : (int64_t)c; }\n#endif\n");
         o.push_str("static inline int32_t tn_f2i32(double x) { double c = x > -2147483648.0 ? x : -2147483648.0; c = c < 2147483647.0 ? c : 2147483647.0; return x == x ? (int32_t)c : 0; }\n");
         o.push_str("static inline uint64_t tn_f2u(double x) { if (!(x > 0)) return 0; if (x >= 18446744073709551616.0) return UINT64_MAX; return (uint64_t)x; }\n");
         // Array items of one byte. A char could be part of anything, so after each store clang would read the
@@ -1187,7 +1250,7 @@ impl<'a> C<'a> {
                 // clang: a vector of C, whose operations are those of the machine (NEON, SSE); gcc: a struct
                 Some((t, n)) => {
                     let fs: String = (0..n).map(|i| format!("{t} s{i:x}; ")).collect();
-                    format!("#if defined(__clang__)\ntypedef {t} S_{0} __attribute__((ext_vector_type({n}), aligned(8)));\n#else\ntypedef struct S_{0} {{ {fs}}} S_{0};\n#endif\n_Static_assert(sizeof(S_{0}) == {1}, \"layout\");\n", s.name, s.vat.size)
+                    format!("#if defined(__clang__)\ntypedef {t} S_{0} __attribute__((ext_vector_type({n}), aligned({2})));\n#else\ntypedef struct S_{0} {{ {fs}}} S_{0};\n#endif\n_Static_assert(sizeof(S_{0}) == {1}, \"layout\");\n", s.name, s.vat.size, s.vat.align)
                 }
                 None => format!("typedef struct S_{0} S_{0};\n", s.name),
             };
@@ -1345,7 +1408,7 @@ impl<'a> C<'a> {
                 }).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
                 let r = if x.ret == Ty::Str { "void *" } else { c_ty(&x.ret) };
-                h.add(vec![format!("x_{}", x.sym)], format!("__attribute__((import_module(\"js\"), import_name(\"{}\"))) extern {r} x_{}({ps});\n", x.sym, x.sym));
+                h.add(vec![format!("x_{}", x.sym)], format!("TN_JS_FROM(\"{0}\") extern {r} x_{0}({ps}) TN_JS_AS(\"{0}\");\n", x.sym));
             } else if sigs[x.sym.as_str()].len() > 1 && syms.insert(id.clone()) {
                 let any = format!("tn_x_{}", x.sym);
                 if syms.insert(any.clone()) {
@@ -1440,6 +1503,7 @@ impl<'a> C<'a> {
             let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{ return tn_arr_fill(v0 > 0 ? v0 : 0, &v1, {size}, {ln}); }}");
             return;
         }
+        let mask = self.mask_vector(i);
         let copies = unroll(i, f);
         for k in (0..=copies).rev() {
             // copy k of a recursive function calls copy k + 1, and the last one calls the function itself
@@ -1452,7 +1516,11 @@ impl<'a> C<'a> {
                 let _ = write!(self.o, "{DEF}{i}{DEF}");
             }
             self.next = (i, if k < copies { next } else { String::new() });
+            let from = self.o.len();
             let _ = writeln!(self.o, "{s} {{");
+            if let Some(v) = &mask {
+                let _ = writeln!(self.o, "#if TN_MASKS\nreturn {v};\n#endif");
+            }
             for (k, t) in f.locals.iter().enumerate().skip(f.nparams) {
                 let t = self.dty(t);
                 let _ = writeln!(self.o, "{t} v{k};");
@@ -1499,7 +1567,37 @@ impl<'a> C<'a> {
             }
             self.keep.check(&f.name);
             self.o.push_str("}\n");
+            if k == 0 && self.wide.get(i) == Some(&true) {
+                self.widen(i, f, from);
+            }
         }
+    }
+    /// The condition of the copy of a loop without checks. GCC takes a chain of many tests for one that hardly ever holds, and
+    /// makes no vector code of the loop behind it, so with `--wide` the condition says that it holds. `plain`: without it.
+    fn quick(&self, plain: &str, test: &str) -> String {
+        if self.wide.is_empty() { plain.into() } else { format!("__builtin_expect_with_probability({test}, 1, 1.0)") }
+    }
+    /// `--wide`: the function whose C starts at `from` stands twice if it has a loop with a copy without checks
+    /// (`in_range`, `counters`): these are the loops that C compilers make vector code of. The text is there once, as
+    /// `NAME__b`, and is compiled as it is and for AVX2. Both give the same bits: AVX2 brings no FMA, and floats are
+    /// never reordered.
+    fn widen(&mut self, i: usize, f: &Func, from: usize) {
+        if !["tn_fits(", "tn_fits_int(", "tn_counts("].iter().any(|x| self.o[from..].contains(x)) {
+            return;
+        }
+        let body = self.o.split_off(from);
+        let at = self.o.rfind(&format!("{DEF}{i}{DEF}")).unwrap();
+        self.o.truncate(at);
+        let (s, name) = (self.sig(i, f), &self.names[i]);
+        let part = |x: &str| s.replacen(&format!(" {name}("), &format!(" {name}__{x}("), 1);
+        let args: Vec<String> = (0..f.nparams).map(|k| format!("v{k}")).collect();
+        let call = |x: &str| {
+            let c = format!("{name}__{x}({});", args.join(", "));
+            if f.ret_ty == Ty::Void { format!("{{ {c} return; }}") } else { format!("return {c}") }
+        };
+        let _ = write!(self.o, "static __attribute__((always_inline)) inline {}{}", part("b"), &body[s.len()..]);
+        let _ = writeln!(self.o, "#if {WIDE_C}\nstatic __attribute__((noinline, target(\"avx2\"))) {} {{ {} }}\n#endif", part("w"), call("b"));
+        let _ = writeln!(self.o, "{DEF}{i}{DEF}{s} {{\n#if {WIDE_C}\nif (tn_simd_get() >= 2) {}\n#endif\n{}\n}}", call("w"), call("b"));
     }
     /// The type of a variable, parameter or field: in a debug build one whose name says what is inside.
     fn dty(&self, t: &Ty) -> String {
@@ -1723,6 +1821,16 @@ impl<'a> C<'a> {
             self.line(format!("int32_t {t}; if (__builtin_expect(__builtin_{f}_overflow({l}, {r}, &{t}), 0)) tn_panic(217, {line}, 0, 0);"));
             return t;
         }
+        // gcc 12 and later take a number for 0.0 or for no -0.0 when they see an int become it, or its `fabs`, in the same
+        // expression, and make `0.0 - (double)n` and `0.0 + -(double)n` -0.0 for n = 0. They do not look into a variable.
+        if matches!(op, Op::Add | Op::Sub) && matches!(ty, Ty::Float | Ty::F32) {
+            let sees = |v: &str| ["(double)", "(float)", "fabs", " ? "].iter().any(|w| v.contains(w));
+            if sees(l) || sees(r) {
+                let l = if sees(l) { self.atom(ty, l) } else { l.into() };
+                let r = if sees(r) { self.atom(ty, r) } else { r.into() };
+                return self.inline(ty, format!("{l} {} {r}", if op == Op::Add { "+" } else { "-" }));
+            }
+        }
         let v = match (op, ty) {
             (Op::Add, Ty::Str) => return self.tmp(ty, format!("tn_concat({l}, {r})")),
             (Op::Div | Op::Rem, _) if ty.is_integer() => {
@@ -1772,6 +1880,69 @@ impl<'a> C<'a> {
         let v = self.expr(e);
         if e.ty == Ty::Int { format!("(int64_t){v}") } else { v }
     }
+    /// The check that the items i{k} to i{k} + n - 1 are inside, with one comparison; the line of each read is in `lines`.
+    /// `long`: the line of an `int(i)` around the index, whose check is still to be made.
+    fn outside(&mut self, k: usize, len: &str, n: usize, lines: &[String], long: Option<usize>) {
+        let m = n - 1;
+        let fits = long.map_or(String::new(), |l| format!("if ((int32_t)i{k} != i{k}) tn_panic(17, {l}, i{k}, {}); ", Ty::Int.kind()));
+        self.line(format!("if (__builtin_expect((uint64_t)i{k} >= (uint64_t)({len} > {m} ? {len} - {m} : 0), 0)) {{ {fits}static const int64_t L[] = {{ {} }}; int64_t k = i{k} < 0 || i{k} >= {len} ? 0 : {len} - i{k}; tn_panic(1, L[k], i{k} + k, {len}); }}", lines.join(", ")));
+    }
+    /// A number put together from bytes that lie side by side, `u64(b[i])|u64(b[i+1])<<8|...` with b of type str or
+    /// [u8]: one check for all of them, after which C compilers read the number at once. They do not find that
+    /// themselves, because a check stands before each byte. Stops as the single reads do, at the first byte outside.
+    fn bytes_at_once(&mut self, e: &Expr) -> Option<String> {
+        let bits = match e.ty {
+            Ty::Int => 32,
+            Ty::Long | Ty::U64 => 64,
+            _ => return None,
+        };
+        let mut terms = vec![];
+        ored(e, &mut terms);
+        let (mut of, mut lines) = (None, vec![]);
+        for (k, t) in terms.iter().enumerate() {
+            let k = k as i128;
+            let byte = match &t.k {
+                EK::Bin(Op::Shl, x, n) if k > 0 && t.ty == e.ty && matches!(n.k, EK::Int(n) if n == 8 * k && n < bits) => x,
+                _ if k == 0 => *t,
+                _ => return None,
+            };
+            let byte = byte_read(byte)?;
+            let EK::Index(a, i) = &byte.k else { return None };
+            if self.sure.contains_key(&(byte as *const Expr)) {
+                return None;
+            }
+            let (from, plus) = match &i.k {
+                EK::Bin(Op::Add, x, n) => match n.k {
+                    EK::Int(n) => (&**x, n),
+                    _ => return None,
+                },
+                _ => (&**i, 0),
+            };
+            let place = (var(a)?, var(from)?);
+            if plus != k || of.is_some_and(|(x, _, _)| x != place) {
+                return None;
+            }
+            of = of.or(Some((place, a, from)));
+            lines.push(self.ln(byte.sp.line).to_string());
+        }
+        let (_, a, from) = of?;
+        let n = lines.len();
+        let av = self.expr(a);
+        let iv = self.index(from);
+        self.n += 1;
+        let k = self.n;
+        let (len, bytes) = match self.head(&av) {
+            Some(h) if a.ty == Ty::Str => (format!("l{h}"), format!("(const uint8_t *)d{h}")),
+            None if a.ty == Ty::Str => (format!("{av}->len"), format!("(const uint8_t *){av}->d")),
+            Some(h) => (format!("l{h}"), format!("(const uint8_t *)d{h}")),
+            None => (format!("{av}->len"), format!("(const uint8_t *){av}->p")),
+        };
+        self.line(format!("int64_t i{k} = {iv};"));
+        self.outside(k, &len, n, &lines, None);
+        self.line(format!("const uint8_t *p{k} = {bytes} + i{k};"));
+        let v: Vec<String> = (0..n).map(|j| format!("(uint64_t)p{k}[{j}] << {}", 8 * j)).collect();
+        Some(self.tmp(&e.ty, format!("({})({})", self.ty(&e.ty), v.join(" | "))))
+    }
     /// address of an array item, after the bounds check
     fn item(&mut self, a: &Expr, i: &Expr, t: &Ty, line: usize) -> String {
         let av = self.expr(a);
@@ -1796,20 +1967,19 @@ impl<'a> C<'a> {
     fn map_ty(&self, t: &Ty) -> String {
         if self.boxed(t) { format!("{} *", self.ty(t)) } else { self.ty(t) }
     }
-    /// `boxit` for a value of `map`, whose boxes `delete` gives back
-    fn boxit_in(&mut self, map: &Ty, t: &Ty, v: &str, keep: Option<Target>) -> String {
-        let n = self.p.deletes_boxes(map);
-        if n == 0 {
-            return self.boxit(t, v, keep);
-        }
-        self.n += 1;
-        let (ty, b) = (self.ty(t), format!("t{}", self.n));
-        self.line(format!("{ty} *{b} = tn_del_box({}, {n}); *{b} = {v};", keep.map_or("0".into(), |k| k.to_string())));
-        b
+    /// `m[key] = v` for a value struct: over the one that is there, see tn_map_put_box
+    fn map_put_box(&mut self, map: &Ty, m: &str, key: &str, t: &Ty, v: &str, keep: Option<Target>) {
+        let frees = keep.is_some_and(|t| self.keep.frees(t) && !self.keep.asks_leave(t));
+        let how = frees as i32 + 2 * (self.p.deletes_boxes(map) != 0) as i32;
+        let (ty, n, to) = (self.ty(t), crate::own::box_size(self.p, t), keep.map_or("0".into(), |k| k.to_string()));
+        self.line(format!("*({ty} *)tn_map_put_box({m}, {key}, {n}, {to}, {how}) = {v};"));
     }
     fn map_put(&mut self, map: &Ty, m: &str, key: &str, t: &Ty, v: &str) {
         let ty = self.map_ty(t);
-        let v = if self.boxed(t) { self.boxit_in(map, t, v, None) } else { v.into() };
+        if self.p.is_value(t) {
+            return self.map_put_box(map, m, key, t, v, None);
+        }
+        let v = if self.boxed(t) { self.boxit(t, v, None) } else { v.into() };
         self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {v};"));
     }
     /// A value struct where it is stored, as a C path (`((S_T *)d3)[i].f0`), so that reading a field of it reads
@@ -1907,6 +2077,51 @@ impl<'a> C<'a> {
                 let v = self.expr(e);
                 self.tmp(&e.ty, v)
             }
+        }
+    }
+
+    /// The place `e`, and the line that finds it again when one of `after` may have changed it, see `lval_again`.
+    fn lval_for(&mut self, e: &Expr, after: &[Expr]) -> (String, Option<String>) {
+        if after.iter().all(|x| x.is_quiet(self.p)) { (self.lval(e), None) } else { self.lval_again(e) }
+    }
+    /// `lval` for a store whose value may change what is there. A field of a value struct in an array or a map: also the
+    /// line that looks for that item or key again.
+    fn lval_again(&mut self, e: &Expr) -> (String, Option<String>) {
+        let ln = self.ln(e.sp.line);
+        match &e.k {
+            EK::Field(x, _, _, i) if self.p.value(&x.ty).is_some() => {
+                let f = self.fld(self.p.value(&x.ty).unwrap(), *i);
+                let (x, again) = self.lval_again(x);
+                (format!("{x}.{f}"), again)
+            }
+            // an object that may be deleted by then
+            EK::Field(x, _, _, i) if matches!(x.ty, Ty::Struct(s) if self.live_mark(s).is_some()) => {
+                let Ty::Struct(s) = x.ty else { unreachable!() };
+                let (f, off, ln) = (self.fld(s, *i), self.live_mark(s).unwrap(), self.ln(x.sp.line));
+                let x = self.object(x);
+                (format!("{x}->{f}"), Some(format!("tn_live({x}, {off}, {ln});")))
+            }
+            EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                let m = self.expr(a);
+                let kv = self.expr(k);
+                let key = self.key(&k.ty, &kv);
+                let ty = self.map_ty(&e.ty);
+                let star = if self.boxed(&e.ty) { "*" } else { "" };
+                self.n += 1;
+                let p = format!("p{}", self.n);
+                let find = format!("{p} = tn_map_at({m}, {key}, {ln});");
+                self.line(format!("{ty} *{find}"));
+                (format!("({star}*{p})"), Some(find))
+            }
+            EK::Index(a, i) if a.ty != Ty::Str && !self.sure.contains_key(&(e as *const Expr)) => {
+                let av = self.expr(a);
+                let iv = self.index(i);
+                let check = |len: &str| format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t){len}, 0)) tn_panic(1, {ln}, {iv}, {len});");
+                // nothing in the loop changes the length of an array whose length is kept
+                let check = self.head(&av).is_none().then(|| check(&format!("{av}->len")));
+                (self.item_at(&av, &iv, self.p.place(e), ln), check)
+            }
+            _ => (self.lval(e), None),
         }
     }
 
@@ -2234,11 +2449,16 @@ impl<'a> C<'a> {
                         return;
                     }
                 }
+                let mut again = None;
                 let place = match &l.k {
                     EK::Var(_, id) => format!("v{id}"),
                     EK::Field(x, _, _, i) => match self.cached_field(x, *i) {
                         Some(c) => c,
-                        None => self.lval(l),
+                        None => {
+                            let (place, find) = self.lval_for(l, std::slice::from_ref(r));
+                            again = find;
+                            place
+                        }
                     },
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                         let m = self.expr(a);
@@ -2251,13 +2471,17 @@ impl<'a> C<'a> {
                                 (Some(m), Some(k)) if r.is_simple() && !pt.small() && !pt.is_128() && (keep.is_none() || scalar(pt)) => self.value_of_get(r, m, k),
                                 _ => self.value(r, pt, keep),
                             };
+                            if self.p.is_value(pt) {
+                                self.found = None;
+                                return self.map_put_box(&a.ty, &m, &key, pt, &rv, keep);
+                            }
                             let drops = keep.filter(|t| self.keep.asks_leave(*t)).zip(self.keep.of_drop(s));
                             if let Some((t, d)) = drops {
                                 let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
                                 // the value it replaces, freed when the caller lets it (`drop_old`): never through `get`'s place
                                 self.found = None;
                                 let ty = self.map_ty(pt);
-                                let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, keep) } else { rv };
+                                let rv = if self.boxed(pt) { self.boxit(pt, &rv, keep) } else { rv };
                                 self.line(format!("{{ static const int32_t D[] = {{ {} }}; *({ty} *)tn_map_put_ks({m}, {key}, {t}, {}, D) = {rv}; }}", d.join(", "), leave(t)));
                                 return;
                             }
@@ -2269,13 +2493,13 @@ impl<'a> C<'a> {
                                 // the arena of the caller frees only when the caller lets it: tn_drop_ks above
                                 Some(t) if self.keep.frees(t) && !self.keep.asks_leave(t) => {
                                     let ty = self.map_ty(pt);
-                                    let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, Some(t)) } else { rv };
+                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
                                     let d = self.drop_shape(s);
                                     self.line(format!("*({ty} *)tn_map_put_drop({m}, {key}, {t}, {d}) = {rv};"));
                                 }
                                 Some(t) => {
                                     let ty = self.map_ty(pt);
-                                    let rv = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &rv, Some(t)) } else { rv };
+                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
                                     self.line(format!("*({ty} *)tn_map_put_in({m}, {key}, {t}) = {rv};"));
                                 }
                                 None => self.map_put(&a.ty, &m, &key, pt, &rv),
@@ -2293,7 +2517,7 @@ impl<'a> C<'a> {
                             // the map may have changed in between
                             self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
                         }
-                        let v = if self.boxed(pt) { self.boxit_in(&a.ty, pt, &v, keep) } else { v };
+                        let v = if self.boxed(pt) { self.boxit(pt, &v, keep) } else { v };
                         self.drop_old(s, keep, &format!("*(void **){p}"));
                         self.line(format!("*{p} = {v};"));
                         return;
@@ -2346,6 +2570,7 @@ impl<'a> C<'a> {
                             let v: Vec<String> = std::iter::once(old).chain(v.iter().map(|x| self.piece(x))).collect();
                             let v = self.concat(&v);
                             let v = self.keep_str(v, pt, keep);
+                            again.into_iter().for_each(|x| self.line(x));
                             self.drop_old(s, keep, &place);
                             self.line(format!("{place} = {v};"));
                             return;
@@ -2354,6 +2579,7 @@ impl<'a> C<'a> {
                     }
                     None => self.value(r, pt, keep),
                 };
+                again.into_iter().for_each(|x| self.line(x));
                 self.drop_rest(s, keep, &place, &v);
                 self.drop_old(s, keep, &place);
                 self.line(format!("{place} = {v};"));
@@ -2442,7 +2668,7 @@ impl<'a> C<'a> {
                 let keep = plan.as_ref().map(|p| self.keep(p));
                 let plan = plan.as_ref().zip(keep.as_ref());
                 if let Some((test, sure, rs)) = quick {
-                    self.line(format!("if (__builtin_expect({test}, 1)) {{\n{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
+                    self.line(format!("if ({}) {{\n{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}", self.quick(&format!("__builtin_expect({test}, 1)"), &test)));
                     self.sure = sure;
                     self.unchecked = rs;
                     self.loop_body(body, plan);
@@ -2501,7 +2727,7 @@ impl<'a> C<'a> {
                 let (free, exit) = self.cleaner(s, None, body);
                 if let Some((rs, Some(test))) = counts {
                     // a copy of the loop without overflow checks of its counters
-                    self.line(format!("if ({test}) {{\nfor (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
+                    self.line(format!("if ({}) {{\nfor (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};", self.quick(&test, &test)));
                     self.unchecked = rs;
                     self.body(body);
                     self.unchecked.clear();
@@ -2834,6 +3060,11 @@ impl<'a> C<'a> {
                 self.concat(&v)
             }
             EK::Bin(op, l, r) => {
+                if *op == Op::BitOr {
+                    if let Some(v) = self.bytes_at_once(e) {
+                        return v;
+                    }
+                }
                 let a = self.peek(l);
                 let b = self.peek(r);
                 if op.is_cmp() {
@@ -2845,8 +3076,9 @@ impl<'a> C<'a> {
             EK::Index(a, i) if a.ty == Ty::Str => {
                 let a = self.peek(a);
                 let i = self.index(i);
-                self.line(format!("if (__builtin_expect((uint64_t){i} >= (uint64_t){a}->len, 0)) tn_panic(1, {ln}, {i}, {a}->len);"));
-                self.tmp(&Ty::Int, format!("(uint8_t){a}->d[{i}]"))
+                let (len, bytes) = self.head(&a).map_or((format!("{a}->len"), format!("{a}->d")), |h| (format!("l{h}"), format!("((char *)d{h})")));
+                self.line(format!("if (__builtin_expect((uint64_t){i} >= (uint64_t){len}, 0)) tn_panic(1, {ln}, {i}, {len});"));
+                self.tmp(&Ty::Int, format!("(uint8_t){bytes}[{i}]"))
             }
             EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                 let m = self.expr(a);
@@ -3076,6 +3308,8 @@ impl<'a> C<'a> {
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if let Some(v) = self.in_place(*f, args) {
+                    // a value struct holds no pointers: the arena that own.rs planned for the call is not needed
+                    self.keep.of_call(e);
                     return v;
                 }
                 if let Some(v) = self.simd_items(*f, args) {
@@ -3248,23 +3482,71 @@ impl<'a> C<'a> {
             }
         });
         assert!(lines.len() == n);
-        let vs: Vec<String> = args.iter().map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
+        // `int(x)` of a long as the index: one that does not fit in an int is outside too, so the check of the index
+        // finds it, and only behind that is told which of both it was
+        let (index, rest) = args.split_last()?;
+        let (index, long) = match &index.k {
+            EK::Call(_, _, x, Callee::Builtin(B::Int)) if x.len() == 1 && x[0].ty == Ty::Long && !within(x[0].rg, Ty::Int.rg()) => (&x[0], Some(self.ln(index.sp.line))),
+            _ => (index, None),
+        };
+        let vs: Vec<String> = rest.iter().chain([index]).map(|x| { let v = self.expr(x); self.atom(&x.ty, &v) }).collect();
         let (a, i) = if store { (&vs[1], &vs[2]) } else { (&vs[0], &vs[1]) };
         self.n += 1;
         let k = self.n;
         let ls: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
         self.line(format!("int64_t i{k} = (int64_t){i};"));
-        self.line(format!("if (__builtin_expect((uint64_t)i{k} >= (uint64_t){a}->len || {a}->len - i{k} < {n}, 0)) {{ static const int64_t L[] = {{ {} }}; int64_t k = i{k} < 0 || i{k} >= {a}->len ? 0 : {a}->len - i{k}; tn_panic(1, L[k], i{k} + k, {a}->len); }}", ls.join(", ")));
+        let (len, items) = match self.head(a) {
+            Some(h) => (format!("l{h}"), format!("d{h}")),
+            None => (format!("{a}->len"), format!("{a}->p")),
+        };
+        self.outside(k, &len, n, &ls, long);
         // lane by lane, as items of their type: a store then changes no length or address that clang must read again
         let name = &self.p.structs[si].name;
         if store {
             let ls: String = (0..n).map(|j| format!(" p[{j}] = {}.s{j:x};", vs[0])).collect();
-            self.line(format!("{{ {t} *p = ({t} *){a}->p + i{k};{ls} }}"));
+            self.line(format!("{{ {t} *p = ({t} *){items} + i{k};{ls} }}"));
             return Some(String::new());
         }
         let ls: Vec<String> = (0..n).map(|j| format!("p{k}[{j}]")).collect();
-        self.line(format!("{t} *p{k} = ({t} *){a}->p + i{k};"));
+        self.line(format!("{t} *p{k} = ({t} *){items} + i{k};"));
         Some(format!("((S_{name}){{ {} }})", ls.join(", ")))
+    }
+
+    /// A comparison of the simd module, `select` or an operation on masks as one of vectors, for clang: out of a byte for
+    /// each lane it does not always find them again (which of 200000 boxes are in a view: 0.67 against 0.38 ms).
+    fn mask_vector(&self, f: usize) -> Option<String> {
+        let func = &self.p.funcs[f];
+        if self.dbg.is_some() || self.trace || self.p.std_at(func.sp) != Some("simd") || func.nparams == 0 {
+            return None;
+        }
+        // how many lanes a mask has
+        let mask = |t: &Ty| -> Option<usize> {
+            let st = &self.p.structs[self.p.value(t)?];
+            (matches!(st.tys.len(), 2 | 4 | 8 | 16) && st.tys.iter().all(|x| *x == Ty::Bool)).then_some(st.tys.len())
+        };
+        let ret = self.ty(&func.ret_ty);
+        let name = func.name.rsplit('_').next().unwrap_or("");
+        if let Some(n) = mask(&func.ret_ty) {
+            let op = match name { "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", "eq" => "==", "ne" => "!=", x => x };
+            return match op {
+                "&" | "|" if func.nparams == 2 => Some(format!("TN_MASK({ret}, {n}, TN_BYTES({n}, v0) {op} TN_BYTES({n}, v1))")),
+                "~" => Some(format!("TN_MASK({ret}, {n}, ~TN_BYTES({n}, v0))")),
+                "<" | "<=" | ">" | ">=" | "==" | "!=" if func.nparams == 2 && self.lanes(self.p.value(&func.locals[0])?).is_some() => {
+                    Some(format!("TN_MASK({ret}, {n}, v0 {op} v1)"))
+                }
+                _ => None,
+            };
+        }
+        let n = mask(&func.locals[0])?;
+        match name {
+            "any" => Some(format!("__builtin_reduce_or(TN_BYTES({n}, v0) != 0) != 0")),
+            "all" => Some(format!("__builtin_reduce_and(TN_BYTES({n}, v0) != 0) != 0")),
+            "select" if func.nparams == 3 && self.lanes(self.p.value(&func.ret_ty)?).is_some() => {
+                // widened before the comparison: that of bytes gives `char`, which has no sign on arm64 Linux, and `?` reads the sign
+                Some(format!("(__builtin_convertvector(TN_BYTES({n}, v0), __typeof__(v1 == v2)) != 0) ? v1 : v2"))
+            }
+            _ => None,
+        }
     }
 
     /// An operator of the simd module that does one thing in each lane, `T { a: x.a+y.a, ... }` or with a number in
@@ -3385,16 +3667,25 @@ impl<'a> C<'a> {
             return Some(self.expr(&args[0]));
         }
         if rest.starts_with("assign_") {
-            let l = self.lval(&args[0]);
+            let (l, again) = self.lval_for(&args[0], &args[1..]);
             let v = self.expr(&args[1]);
+            again.into_iter().for_each(|x| self.line(x));
             self.line(format!("{l} = {v};"));
             return Some(String::new());
         }
         if rest.starts_with("set_") {
             let lanes: Vec<usize> = rest.rsplit('_').next().unwrap().chars().map(|c| lane(&c.to_string())).collect();
-            let l = self.lval(&args[0]);
+            let (l, again) = self.lval_for(&args[0], &args[1..]);
             let v = self.expr(&args[1]);
-            let v = self.atom(&args[1].ty, &v);
+            let mut v = self.atom(&args[1].ty, &v);
+            // `v.yx = v`: the lanes that are written first are read later
+            if lanes.len() > 1 && matches!(args[1].k, EK::Var(..) | EK::Field(..) | EK::Index(..)) {
+                self.n += 1;
+                let (t, n) = (self.ty(&args[1].ty), self.n);
+                self.line(format!("{t} t{n} = {v};"));
+                v = format!("t{n}");
+            }
+            again.into_iter().for_each(|x| self.line(x));
             for (k, f) in lanes.iter().enumerate() {
                 let x = match self.p.value(&args[1].ty) {
                     Some(s1) => format!("{v}.{}", self.fld(s1, k)),
@@ -3406,17 +3697,29 @@ impl<'a> C<'a> {
         }
         if rest.starts_with("put_") {
             let fs: Vec<usize> = ["x", "y", "z", "w"].iter().take(self.p.structs[si].tys.len()).map(|c| lane(c)).collect();
-            let l = self.lval(&args[0]);
+            let (l, again) = self.lval_for(&args[0], &args[1..]);
             let i = self.expr(&args[1]);
-            let i = self.atom(&args[1].ty, &i);
-            let v = self.expr(&args[2]);
-            let v = self.atom(&args[2].ty, &v);
+            let mut i = self.atom(&args[1].ty, &i);
+            let mut to: Vec<String> = fs.iter().map(|f| format!("{l}.{}", self.fld(si, *f))).collect();
+            // lane args[2] of the column args[1]: the lanes of all columns, counted on
+            if rest.starts_with("put_lane_") {
+                let j = self.expr(&args[2]);
+                let j = self.atom(&args[2].ty, &j);
+                i = self.atom(&args[1].ty, &format!("({i} * {} + {j})", fs.len()));
+                let sv = self.p.value(&self.p.structs[si].tys[0])?;
+                let ls: Vec<String> = ["x", "y", "z", "w"].iter().take(fs.len()).map(|c| self.fld(sv, self.p.structs[sv].fields.iter().position(|x| x.0 == *c).unwrap())).collect();
+                to = to.iter().flat_map(|p| ls.iter().map(move |l| format!("{p}.{l}"))).collect();
+            }
+            let val = args.last()?;
+            let v = self.expr(val);
+            let v = self.atom(&val.ty, &v);
+            again.into_iter().for_each(|x| self.line(x));
             let mut o = String::new();
-            for (k, f) in fs.iter().enumerate() {
-                if k + 1 < fs.len() {
-                    let _ = write!(o, "if ({i} == {k}) {l}.{} = {v}; else ", self.fld(si, *f));
+            for (k, p) in to.iter().enumerate() {
+                if k + 1 < to.len() {
+                    let _ = write!(o, "if ({i} == {k}) {p} = {v}; else ");
                 } else {
-                    let _ = write!(o, "{l}.{} = {v};", self.fld(si, *f));
+                    let _ = write!(o, "{p} = {v};");
                 }
             }
             self.line(o);
@@ -3604,7 +3907,10 @@ impl<'a> C<'a> {
                 let Ty::Arr(t) = ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[1], &args[1].ty, args[1].rg, t, self.ln(args[1].sp.line)) } else { a[1].clone() };
                 let (amp, one) = if self.p.is_value(t) { ("", "[]") } else { ("&", "") };
-                format!("tn_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {ln})", a[0], self.ty(t), self.size(t))
+                match self.p.deletes_data(ty) {
+                    Some(kind) => format!("tn_del_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {kind}, {ln})", a[0], self.ty(t), self.size(t)),
+                    None => format!("tn_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {ln})", a[0], self.ty(t), self.size(t)),
+                }
             }
             // a bool is 1 or 0
             B::Int | B::Long | B::U64 | B::Float | B::F32 if args[0].ty == Ty::Bool => return format!("(({})({}))", self.ty(ty), a[0]),
@@ -3646,7 +3952,7 @@ impl<'a> C<'a> {
             B::Slice => {
                 let end = a.get(2).map_or("INT64_MAX".into(), |x| format!("(int64_t){x}")); // a[i..]
                 match &args[0].ty {
-                    Ty::Arr(t) => format!("tn_arr_slice({}, {}, {end}, {}, {ln})", a[0], a[1], self.size(t)),
+                    Ty::Arr(t) => format!("tn_arr_slice({}, {}, {end}, {}, {}, {ln})", a[0], a[1], self.size(t), self.p.deletes_data(ty).unwrap_or(-1)),
                     _ => format!("tn_slice({}, {}, {end}, {ln})", a[0], a[1]),
                 }
             }
@@ -3960,5 +4266,25 @@ mod decl_tests {
     fn runtime_decls_skip_attributes() {
         let rt = "TN __attribute__((noinline)) int once(int *s) {\n    return *s;\n}\nTN int two(void) { return 2; }\n";
         assert_eq!(super::runtime_decls(rt), "TN __attribute__((noinline)) int once(int *s);\nTN int two(void);\n");
+    }
+}
+
+/// The parts of `a|b|c`, from the left.
+fn ored<'a>(e: &'a Expr, to: &mut Vec<&'a Expr>) {
+    match &e.k {
+        EK::Bin(Op::BitOr, l, r) => {
+            ored(l, to);
+            ored(r, to);
+        }
+        _ => to.push(e),
+    }
+}
+/// The read of a byte of a str or [u8] in `u64(b[i])`, `long(b[i])` or `b[i]`.
+fn byte_read(e: &Expr) -> Option<&Expr> {
+    match &e.k {
+        EK::Widen(x) => byte_read(x),
+        EK::Call(_, _, a, Callee::Builtin(B::Int | B::Long | B::U64)) if a.len() == 1 => byte_read(&a[0]),
+        EK::Index(a, _) if a.ty == Ty::Str || matches!(&a.ty, Ty::Arr(t) if **t == Ty::U8) => Some(e),
+        _ => None,
     }
 }

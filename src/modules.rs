@@ -876,6 +876,7 @@ impl Files {
         } else {
             crate::cache::grow_fields(&mut prog);
         }
+        crate::values::changes(&mut prog);
         phase("values and threads", &mut t);
         self.selector_refs(&mut prog);
         // `@export fn` needs the value structs: arrays of them are C arrays
@@ -930,7 +931,35 @@ impl Files {
                 s.name = format!("{i}_{}", s.name);
             }
         }
+        self.shader_names(&mut prog);
         Ok(prog)
+    }
+    /// The backends know the functions of the shader prelude by their names: `shader_set_vec3_1(v, x)` changes v in place. A function
+    /// of the program that is called like that, `shader_set_int(s, at, v)`, gets another name here.
+    fn shader_names(&self, p: &mut Prog) {
+        let own = |f: &Func| f.name.starts_with("shader_") && self.src.get(f.sp.s..f.sp.e).is_some_and(|t| t.starts_with("shader_"));
+        let mut new: HashMap<usize, String> = HashMap::new();
+        let found: Vec<usize> = (0..p.funcs.len()).filter(|i| own(&p.funcs[*i]) && !p.attrs.iter().any(|a| a.on.s == p.funcs[*i].sp.s)).collect();
+        for i in found {
+            let mut n = p.funcs[i].name.replacen("shader_", "Shader_", 1);
+            while p.funcs.iter().any(|f| f.name == n) {
+                n.insert(0, '_');
+            }
+            p.funcs[i].name.clone_from(&n);
+            new.insert(i, n);
+        }
+        if new.is_empty() {
+            return;
+        }
+        for f in &mut p.funcs {
+            crate::lift::each_expr(&mut f.body, &mut |e| {
+                if let EK::Call(n, _, _, Callee::User(f)) = &mut e.k {
+                    if let Some(x) = new.get(f) {
+                        n.clone_from(x);
+                    }
+                }
+            });
+        }
     }
     /// `objc.sel("name")` with a literal calls `sel_lit` of std/objc/internal/core.fdg, whose C side keeps the selector by the address of
     /// the literal, as clang's selector references do. It compares the name too: fledge_free frees literals.
@@ -1110,7 +1139,7 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _, modes, deleted: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, threadsafe_links, native: _, files: _, std: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls, homes: _, modes, deleted: _, reach: _ } = p;
             prog.modes.extend(modes);
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
@@ -1139,8 +1168,7 @@ impl Files {
         // interfaces and operators become enums, functions and generic functions: src/iface.rs
         if !prog.ifaces.is_empty() || !prog.impls.is_empty() || prog.funcs.iter().any(|f| is_op_name(&f.name)) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
-            let label = |f: usize| last(&self.all[f].path).to_string();
-            errs.extend(crate::iface::lower(&mut prog, &|s| self.at(s), &uses, &label));
+            errs.extend(crate::iface::lower(&mut prog, &|s| self.at(s), &uses, &|f| self.all[f].path.clone()));
         }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {

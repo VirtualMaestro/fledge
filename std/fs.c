@@ -9,6 +9,10 @@
 #include <sys/stat.h>
 #ifndef _WIN32
 #include <dirent.h>
+#ifndef __wasi__
+#include <sys/file.h>
+#include <sys/statvfs.h>
+#endif
 #include <unistd.h>
 #ifdef __APPLE__
 #include <ftw.h>
@@ -527,6 +531,11 @@ static int fs_read(const char *dir, size_t dl, int top, struct fs_entries *l) {
     return 0;
 }
 
+// A stream that a task or a handler left open, as after a runtime error in the loop, is closed when that work is over
+// (src/runtime.c). Nothing else can have it: a `ptr` stays with its task.
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen);
+void tn_work_closed(void *p, int64_t gen);
+
 // ---------- the files below a folder, one by one (fs.walk, fs.walk_info, fs.files) ----------
 // The paths of all files below a folder, at any depth, sorted per folder, a folder's files where it stands among
 // its names; links to folders are not followed, folders below that cannot be read are left out. Only the folders
@@ -575,6 +584,12 @@ static int fs_level_push(fs_files *w, const char *dir, size_t dl, int top) {
     w->n++;
     return 0;
 }
+static void fs_files_free(fs_files *w) {
+    while (w->n) fs_level_end(&w->v[--w->n]);
+    free(w->v);
+    free(w);
+}
+static void fs_files_left(void *w, int64_t gen) { (void)gen; fs_files_free(w); }
 // info: the details of each file too (walk_info, files), read with the folder
 void *fdg_fs_files(const char *dir, int32_t info) {
     tn_cap_path(dir, 0);
@@ -587,14 +602,14 @@ void *fdg_fs_files(const char *dir, int32_t info) {
         free(w);
         return 0;
     }
+    tn_work_own(fs_files_left, w, 0);
     return w;
 }
 void fdg_fs_files_close(void *p) {
     fs_files *w = p;
     if (!w) return;
-    while (w->n) fs_level_end(&w->v[--w->n]);
-    free(w->v);
-    free(w);
+    tn_work_closed(w, 0);
+    fs_files_free(w);
 }
 static _Thread_local const char *fs_file;
 // The next file for fdg_fs_file, its details in out as fdg_fs_item_info gives them: 1; 0 at the end, -1 when
@@ -748,6 +763,117 @@ const char *fdg_fs_read(int64_t at, int64_t n, const char *path) {
     return p;
 }
 int32_t fdg_fs_read_failed(void) { return fs_read_bad; }
+// Bytes that the program can still write next to path.
+int64_t fdg_fs_space(const char *path) {
+    tn_cap_path(path, 0);
+#ifdef _WIN32
+    struct fs_stat st;
+    if (fs_stat(path, &st)) return fs_fail();
+    char *all = malloc(strlen(path) + 4);
+    if (!all) { errno = ENOMEM; return fs_fail(); }
+    strcpy(all, path);
+    if ((st.st_mode & _S_IFMT) != _S_IFDIR) strcat(all, "/.."); // the call wants a folder
+    wchar_t *w = tn_wide(all);
+    free(all);
+    if (!w) return fs_fail();
+    ULARGE_INTEGER n;
+    int r = fs_win(GetDiskFreeSpaceExW(w, &n, 0, 0)), e = errno;
+    free(w); errno = e;
+    return r ? fs_fail() : n.QuadPart > INT64_MAX ? INT64_MAX : (int64_t)n.QuadPart;
+#elif defined(__wasi__)
+    errno = ENOTSUP;
+    return fs_fail();
+#else
+    struct statvfs v;
+    if (statvfs(path, &v)) return fs_fail();
+    uint64_t block = v.f_frsize ? v.f_frsize : v.f_bsize, n = v.f_bavail;
+    return block && n > INT64_MAX / block ? INT64_MAX : (int64_t)(n * block);
+#endif
+}
+
+// Writes what the system still holds of a file, or of the names in a folder, to the disk.
+int32_t fdg_fs_sync(const char *path) {
+    tn_cap_path(path, 1);
+#ifdef _WIN32
+    struct fs_stat st;
+    if (fs_stat(path, &st)) return (int32_t)fs_fail();
+    if ((st.st_mode & _S_IFMT) == _S_IFDIR) return 0; // NTFS keeps the names itself; a folder cannot be flushed
+    wchar_t *w = tn_wide(path);
+    if (!w) return (int32_t)fs_fail();
+    HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, 0, 0);
+    int r = fs_win(h != INVALID_HANDLE_VALUE);
+    if (!r) r = fs_win(FlushFileBuffers(h));
+    int e = errno;
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    free(w); errno = e;
+    return r ? (int32_t)fs_fail() : 0;
+#else
+    int f = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK); // a pipe does not make it wait
+    if (f < 0) return (int32_t)fs_fail();
+    int r;
+#ifdef F_FULLFSYNC // fsync on macOS leaves it in the memory of the disk; not every file system has the other
+    r = fcntl(f, F_FULLFSYNC);
+    if (r < 0)
+#endif
+    do r = fsync(f); while (r < 0 && errno == EINTR);
+    int e = errno;
+    close(f); errno = e;
+    return r < 0 ? (int32_t)fs_fail() : 0;
+#endif
+}
+
+// The permission bits of a file or folder; on Windows only whether it may be written.
+int32_t fdg_fs_set_mode(const char *path, int32_t mode) {
+    tn_cap_path(path, 1);
+#ifdef _WIN32
+    wchar_t *w = tn_wide(path);
+    if (!w) return fs_fail();
+    int r = _wchmod(w, mode & 0200 ? _S_IREAD | _S_IWRITE : _S_IREAD), e = errno;
+    free(w); errno = e;
+    return r ? fs_fail() : 0;
+#elif defined(__wasi__)
+    (void)mode;
+    errno = ENOTSUP;
+    return fs_fail();
+#else
+    return chmod(path, (mode_t)(mode & 07777)) ? fs_fail() : 0;
+#endif
+}
+
+// Takes the file for this program alone, and makes it if it is not there: a handle for fdg_fs_unlock, -1 also when another
+// one has it. The system gives it back when the program ends, in whatever way. Child programs do not get it.
+int64_t fdg_fs_lock(const char *path) {
+    tn_cap_path(path, 1);
+#ifdef _WIN32
+    wchar_t *w = tn_wide(path);
+    if (!w) return fs_fail();
+    HANDLE h = CreateFileW(w, GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, 0);
+    int taken = h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION;
+    int r = fs_win(h != INVALID_HANDLE_VALUE), e = taken ? EBUSY : errno;
+    free(w); errno = e;
+    return r ? fs_fail() : (int64_t)(intptr_t)h;
+#elif defined(__wasi__)
+    errno = ENOTSUP;
+    return fs_fail();
+#else
+    int f = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+    if (f < 0) return fs_fail();
+    int r;
+    do r = flock(f, LOCK_EX | LOCK_NB); while (r < 0 && errno == EINTR);
+    if (!r) return f;
+    int e = errno == EWOULDBLOCK ? EBUSY : errno;
+    close(f); errno = e;
+    return fs_fail();
+#endif
+}
+void fdg_fs_unlock(int64_t lock) {
+#ifdef _WIN32
+    CloseHandle((HANDLE)(intptr_t)lock);
+#else
+    close((int)lock);
+#endif
+}
+
 // Is path a link? Folders are removed without following links. -1 when its last part is `.` or `..`, which would lead
 // through a link and cannot be removed anyway.
 int32_t fdg_fs_is_link(const char *path) {
@@ -941,6 +1067,60 @@ int32_t fdg_fs_rename(const char *from, const char *to) {
     }
     return rename(from, to) ? (int32_t)fs_fail() : 0;
 }
+// A second name for the file from; to must be free.
+int32_t fdg_fs_link(const char *from, const char *to) {
+    tn_cap_path(from, 3); // who may write to the new name may write to the file
+    tn_cap_path(to, 3);
+#ifdef _WIN32
+    wchar_t *f = tn_wide(from), *t = f ? tn_wide(to) : 0;
+    int r = t ? fs_win(CreateHardLinkW(t, f, 0)) : -1, e = errno;
+    free(f); free(t); errno = e;
+#elif defined(__wasi__)
+    int r = link(from, to);
+#else
+    int r = linkat(AT_FDCWD, from, AT_FDCWD, to, AT_SYMLINK_FOLLOW); // of a link the file that it leads to, everywhere
+#endif
+    return r ? (int32_t)fs_fail() : 0;
+}
+
+// The whole path of what is at path, without links, `.` and `..`, in fdg_fs_text().
+int32_t fdg_fs_real(const char *path) {
+    tn_cap_path(path, 0);
+    fs_len = 0;
+#ifdef _WIN32
+    HANDLE h = fs_handle(path);
+    if (h == INVALID_HANDLE_VALUE) { fs_win(0); return (int32_t)fs_fail(); }
+    DWORD most = 32768;
+    wchar_t *w = malloc(most * sizeof *w);
+    char *all = malloc(3 * most + 1);
+    int bad = !w || !all ? ENOMEM : 0;
+    if (!bad) {
+        DWORD n = GetFinalPathNameByHandleW(h, w, most, 0);
+        if (fs_win(n && n < most) || fs_win(WideCharToMultiByte(CP_UTF8, 0, w, -1, all, 3 * most + 1, 0, 0) > 0)) bad = errno;
+    }
+    CloseHandle(h);
+    if (!bad) {
+        char *p = all;
+        if (!strncmp(p, "\\\\?\\UNC\\", 8)) { p += 6; *p = '\\'; } // \\?\UNC\server\share is \\server\share
+        else if (!strncmp(p, "\\\\?\\", 4)) p += 4;
+        for (char *q = p; *q; q++) if (*q == '\\') *q = '/';
+        if (fs_add(p, strlen(p))) bad = ENOMEM;
+    }
+    free(w); free(all); errno = bad;
+    return bad ? (int32_t)fs_fail() : 0;
+#elif defined(__wasi__)
+    errno = ENOTSUP;
+    return (int32_t)fs_fail();
+#else
+    char *p = realpath(path, 0);
+    if (!p) return (int32_t)fs_fail();
+    int bad = fs_add(p, strlen(p));
+    free(p);
+    if (bad) { errno = ENOMEM; return (int32_t)fs_fail(); }
+    return 0;
+#endif
+}
+
 // Whether the folder from is to, or a folder above it; to need not be there yet.
 int32_t fdg_fs_inside(const char *from, const char *to) {
     tn_cap_path(from, 0);
@@ -1097,7 +1277,9 @@ int32_t fdg_fs_temp(int32_t folder) {
     // WASI has no mkdtemp: random names until one is free
     char *x = fs_buf + fs_len - 6;
     for (int i = 0;; i++) {
-        snprintf(x, 7, "%06x", (unsigned)(arc4random() & 0xffffff));
+        uint32_t n = 0;
+        getentropy(&n, sizeof n); // Emscripten has no arc4random
+        snprintf(x, 7, "%06x", (unsigned)(n & 0xffffff));
         int r = folder ? mkdir(fs_buf, 0700) : open(fs_buf, O_WRONLY | O_CREAT | O_EXCL, 0600);
         if (r >= 0) {
             if (!folder) close(r);
@@ -1124,6 +1306,13 @@ typedef struct {
     size_t cap, i, n;
 } fs_lines;
 
+static void fs_lines_free(fs_lines *l) {
+    if (l->f) fclose(l->f);
+    free(l->b);
+    free(l);
+}
+static void fs_lines_left(void *l, int64_t gen) { (void)gen; fs_lines_free(l); }
+
 void *fdg_fs_lines(const char *path) {
     tn_cap_path(path, 0);
     int fd = open(path, O_RDONLY | O_BINARY);
@@ -1137,15 +1326,15 @@ void *fdg_fs_lines(const char *path) {
     fs_lines *l = calloc(1, sizeof *l);
     if (!l) { fclose(f); errno = ENOMEM; fs_fail(); return 0; }
     l->f = f;
+    tn_work_own(fs_lines_left, l, 0);
     return l;
 }
 
 void fdg_fs_lines_close(void *p) {
     fs_lines *l = p;
     if (!l) return;
-    if (l->f) fclose(l->f);
-    free(l->b);
-    free(l);
+    tn_work_closed(l, 0);
+    fs_lines_free(l);
 }
 
 static _Thread_local const char *fs_line;

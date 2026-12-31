@@ -6,6 +6,8 @@ Client: HTTP/1.1, https (OpenSSL 3), redirects, gzip, kept connections, `http://
 `https://`), other schemes, https on Windows and `FLEDGE_HTTP_LIBCURL=1` go through libcurl. Server: HTTP/1.1 on
 one thread per core, calling a plain function of yours for each request (spec/concurrency.md).
 
+A URL, method or header with a zero byte in it is an error, not cut there: a check of a URL from a user sees what is fetched.
+
 A request through libcurl holds its thread: a handler that makes one keeps the other connections of that thread
 waiting. Raise `FLEDGE_HTTP_THREADS` for such servers.
 

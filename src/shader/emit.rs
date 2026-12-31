@@ -139,6 +139,11 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             for (i, x) in n.iter().enumerate() {
                 wg[i] = x.unwrap();
             }
+            // naga takes no more, and no GPU does
+            if let Some(n) = wg.iter().find(|n| **n > 16384) {
+                out.push(Err(Diag::new("FDG0015", sa.sp, format!("a workgroup of {n}: it is the group of invocations that share @workgroup memory, at most 16384 in each direction, and most GPUs take 128 to 1024 in all; how many groups run is up to the dispatch"))));
+                continue;
+            }
         }
         let st = match stage {
             Stage::Vertex => "vertex",
@@ -522,7 +527,7 @@ struct E<'a> {
     t: Target,
     out: String,
     tmp: usize,
-    /// structs that live in buffers: their vec3 fields are packed in Metal
+    /// structs that live in buffers: their fields of three lanes are packed in Metal
     packed: HashSet<usize>,
     /// role of stage structs: true for the output of a fragment shader
     frag_out: HashSet<usize>,
@@ -564,6 +569,8 @@ struct E<'a> {
     names: HashSet<String>,
     /// in an expression of literals alone, whose floats are f32 (`literals`)
     single: bool,
+    /// HLSL for Direct3D 11 and 12: all entry points of the file, for `not_taken`
+    stages: Vec<Entry>,
 }
 
 /// `b`, or what is in it when it is one block alone, such as `unchecked { ... }`.
@@ -642,12 +649,75 @@ fn written(body: &[Stmt]) -> HashSet<String> {
                 SK::While(_, b) | SK::For(.., b, _) | SK::Each(_, _, _, b, _) => go(b, out),
                 SK::Match(m) => m.arms.iter().for_each(|a| go(&a.body, out)),
                 SK::Conc(_) => {}
+                // `v[k] = 1.0` and `v.yx = a` of a vector or matrix, see shader/lower.rs
+                SK::Expr(Expr { k: EK::Call(n, _, a, _), .. }) if ["shader_set_", "shader_put_", "shader_assign_"].iter().any(|x| n.starts_with(x)) => {
+                    out.extend(lower::root(&a[0]).map(String::from));
+                }
                 _ => {}
             }
         }
     }
     let mut out = HashSet::new();
     go(body, &mut out);
+    out
+}
+
+/// `p` where no local of a function has the name of another one that it hides. WGSL has the parameters in the scope of the
+/// body, so `var k = k+1` would name one thing twice there; and in Metal `int a = a + 1;` of an inner block reads the new a.
+fn unhidden(p: &Prog) -> Option<Prog> {
+    #[derive(Default)]
+    struct Names {
+        /// in reach, all of the function, and the new ones by the id of the local
+        seen: Vec<String>,
+        all: HashSet<String>,
+        new: HashMap<usize, String>,
+    }
+    impl Names {
+        fn local(&mut self, n: &mut String, id: usize) {
+            if self.seen.contains(n) {
+                *n = (1..).map(|i| format!("{n}_{i}")).find(|x| !self.all.contains(x)).unwrap();
+                self.all.insert(n.clone());
+                self.new.insert(id, n.clone());
+            }
+            self.seen.push(n.clone());
+        }
+        fn block(&mut self, b: &mut [Stmt]) {
+            let depth = self.seen.len();
+            for s in b {
+                match &mut s.k {
+                    SK::Let(n, .., id) => self.local(n, *id),
+                    SK::For(n, _, _, _, body, id) | SK::Each(n, _, _, body, id) => {
+                        self.local(n, *id);
+                        self.block(body);
+                        self.seen.pop();
+                    }
+                    SK::If(_, a, b) => {
+                        self.block(a);
+                        self.block(b);
+                    }
+                    SK::While(_, b) => self.block(b),
+                    _ => {}
+                }
+            }
+            self.seen.truncate(depth);
+        }
+    }
+    let mut out: Option<Prog> = None;
+    for (i, f) in p.funcs.iter().enumerate() {
+        let mut names = Names { seen: f.params.iter().map(|x| x.0.clone()).collect(), all: names_in(f), ..Default::default() };
+        let mut body = f.body.clone();
+        names.block(&mut body);
+        if !names.new.is_empty() {
+            crate::conc::walk(&mut body, &mut |e| {
+                if let EK::Var(n, id) = &mut e.k {
+                    if let Some(x) = names.new.get(id) {
+                        n.clone_from(x);
+                    }
+                }
+            }, &mut |_| {});
+            out.get_or_insert_with(|| p.clone()).funcs[i].body = body;
+        }
+    }
     out
 }
 
@@ -686,6 +756,8 @@ pub struct Resource {
 
 /// The text for `t`, and its entry points.
 pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String, Vec<Made>), String> {
+    let other = unhidden(p);
+    let p = other.as_ref().unwrap_or(p);
     let structs = struct_map(p, true);
     let mut es = vec![];
     for e in entries(p, &structs, true) {
@@ -695,6 +767,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
         return Err("this file has no shader: mark an entry point with @vertex, @fragment or @compute(64)".into());
     }
     let all: Vec<_> = es.iter().map(|en| en.func).collect();
+    let stages = if matches!(t, Target::Hlsl | Target::HlslFxc(50)) { es.clone() } else { vec![] };
     if let Some(name) = entry {
         let target = names(p, all.iter().copied(), t);
         let exact = target.values().any(|n| n == name);
@@ -703,7 +776,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
             return Err(format!("there is no entry point `{name}`"));
         }
     }
-    if t == Target::Wgsl {
+    if matches!(t, Target::Wgsl | Target::Spirv | Target::Hlsl) {
         // one count for all resources there (and in SPIR-V and HLSL, which come from it)
         for en in &es {
             let mut seen: HashMap<u32, &str> = HashMap::new();
@@ -726,7 +799,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
             }
         }
     }
-    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false };
+    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false, stages };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -778,6 +851,14 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
     for &f in &order {
         for t in p.funcs[f].locals.iter().chain([&p.funcs[f].ret_ty]) {
             add_ty(p, t, &mut sseen, &mut sorder);
+        }
+        // a struct that no variable holds: S { a: x, b: 1 }.a
+        for s in &p.funcs[f].body {
+            lower::walk_stmt(s, &mut |x| {
+                if let EK::Struct(..) = &x.k {
+                    add_ty(p, &x.ty, &mut sseen, &mut sorder);
+                }
+            }, &mut |_| {});
         }
     }
     for en in &es {
@@ -1014,6 +1095,7 @@ pub fn struct_map(p: &Prog, lowered: bool) -> HashMap<String, Vec<(String, G)>> 
             }
         }
     }
+    layout::no_loops(&mut m);
     m
 }
 
@@ -1183,13 +1265,8 @@ impl E<'_> {
             }
             let fname = self.fid(&f.0);
             if self.msl() {
-                let t = if packed && g == G::V(S::F, 3) {
-                    "packed_float3".into()
-                } else if packed && g == G::V(S::H, 3) {
-                    "packed_half3".into()
-                } else {
-                    self.g(&g)
-                };
+                // 12 bytes, not 16: what follows stands right after it
+                let t = if packed && matches!(g, G::V(_, 3)) { format!("packed_{}", self.g(&g)) } else { self.g(&g) };
                 let a = match &io {
                     Some(PKind::Builtin(b)) if b == "position" => " [[position]]".to_string(),
                     Some(PKind::Builtin(b)) if b == "frag_depth" => " [[depth(any)]]".into(),
@@ -1299,6 +1376,58 @@ impl E<'_> {
         self.ret = self.p.funcs[en.func].ret_ty.clone();
     }
 
+    /// The `@location` fields of a struct that goes from one stage to the next; whether it has the position too.
+    fn between(&self, t: &Ty) -> (Vec<(u32, Ty)>, bool) {
+        let Ty::Struct(i) = t else { return (vec![], false) };
+        let s = &self.p.structs[*i];
+        let io: Vec<_> = s.fields.iter().map(|f| io_attr(self.p, f.1)).collect();
+        let at = io.iter().zip(&s.tys).filter_map(|(x, t)| if let Some(PKind::Location(n)) = x { Some((*n, t.clone())) } else { None }).collect();
+        (at, io.iter().any(|x| matches!(x, Some(PKind::Builtin(b)) if b == "position")))
+    }
+    /// Direct3D 11 and 12 give the values between two stages registers in the order of their locations, the position
+    /// last, and both stages must have the same. So a fragment shader that takes only some values needs those before
+    /// them too: the ones of the vertex or mesh shader in this file that has all it takes. None if two such shaders
+    /// differ in them.
+    fn not_taken(&self, en: &Entry) -> Vec<(u32, Ty)> {
+        let f = &self.p.funcs[en.func];
+        let (mut takes, mut place) = (vec![], false);
+        for (x, t) in en.params.iter().zip(&f.locals) {
+            match &x.kind {
+                PKind::Location(n) => takes.push((*n, t.clone())),
+                PKind::Builtin(b) => place |= b == "position",
+                PKind::StageIn => {
+                    let (at, pos) = self.between(t);
+                    takes.extend(at);
+                    place |= pos;
+                }
+                _ => {}
+            }
+        }
+        let last = if place { u32::MAX } else { takes.iter().map(|x| x.0).max().unwrap_or(0) };
+        let mut found: Option<Vec<(u32, Ty)>> = None;
+        for v in self.stages.iter().filter(|v| matches!(v.stage, Stage::Vertex | Stage::Mesh)) {
+            let f = &self.p.funcs[v.func];
+            let out = match v.params.iter().position(|x| matches!(x.kind, PKind::MeshVerts(_))) {
+                Some(k) => match &f.locals[k] {
+                    Ty::Arr(t) => &**t,
+                    _ => continue,
+                },
+                None => &f.ret_ty,
+            };
+            let gives = self.between(out).0;
+            if !takes.iter().all(|(n, t)| gives.iter().any(|(k, u)| k == n && self.gty(t) == self.gty(u))) {
+                continue;
+            }
+            let mut more: Vec<_> = gives.into_iter().filter(|(n, _)| *n < last && !takes.iter().any(|x| x.0 == *n)).collect();
+            more.sort_by_key(|x| x.0);
+            match &found {
+                Some(old) if old.iter().map(|x| (x.0, self.gty(&x.1))).ne(more.iter().map(|x| (x.0, self.gty(&x.1)))) => return vec![],
+                _ => found = Some(more),
+            }
+        }
+        found.unwrap_or_default()
+    }
+
     fn entry(&mut self, en: &Entry, plan: buffers::Plan) {
         let p = self.p;
         let f = &p.funcs[en.func];
@@ -1341,6 +1470,13 @@ impl E<'_> {
                 if self.table_types.insert(n) {
                     let _ = writeln!(self.out, "// needs MTLDevice.argumentBuffersSupport tier 2: on tier 1 a table reads 0\nstruct fledge_textures_{n} {{\n    array<texture2d<float>, {n}> t;\n}};\n");
                 }
+            }
+        }
+        if en.stage == Stage::Fragment && !self.stages.is_empty() {
+            for (n, t) in self.not_taken(en) {
+                let g = self.gty(&t);
+                let flat = if !matches!(g.kind(), Some(S::F | S::H)) { "@interpolate(flat) " } else { "" };
+                ps.push(format!("@location({n}) {flat}fledge_not_taken_{n}: {}", self.g(&g)));
             }
         }
         for (i, x) in en.params.iter().enumerate() {
@@ -1415,7 +1551,7 @@ impl E<'_> {
                     let glob = if m { id.clone() } else { self.global(&name, &x.name) };
                     self.rename.insert(x.name.clone(), glob.clone());
                     // the texts for GLSL ES and FXC are made from WGSL too, but number each kind apart: naga_out.rs
-                    let (b, mi) = (if self.t == Target::Wgsl { x.slot.unwrap_or(x.binding) } else { x.binding }, x.metal);
+                    let (b, mi) = (if matches!(self.t, Target::Wgsl | Target::Spirv | Target::Hlsl) { x.slot.unwrap_or(x.binding) } else { x.binding }, x.metal);
                     if !self.direct {
                         let size = match (k, &x.g) {
                             (PKind::Uniform, g) => layout::size_align(g, self.structs).ok().map(|s| s.0.next_multiple_of(s.1)),
@@ -1695,9 +1831,11 @@ impl E<'_> {
             SK::Assign(pl, op, v) if matches!(&pl.k, EK::Index(a, _) if matches!(&a.k, EK::Var(x, _) if self.atomic.contains(x))) => {
                 // an item that atomics use: a plain write is an atomic store
                 let EK::Index(a, i) = &pl.k else { unreachable!() };
-                let (a, i, v) = (self.ex(a), self.ex(i), self.ex(v));
+                let (a, i, val) = (self.ex(a), self.ex(i), v);
+                let v = self.ex(val);
                 let ptr = self.at_ptr(&a, &i);
                 let v = match op {
+                    Some(o @ (Op::Shl | Op::Shr)) if !m => format!("atomicLoad({ptr}) {} {}", lower::op_sym(*o), self.count(&self.gty(&pl.ty), val, &v)),
                     Some(o) => {
                         let cur = if m { format!("atomic_load_explicit({ptr}, memory_order_relaxed)") } else { format!("atomicLoad({ptr})") };
                         format!("{cur} {} {v}", lower::op_sym(*o))
@@ -1711,10 +1849,14 @@ impl E<'_> {
                     let _ = writeln!(self.out, "atomicStore({ptr}, {v});");
                 }
             }
-            SK::Assign(pl, op, v) => {
-                let (p, v) = (self.place(pl), self.ex(v));
+            SK::Assign(pl, op, v) if self.moving_lane(pl, &[]) => {
+                let t = self.lane_write(pl, &[], &[""], *op, v, d);
+                self.out.push_str(&t);
+            }
+            SK::Assign(pl, op, val) => {
+                let (p, v) = (self.place(pl), self.ex(val));
                 let o = op.map_or("", |o| lower::op_sym(o));
-                let v = if !m && matches!(op, Some(Op::Shl | Op::Shr)) { format!("u32({})", strip(&v)) } else { strip(&v).to_string() };
+                let v = if !m && matches!(op, Some(Op::Shl | Op::Shr)) { self.count(&self.gty(&pl.ty), val, &v) } else { strip(&v).to_string() };
                 self.ind(d);
                 let _ = writeln!(self.out, "{p} {o}= {v};");
             }
@@ -1725,8 +1867,14 @@ impl E<'_> {
                 }
                 let x = self.ex(e);
                 self.ind(d);
-                let discard = !m && matches!(&e.k, EK::Call(_, _, _, Callee::User(j)) if self.p.funcs[*j].ret_ty != Ty::Void);
-                let _ = writeln!(self.out, "{}{x};", if discard { "_ = " } else { "" });
+                let value = match &e.k {
+                    EK::Call(_, _, _, Callee::User(j)) => self.p.funcs[*j].ret_ty != Ty::Void,
+                    EK::Call(_, _, _, Callee::Builtin(_)) => e.ty != Ty::Void,
+                    _ => false,
+                };
+                // `int(x);` declares an `x` in C++
+                let cast = m && value && x.split('(').next() == Some(&self.g(&self.gty(&e.ty)));
+                let _ = writeln!(self.out, "{}{x};", if cast { "(void)" } else if !m && value { "_ = " } else { "" });
             }
             _ if always(s).is_some() => {
                 self.ind(d);
@@ -1817,6 +1965,21 @@ impl E<'_> {
         let parts: Vec<&str> = rest.split('_').collect();
         let pad = "    ".repeat(d);
         Some(match parts[0] {
+            "set" if self.moving_lane(&args[0], &[]) => {
+                let lanes: Vec<String> = parts[2].chars().map(String::from).collect();
+                let lanes: Vec<&str> = lanes.iter().map(String::as_str).collect();
+                self.lane_write(&args[0], &[], &lanes, None, &args[1], d)
+            }
+            "assign" if self.moving_lane(&args[0], &[]) => self.lane_write(&args[0], &[], &[""], None, &args[1], d),
+            "put" if self.moving_lane(&args[0], &args[1..args.len() - 1]) => {
+                let (v, at) = args[1..].split_last()?;
+                self.lane_write(&args[0], at, &[""], None, v, d)
+            }
+            "put" if parts[1] == "lane" => {
+                let base = self.place(&args[0]);
+                let (i, j, v) = (self.ex(&args[1]), self.ex(&args[2]), self.ex(&args[3]));
+                format!("{pad}{base}[{}][{}] = {};\n", strip(&i), strip(&j), strip(&v))
+            }
             "set" => {
                 let base = self.place(&args[0]);
                 let v = self.ex(&args[1]);
@@ -1890,6 +2053,98 @@ impl E<'_> {
         }
     }
 
+    /// The index `i` of a lane or a column, if it is not a literal.
+    fn moving(i: &Expr) -> bool {
+        match &i.k {
+            EK::Index(a, i) if matches!(a.k, EK::Str(_)) => Self::moving(i),
+            k => !matches!(k, EK::Int(_)),
+        }
+    }
+    /// For FXC: whether the place `e`, or its lane or column `at` (or lane of a column), is in a local and has a lane
+    /// or a column that is known only when the shader runs. FXC cannot write there (X3500). hlsl3.rs has its own way.
+    fn moving_lane(&self, mut e: &Expr, at: &[Expr]) -> bool {
+        if self.t != Target::HlslFxc(50) {
+            return false;
+        }
+        let mut y = at.iter().any(Self::moving);
+        loop {
+            match &e.k {
+                EK::Field(x, ..) => e = x,
+                EK::Index(a, i) => {
+                    y |= matches!(self.gty(&a.ty), G::V(..) | G::M(_)) && Self::moving(i);
+                    e = a;
+                }
+                EK::Var(n, _) => return y && !self.rename.contains_key(n) && !self.bindings.contains_key(n),
+                _ => return false,
+            }
+        }
+    }
+    /// The write of `v` to such a place: each lane that can be meant gets the value or keeps its own. `lanes`: of a
+    /// swizzle, the ones after the place, else "".
+    fn lane_write(&mut self, pl: &Expr, at: &[Expr], lanes: &[&str], op: Option<Op>, v: &Expr, d: usize) -> String {
+        self.tmp += 1;
+        let k = self.tmp;
+        let mut lines = vec![];
+        let mut places = self.lane_places(pl, k, &mut lines);
+        for i in at {
+            places = self.lane_index(places, self.gty(&pl.ty).lanes(), i, k, &mut lines);
+        }
+        let v = self.ex(v);
+        lines.push(format!("let fledge_value{k} = {};", strip(&v)));
+        for (p, c) in &places {
+            for (j, l) in lanes.iter().enumerate() {
+                let p = if l.is_empty() { p.clone() } else { format!("{p}.{l}") };
+                let v = if l.is_empty() || lanes.len() == 1 { format!("fledge_value{k}") } else { format!("fledge_value{k}.{}", ["x", "y", "z", "w"][j]) };
+                let v = match op {
+                    Some(o @ (Op::Shl | Op::Shr)) => format!("{p} {} u32({v})", lower::op_sym(o)),
+                    Some(o) => format!("{p} {} {v}", lower::op_sym(o)),
+                    None => v,
+                };
+                lines.push(format!("{p} = select({p}, {v}, {c});"));
+            }
+        }
+        lines.iter().map(|l| format!("{}{l}\n", "    ".repeat(d))).collect()
+    }
+    /// The places that `e` can be, each with the condition that it is the one; `lines` get the values of the indexes.
+    fn lane_places(&mut self, e: &Expr, k: usize, lines: &mut Vec<String>) -> Vec<(String, String)> {
+        let end = match &e.k {
+            EK::Field(x, f, ..) if matches!(self.gty(&x.ty), G::M(_)) => format!("[{}]", "xyzw".find(f.as_str()).unwrap_or(0)),
+            EK::Field(_, f, ..) => format!(".{}", self.fid(f)),
+            _ => String::new(),
+        };
+        match &e.k {
+            EK::Field(x, ..) => self.lane_places(x, k, lines).into_iter().map(|(p, c)| (p + &end, c)).collect(),
+            EK::Index(a, i) => {
+                let all = self.lane_places(a, k, lines);
+                let n = match self.gty(&a.ty) {
+                    G::V(_, n) | G::M(n) => n,
+                    _ => 0,
+                };
+                self.lane_index(all, n, i, k, lines)
+            }
+            _ => vec![(self.ex(e), String::new())],
+        }
+    }
+    /// The item `i` of each of the places `all`: vectors or matrices with `n` lanes, or 0 for arrays.
+    fn lane_index(&mut self, all: Vec<(String, String)>, n: u8, i: &Expr, k: usize, lines: &mut Vec<String>) -> Vec<(String, String)> {
+        let ix = self.ex(i);
+        if !Self::moving(i) {
+            return all.into_iter().map(|(p, c)| (format!("{p}[{}]", strip(&ix)), c)).collect();
+        }
+        let name = format!("fledge_at{k}_{}", lines.len());
+        lines.push(format!("let {name} = {};", strip(&ix)));
+        if n == 0 {
+            return all.into_iter().map(|(p, c)| (format!("{p}[{name}]"), c)).collect();
+        }
+        let mut out = vec![];
+        for (p, c) in all {
+            for l in 0..n {
+                out.push((format!("{p}[{l}]"), if c.is_empty() { format!("{name} == {l}") } else { format!("({c}) & ({name} == {l})") }));
+            }
+        }
+        out
+    }
+
     /// `e` as an item of an output of the mesh shader: true for a vertex, false for a triangle.
     fn mesh_item(&self, e: &Expr) -> Option<bool> {
         let EK::Index(a, _) = &e.k else { return None };
@@ -1951,14 +2206,33 @@ impl E<'_> {
             self.single = false;
             return s;
         }
+        if !m && matches!(e.k, EK::Bin(..) | EK::Neg(_) | EK::Widen(_) | EK::Call(..)) {
+            // nor does naga convert a constant of 64 bits
+            let wide = |x: &Expr| self.gty(&x.ty).kind().is_some_and(S::wide);
+            let cast = matches!(&e.k, EK::Call(_, _, a, _) if a.len() == 1 && wide(&a[0]) != wide(e));
+            if let (EK::Call(_, _, a, _), G::V(k @ (S::F | S::H), 1), true) = (&e.k, self.gty(&e.ty), cast) {
+                let math = matches!(&e.k, EK::Call(_, _, _, Callee::User(j)) if !self.p.funcs[*j].name.starts_with("shader_cvt_"));
+                if let Some((v, _)) = self.whole(&a[0]).filter(|_| !math && wide(&a[0])) {
+                    return self.lit_k(v as f64, k);
+                }
+            }
+            if let Some((v, over)) = self.whole(e) {
+                if over || cast {
+                    return self.ex(&Expr { k: EK::Int(v), ..e.clone() });
+                }
+            }
+        }
         match &e.k {
             EK::Int(v) => {
                 if matches!(e.ty, Ty::Long) {
-                    format!("{v}u")
+                    // the bits of a negative number: WGSL has no `-1u`
+                    // (32 bits do not hold a larger one: naga refuses it, and nothing cuts it in silence)
+                    format!("{}u", if m || *v > u32::MAX as i128 || *v < i32::MIN as i128 { *v } else { *v as u32 as i128 })
                 } else if matches!(e.ty, Ty::U64) {
-                    format!("{v}{}", if m { "UL" } else { "lu" })
+                    format!("{}{}", if m { *v } else { *v as u64 as i128 }, if m { "UL" } else { "lu" })
                 } else if matches!(e.ty, Ty::I128) {
-                    let s = format!("{v}{}", if m { "L" } else { "li" });
+                    // the smallest one is no number with a minus before it: 9223372036854775808 alone is too large
+                    let s = if *v == i64::MIN as i128 { format!("{}{} - 1", v + 1, if m { "L" } else { "li" }) } else { format!("{v}{}", if m { "L" } else { "li" }) };
                     if *v < 0 {
                         format!("({s})")
                     } else {
@@ -1982,8 +2256,13 @@ impl E<'_> {
             EK::Bool(b) => b.to_string(),
             EK::Var(n, _) => self.id(n),
             EK::Widen(x) => {
+                let from = self.gty(&x.ty);
                 let x = self.ex(x);
-                if m {
+                // an i128 here is a long (rename_ty), a long is a u32
+                let to = self.gty(&e.ty);
+                if to.kind().is_some_and(S::wide) {
+                    self.cast(&to, &from, &x)
+                } else if m {
                     format!("uint({})", strip(&x))
                 } else {
                     format!("u32({})", strip(&x))
@@ -2001,12 +2280,16 @@ impl E<'_> {
                 let wide = |g: &G| g.kind().is_some_and(S::wide);
                 if !matches!(op, Op::Shl | Op::Shr) && wide(&ga) != wide(&gb) && !matches!(ea.k, EK::Int(_)) && !matches!(eb.k, EK::Int(_)) {
                     if wide(&ga) {
-                        b = format!("{}({})", self.g(&ga), strip(&b));
+                        b = self.cast(&ga, &gb, &b);
                     } else {
-                        a = format!("{}({})", self.g(&gb), strip(&a));
+                        a = self.cast(&gb, &ga, &a);
                     }
                 }
-                let b = if !m && matches!(op, Op::Shl | Op::Shr) { format!("u32({})", strip(&b)) } else { b };
+                // to WGSL a number shifted by a constant has no type, so more than 32 bits: 5<<ivec2(30, 1).x
+                if !m && matches!(op, Op::Shl | Op::Shr) && ga == G::V(S::I, 1) && self.whole(ea).is_some() && self.whole(eb).is_none() && fixed(self.p, eb) {
+                    a = format!("i32({})", strip(&a));
+                }
+                let b = if !m && matches!(op, Op::Shl | Op::Shr) { self.count(&ga, eb, &b) } else { b };
                 // WGSL: `&&` and `||` with a small right side that reads no memory and calls no function of the program
                 // become `&` and `|`, without the branch and variable that naga writes for each short circuit. Not in
                 // MSL: Metal's compiler then orders the float work of a loop like mandel's otherwise, and with fast
@@ -2017,7 +2300,11 @@ impl E<'_> {
                 }
                 format!("({a} {} {b})", lower::op_sym(*op))
             }
-            EK::Neg(x) => format!("(-{})", self.ex(x)),
+            EK::Neg(x) => {
+                let g = self.gty(&x.ty);
+                let x = self.ex(x);
+                self.neg(&g, &x)
+            }
             EK::Not(x) => format!("(!{})", self.ex(x)),
             EK::Inv(x) => format!("(~{})", self.ex(x)),
             EK::Field(x, f, _, k) => {
@@ -2029,11 +2316,9 @@ impl E<'_> {
                 let s = format!("{base}.{}", self.fid(f));
                 if m {
                     if let Ty::Struct(i) = x.ty {
-                        if self.packed.contains(&i) && self.gty(&self.p.structs[i].tys[*k]) == G::V(S::F, 3) {
-                            return format!("float3({s})");
-                        }
-                        if self.packed.contains(&i) && self.gty(&self.p.structs[i].tys[*k]) == G::V(S::H, 3) {
-                            return format!("half3({s})");
+                        let g = self.gty(&self.p.structs[i].tys[*k]);
+                        if self.packed.contains(&i) && matches!(g, G::V(_, 3)) {
+                            return format!("{}({s})", self.g(&g));
                         }
                     }
                 }
@@ -2097,6 +2382,10 @@ impl E<'_> {
             }
             EK::Call(_, _, args, Callee::Builtin(b)) => {
                 let a: Vec<String> = args.iter().map(|x| item(&self.ex(x), m).to_string()).collect();
+                // the same number; in GLSL and HLSL naga reads it as an int to take its abs
+                if *b == B::Abs && matches!(self.gty(&args[0].ty).kind(), Some(S::U | S::Q)) {
+                    return self.ex(&args[0]);
+                }
                 let f = match (b, m) {
                     (B::Int, true) => "int",
                     (B::Int, false) => "i32",
@@ -2300,7 +2589,7 @@ impl E<'_> {
             EK::Call(_, _, a, Callee::User(j)) => {
                 let n = &self.p.funcs[*j].name;
                 let Some(r) = n.strip_prefix("shader_") else { return false };
-                matches!(r.split('_').next(), Some("add" | "sub" | "mul" | "div" | "rem" | "neg" | "u32" | "copy" | "i64" | "cvt" | "new" | "swz" | "fn"))
+                matches!(r.split('_').next(), Some("add" | "sub" | "mul" | "div" | "rem" | "neg" | "u32" | "copy" | "i64" | "low" | "cvt" | "new" | "swz" | "fn"))
                     && a.iter().all(|x| self.plain(x, budget))
             }
             _ => false,
@@ -2329,6 +2618,154 @@ impl E<'_> {
         (a, b)
     }
 
+    /// `x` of type `from` as a `to`. naga writes for SPIR-V a u32 that becomes an i64 with its top bit as the sign, and an
+    /// int that becomes a u64 without its sign: both go through the 64-bit type of their own sign.
+    fn cast(&self, to: &G, from: &G, x: &str) -> String {
+        let x = strip(x);
+        // a number that is a long already
+        if *to == G::V(S::L, 1) && to == from && x.strip_suffix(if self.msl() { "L" } else { "li" }).is_some_and(|n| n.bytes().all(|c| c.is_ascii_digit())) {
+            return x.to_string();
+        }
+        let via = match (to, from) {
+            (G::V(S::L, 1), G::V(S::U, 1)) if !self.msl() => "u64",
+            (G::V(S::Q, 1), G::V(S::I, 1)) if !self.msl() => "i64",
+            _ => return format!("{}({x})", self.g(to)),
+        };
+        format!("{}({via}({x}))", self.g(to))
+    }
+
+    /// The right side `e` of a shift of a `g`, written `s`. WGSL takes no constant that shifts all bits out; the language
+    /// uses the low 5 bits, 6 for 64-bit types.
+    fn count(&self, g: &G, e: &Expr, s: &str) -> String {
+        let bits = if g.kind().is_some_and(S::wide) { 64 } else { 32 };
+        match self.whole(e) {
+            // `u32(3lu)` is no constant of WGSL for naga: `q >>= 3` of a u64
+            Some((v, _)) if !(0..bits).contains(&v) || self.gty(&e.ty).kind().is_some_and(S::wide) => format!("{}u", v & (bits - 1)),
+            // a constant that only WGSL computes: ivec2(3, 40).y
+            None if fixed(self.p, e) => format!("(u32({}) & {}u)", strip(s), bits - 1),
+            // SPIR-V and GLSL leave the result of a larger amount open, and naga writes the amount as it is
+            None if matches!(self.t, Target::Spirv | Target::Glsl(_)) && !self.small_count(e, bits) => format!("(u32({}) & {}u)", strip(s), bits - 1),
+            _ => format!("u32({})", strip(s)),
+        }
+    }
+    /// Whether `e` is `x&15`, below `bits` whatever x is.
+    fn small_count(&self, e: &Expr, bits: i128) -> bool {
+        matches!(&e.k, EK::Bin(Op::BitAnd, a, b) if [a, b].iter().any(|x| self.whole(x).is_some_and(|(v, _)| (0..bits).contains(&v))))
+    }
+
+    /// `-x` of a value of type `g`: WGSL has it not for u32 and u64, where it wraps.
+    fn neg(&self, g: &G, x: &str) -> String {
+        match g {
+            G::V(S::U | S::Q, _) if !self.msl() => format!("({}() - {x})", self.g(g)),
+            _ => format!("(-{x})"),
+        }
+    }
+
+    /// The value of a constant whole number, and whether it wrapped on the way, which WGSL takes for an error in a constant.
+    fn whole(&self, e: &Expr) -> Option<(i128, bool)> {
+        let G::V(k @ (S::I | S::U | S::L | S::Q), 1) = self.gty(&e.ty) else { return None };
+        // the value of the type with the low bits of `v`
+        let wrap = |v: i128| match k {
+            S::I => v as i32 as i128,
+            S::U => v as u32 as i128,
+            S::L => v as i64 as i128,
+            _ => v as u64 as i128,
+        };
+        let (v, over) = match &e.k {
+            EK::Int(v) => (*v, false),
+            EK::Call(_, _, a, c) if a.len() == 1 && matches!(a[0].k, EK::Bool(_)) => {
+                if !self.converts(c) {
+                    return None;
+                }
+                (matches!(a[0].k, EK::Bool(true)) as i128, false)
+            }
+            // long(1.5)
+            EK::Call(_, _, a, c) if matches!(a[..], [Expr { k: EK::Float(_), .. }]) => {
+                let EK::Float(v) = a[0].k else { return None };
+                if !self.converts(c) || !(0.0..2147483648.0).contains(&v) {
+                    return None;
+                }
+                (v as i128, false)
+            }
+            EK::Neg(x) => self.whole(x).map(|(v, o)| (-v, o))?,
+            EK::Inv(x) => {
+                let (v, o) = self.whole(x)?;
+                return Some((wrap(!v), o));
+            }
+            EK::Widen(x) => self.whole(x)?,
+            // u32(-1), and the wrapping of the CPU
+            EK::Call(_, _, args, Callee::User(j)) if args.len() == 1 && matches!(self.p.funcs[*j].name.as_str(), "shader_u32" | "shader_i64") || self.p.funcs[*j].name.starts_with("shader_cvt_") => self.whole(&args[0])?,
+            EK::Call(_, _, args, Callee::User(j)) if self.p.funcs[*j].name.starts_with("shader_low_") => return self.whole(&args[0]),
+            EK::Call(_, _, args, Callee::Builtin(B::Int | B::Long)) => self.whole(&args[0])?,
+            // to WGSL `abs(1)` is a number without a type, and so without 32 bits: `abs(1)<<31` would not wrap
+            EK::Call(_, _, args, Callee::Builtin(b @ (B::Abs | B::Min | B::Max))) => self.whole_fn(match b { B::Abs => "abs", B::Min => "min", _ => "max" }, args)?,
+            EK::Call(_, _, args, Callee::User(j)) if self.p.funcs[*j].name.starts_with("shader_fn_") => self.whole_fn(self.p.funcs[*j].name.split('_').nth(2)?, args)?,
+            EK::Bin(op, a, b) => {
+                let ((b, y), (a, x)) = (self.whole(b)?, self.whole(a)?);
+                let bits = if k.wide() { 64 } else { 32 };
+                let shift = (b & (bits - 1)) as u32;
+                let v = match op {
+                    Op::Add => a + b,
+                    Op::Sub => a - b,
+                    Op::Mul => a.wrapping_mul(b),
+                    Op::Div => a.checked_div(b)?,
+                    Op::Rem => a.checked_rem(b)?,
+                    Op::BitAnd => a & b,
+                    Op::BitOr => a | b,
+                    Op::BitXor => a ^ b,
+                    Op::Shl => a << shift,
+                    Op::Shr => a >> shift,
+                    _ => return None,
+                };
+                (v, x || y || matches!(op, Op::Shl | Op::Shr) && b != shift as i128)
+            }
+            _ => return None,
+        };
+        Some((wrap(v), over || wrap(v) != v))
+    }
+
+    /// `whole` of a call of `f`.
+    /// Is this a conversion of a number, and no function of the program?
+    fn converts(&self, c: &Callee) -> bool {
+        match c {
+            Callee::Builtin(b) => matches!(b, B::Int | B::Long),
+            Callee::User(j) => ["shader_u32", "shader_i64", "shader_cvt_"].iter().any(|x| self.p.funcs[*j].name.starts_with(x)),
+            _ => false,
+        }
+    }
+    fn whole_fn(&self, f: &str, args: &[Expr]) -> Option<(i128, bool)> {
+        if let ("select", [a, b, Expr { k: EK::Bool(c), .. }]) = (f, args) {
+            return self.whole(if *c { b } else { a });
+        }
+        let all: Vec<_> = args.iter().map(|x| self.whole(x)).collect::<Option<_>>()?;
+        let v = match (f, &all[..]) {
+            ("abs", [a]) => a.0.abs(),
+            ("sign", [a]) => a.0.signum(),
+            ("min", [a, b]) => a.0.min(b.0),
+            ("max", [a, b]) => a.0.max(b.0),
+            ("clamp", [x, lo, hi]) if lo.0 <= hi.0 => x.0.clamp(lo.0, hi.0),
+            _ => return None,
+        };
+        Some((v, all.iter().any(|x| x.1)))
+    }
+
+    /// Is `e` a constant vector made of other vectors, `vec4(vec3(1.0, 0.0, 0.0), 0.0)`? naga refuses a product with a
+    /// constant matrix that has such a column; with a swizzle behind it, naga takes the numbers out.
+    fn nested(&self, e: &Expr) -> bool {
+        fn constant(p: &Prog, e: &Expr) -> bool {
+            match &e.k {
+                EK::Int(_) | EK::Float(_) | EK::Bool(_) => true,
+                EK::Neg(a) | EK::Widen(a) => constant(p, a),
+                EK::Bin(_, a, b) => constant(p, a) && constant(p, b),
+                EK::Call(_, _, args, Callee::Builtin(_)) => args.iter().all(|x| constant(p, x)),
+                EK::Call(_, _, args, Callee::User(j)) => p.funcs[*j].name.starts_with("shader_") && args.iter().all(|x| constant(p, x)),
+                _ => false,
+            }
+        }
+        let EK::Call(_, _, args, Callee::User(j)) = &e.k else { return false };
+        self.p.funcs[*j].name.starts_with("shader_new_") && args.iter().any(|x| self.gty(&x.ty).lanes() > 1) && constant(self.p, e)
+    }
+
     fn helper(&mut self, r: &str, args: &[Expr], ty: &Ty) -> String {
         let m = self.msl();
         let parts: Vec<&str> = r.split('_').collect();
@@ -2349,10 +2786,10 @@ impl E<'_> {
                 let (l, r) = if o == "%" { (a[0].clone(), a[1].clone()) } else { self.unparen(p, &args[0], a[0].clone(), &args[1], a[1].clone()) };
                 format!("({l} {o} {r})")
             }
-            "neg" => format!("(-{})", a[0]),
+            "neg" => self.neg(&tys[0], &a[0]),
             // wrapping, rounding and reading of the CPU: the GPU does them by itself
-            "u32" | "copy" | "i64" | "rd" | "wr" | "hr" => a[0].clone(),
-            "cvt" => format!("{}({})", self.g(&res), st(&a[0])),
+            "u32" | "copy" | "i64" | "rd" | "wr" | "hr" | "low" => a[0].clone(),
+            "cvt" => self.cast(&res, &tys[0], &a[0]),
             "new" => {
                 let t = self.g(&res);
                 let k = res.kind().unwrap();
@@ -2362,7 +2799,8 @@ impl E<'_> {
                         let all: Vec<String> = (0..n * n).map(|i| if i % (n + 1) == 0 { s.clone() } else { "0.0".into() }).collect();
                         return format!("{t}({})", all.join(", "));
                     }
-                    return format!("{t}({})", a.iter().map(st).collect::<Vec<_>>().join(", "));
+                    let columns: Vec<String> = a.iter().zip(args).map(|(x, e)| if !m && self.nested(e) { format!("{}.{}", st(x), &"xyzw"[..n as usize]) } else { st(x) }).collect();
+                    return format!("{t}({})", columns.join(", "));
                 }
                 // arguments of another kind are converted first
                 let conv: Vec<String> = a
@@ -2376,6 +2814,12 @@ impl E<'_> {
                     .zip(args)
                     .map(|((c, g), x)| match (&x.k, k) {
                         _ if g.kind() == Some(k) => c,
+                        // naga converts no constant of 64 bits
+                        (_, S::I | S::U) if !m && g.kind().is_some_and(S::wide) && self.whole(x).is_some() => {
+                            let v = self.whole(x).unwrap().0;
+                            if k == S::I { format!("i32({})", v as i32) } else { format!("{}u", v as u32) }
+                        }
+                        (_, S::F | S::H) if !m && g.kind().is_some_and(S::wide) && self.whole(x).is_some() => self.lit_k(self.whole(x).unwrap().0 as f64, k),
                         (EK::Int(v), S::F | S::H) => self.lit_k(*v as f64, k),
                         (EK::Float(v), S::H) => self.lit_k(*v, k),
                         _ => c,
@@ -2440,7 +2884,16 @@ impl E<'_> {
                     args[0] = format!("f32({})", args[0]);
                 }
                 let j = args.join(", ");
+                let kind = wide.kind();
+                let unsigned = kind == Some(S::U);
                 match (f, m) {
+                    // of numbers without a type it would be one too, see whole
+                    ("select" | "clamp", false) if fixed && res == I1 => format!("i32({f}({j}))"),
+                    // no u32 is below 0; WGSL has no sign for it
+                    ("abs", _) if unsigned => a[0].clone(),
+                    ("sign", _) if unsigned => format!("min({j}, {}(1))", self.g(&wide)),
+                    // Metal has sign for floats only
+                    ("sign", true) if kind == Some(S::I) => format!("clamp({j}, {0}(-1), {0}(1))", self.g(&wide)),
                     ("inversesqrt", true) => format!("rsqrt({j})"),
                     ("inversesqrt", false) => format!("inverseSqrt({j})"),
                     ("faceforward", false) => format!("faceForward({j})"),
@@ -2612,6 +3065,18 @@ fn arith(op: Op) -> Option<u8> {
     }
 }
 
+/// Does `e` have only literals in it, through vectors and structs too?
+fn fixed(p: &Prog, e: &Expr) -> bool {
+    let mut all = true;
+    lower::walk_expr(e, &mut |x| {
+        all &= match &x.k {
+            EK::Var(..) | EK::Index(..) => false,
+            EK::Call(_, _, _, Callee::User(j)) => p.funcs[*j].name.starts_with("shader_"),
+            _ => true,
+        }
+    });
+    all
+}
 fn strip(x: &str) -> &str {
     if x.starts_with('(') && x.ends_with(')') {
         let inner = &x[1..x.len() - 1];

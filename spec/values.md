@@ -63,8 +63,11 @@ Two names for the same data see each other's changes; nothing else is promised. 
   `bump(a)+a[0]` is 2+2.
 - `a[i] = e`: first `a`, then `i`, then `e`, then the store. The place is fixed before `e` runs, so when `e` gives the
   field `s.xs` a new array, `s.xs[0] = e` still writes into the old one. An array that `e` grows stays the same array.
+  With `run --interpret` a store into a field of a value struct (`a[0].x = e`) is lost when `e` replaces the whole `a[0]`.
 - `a[i] += e` reads `a[i]` before `e` runs: what `e` writes there is lost.
 - `m[k] = e` looks for the key after `e` ran.
+- `a[i].f = e` and `m[k].f = e`, where the item is a value struct or a vector, store into the value that is there after
+  `e` ran. If `e` removed it, that is FDG1001 or FDG1011, as for `a[i] = e` and `m[k] += e`.
 
 ## Loops over data that changes
 
@@ -155,5 +158,5 @@ A struct that holds itself, through its fields, is never one. `fledge check` doe
   and a payload of an enum variant are inline too. Fields have fixed offsets; numbers are sorted by size.
 - A map value, a capture of a closure and code that knows only pointers (built-ins of the runtime) get a copy in the
   arena (a box), freed with the arena as any other value.
-- The interpreter and the VM keep every struct on the heap and copy a `value struct` where it is stored (src/values.rs,
-  `copies`); that gives the same results.
+- The interpreter and the VM keep every struct on the heap and copy a `value struct`, vector or matrix where it is stored
+  (src/values.rs, `copies` and `vector_copies`); that gives the same results.

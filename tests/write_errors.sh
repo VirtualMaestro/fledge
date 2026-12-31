@@ -1,6 +1,6 @@
 #!/bin/bash
 # Output that cannot be written is never taken for written, in every mode. The disk is full by a limit for the size of
-# files (ulimit -f), or is /dev/full.
+# files (ulimit -f), or is /dev/full. The same for what the compiler itself prints.
 # Usage: tests/write_errors.sh [path to fledge]
 win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1; echo "SKIP write_errors: no ulimit -f, /dev/full or SIGPIPE on Windows" ;; esac
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
@@ -104,6 +104,17 @@ for i in 0 1 2 3; do
     python3 -c 'import os, signal, sys; signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])' \
         $m 1000000000 2> err | head -1 > /dev/null; c=${PIPESTATUS[0]}
     [ $c = 141 ] && [ ! -e end.txt ] && [ ! -s err ] || fail "$m: a closed pipe: $c $(cat err)"
+done
+
+# the compiler's own output: a reader that leaves (fledge spec | head) is no error, a full disk is one
+printf 'fn main() { print(x) }\n' > bad.fdg
+for c in "spec" "spec std" "api fs" "check bad.fdg" "test bad.fdg" "run --interpret bad.fdg"; do
+    # the reader is gone before the command writes
+    { sleep 0.3; "$fledge" $c 2> err; echo $? > code; } | true
+    [ "$(cat code)" = 141 ] && [ ! -s err ] || fail "fledge $c with a closed pipe: $(cat code) $(cat err)"
+    [ -z "$win" ] && [ -c /dev/full ] || continue
+    "$fledge" $c > /dev/full 2> err; c2=$?
+    [ $c2 = 1 ] && [ "$(cat err)" = "$said: No space left on device" ] || fail "fledge $c on a full disk: $c2 $(cat err)"
 done
 [ $bad = 0 ] && echo "write errors: ok"
 exit $bad

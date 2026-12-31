@@ -26,12 +26,15 @@ fn main() {
 		print(fs.is_dir(at))
 	} else if what=="walk" {
 		print(len(fs.walk(at)?))
+		assert !fs.is_link(at)&&fs.is_link(fs.join(at, "link"))&&!fs.is_link(fs.join(at, "link/sub"))
 		// walk_info takes the same files, each with the details of what it leads to
 		let found = fs.walk_info(at)?
 		print(len(found)==len(fs.walk(at)?)&&all(found, f => (fs.info(f.path)??fs.Info { size: -1, modified: 0.0, is_dir: false, is_file: false, mode: 0 }).size==f.info.size))
 		var paths: [str] = []
 		for f in fs.files(at)? { push(paths, f.path) }
 		print(join(paths, ",")==join(fs.walk(at)?, ","))
+	} else if what=="is" {
+		print($"{fs.is_link(at)} {fs.is_dir(at)} {fs.real(at)?==fs.real(args()[2])?}")
 	} else if what=="rename" {
 		if let _ = fs.rename(at, args()[2]) { print("renamed") } else e { print("refused") }
 	} else if what=="copy" {
@@ -41,6 +44,54 @@ fn main() {
 	}
 }
 END
+cat > "$dir/n.fdg" <<'END'
+use fs
+
+// what WASI does not have, and hard links, which Android does not let programs make
+fn main() {
+	let d = fs.real(args()[0])?
+	let f = fs.join(d, "a b é.txt")
+	fs.write(f, "one")?
+	fs.make_dir(fs.join(d, "in"))?
+	// HFS+ keeps the é as two characters, and gives it so
+	assert fs.real(fs.join(d, "in/../a b é.txt"))?==fs.real(f)?
+	assert fs.real(fs.join(d, "in/."))?==fs.join(d, "in")
+	let g = fs.join(d, "in/second")
+	fs.link(f, g)?
+	fs.append(g, " two")?
+	assert read_file(f)=="one two"&&!fs.is_link(g)
+	fs.write(fs.join(d, "other"), "other")?
+	if let _ = fs.link(fs.join(d, "other"), g) { assert false } else e { assert starts_with(e, "fs: cannot link ") }
+	assert read_file(g)=="one two"
+	fs.sync(d)?
+	assert fs.free_space(d)?>0&&fs.free_space(f)?>0
+	print("done")
+}
+END
+mkdir "$dir/names"; out=$("$fledge" run "$d/n.fdg" "$d/names" 2>&1 | tr -d '\r'); [ "$out" = done ] || fail "names of files: $out"
+# a lock is for one program at a time, and the end of the program gives it back, also a killed one
+cat > "$dir/l.fdg" <<'END'
+use fs
+use time
+
+fn main() {
+	if let l = fs.lock(args()[0]) {
+		print("mine")
+		if len(args())>1 { time.sleep(60000) }
+		fs.unlock(l)
+	} else e {
+		print(contains(e, "cannot lock") ? "taken" : e)
+		if len(args())>1 { main() } // the one that looks was faster
+	}
+}
+END
+"$fledge" build "$d/l.fdg" -o "$d/locker" > /dev/null || fail "cannot build the locker"
+try_lock() { "$dir/locker" "$d/a.lock" 2>&1 | tr -d '\r'; }
+"$dir/locker" "$d/a.lock" wait > /dev/null 2>&1 & held=$!
+for i in $(seq 100); do out=$(try_lock); [ "$out" = mine ] || break; sleep 0.1; done
+[ "$out" = taken ] || fail "a lock that another program has: $out"
+kill -9 $held 2> /dev/null; wait $held 2> /dev/null
+out=$(try_lock); [ "$out" = mine ] || fail "the lock of a program that was killed: $out"
 cat > "$dir/z.fdg" <<'END'
 use zip
 
@@ -50,6 +101,7 @@ fn main() {
 END
 rename() { out=$("$fledge" run "$d/t.fdg" rename "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 copy() { out=$("$fledge" run "$d/t.fdg" copy "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
+is() { out=$("$fledge" run "$d/t.fdg" is "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 run() { out=$("$fledge" run "$d/t.fdg" "$1" "$2" 2>&1 | tr -d '\r'); [ "$out" = "$3" ] || fail "$4: $out"; }
 # a link of kind $1 at $3 to the folder $2; kind file: to the file $2
 link() {
@@ -99,6 +151,8 @@ for k in $kinds; do
         fail "cannot make a link"; continue
     fi
     link $k "$dir/top/link" "$dir/top/second" # a link to a link
+    is "$d/top/link" "$d/keep" "true true true" "$k is_link"; is "$d/top/second/" "$d/keep" "true true true" "$k is_link of a link to a link"
+    is "$d/top/link/sub" "$d/keep/sub" "false true true" "$k is_link behind a link"
     run walk "$d/top" "3
 true
 true" "$k walk"

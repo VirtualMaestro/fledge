@@ -9,21 +9,25 @@ pub enum Kind {
     Wasi,
     /// the same module with old-style wasm exceptions, which every browser runs, and NAME.mjs that gives it a small WASI
     Browser,
+    /// only libraries: their C, for Emscripten to compile, and their JavaScript as one of its libraries
+    Emscripten,
 }
 
-pub const TARGETS: &str = "wasm32-wasi (also wasm32-wasip1) and wasm32-browser (also wasm32-unknown)";
+pub const TARGETS: &str = "wasm32-wasi (also wasm32-wasip1), wasm32-browser (also wasm32-unknown) and wasm32-emscripten (libraries)";
 
 pub fn parse(t: &str) -> Option<Kind> {
     match t {
         "wasm32-wasi" | "wasm32-wasip1" => Some(Kind::Wasi),
         "wasm32-browser" | "wasm32-unknown" | "wasm32-unknown-unknown" => Some(Kind::Browser),
+        "wasm32-emscripten" | "wasm32-unknown-emscripten" => Some(Kind::Emscripten),
         _ => None,
     }
 }
 
 /// FDG0017 when the program needs what wasm32 lacks: such standard modules, or C libraries of `link`.
-/// A library may have `gl`: Emscripten compiles its C against the GLES functions that it links.
-pub fn check(files: &Files, p: &ast::Prog, lib: bool) -> Result<(), String> {
+/// A library may have `gl`: Emscripten compiles its C against the GLES functions that it links. With `--emit-c` (`c`) it may also have
+/// `spawn`: whoever compiles that C, Emscripten or the compiler of a 32-bit system, has POSIX threads.
+pub fn check(files: &Files, p: &ast::Prog, lib: bool, c: bool) -> Result<(), String> {
     let mut bad: Vec<String> = vec![];
     for f in files.all.iter().filter(|f| f.std && !(lib && f.path == "gl")) {
         if let Some((m, why)) = stdlib::WASM_MISSING.iter().find(|m| m.0 == f.path) {
@@ -34,7 +38,7 @@ pub fn check(files: &Files, p: &ast::Prog, lib: bool) -> Result<(), String> {
     let of_std = |l: &str| bad.iter().any(|b| [("sodium", "crypto"), ("pq", "postgres"), ("sqlite3", "sqlite"), ("z", "zip"), ("zip", "zip")].iter().any(|(x, m)| *x == l && b.starts_with(&format!("`use {m}`"))));
     let libs: Vec<String> = p.native.libs.iter().filter(|l| !of_std(l)).map(|l| format!("`link \"{l}\"` (a native library; a C file of `link` is compiled for wasm instead)")).collect();
     bad.extend(libs);
-    if let Some(f) = fledge::conc::first_spawn(p) {
+    if let Some(f) = fledge::conc::first_spawn(p).filter(|_| !(lib && c)) {
         bad.push(format!("`spawn` in `{f}` (needs threads; `parallel` runs on one thread there)"));
     }
     if bad.is_empty() {

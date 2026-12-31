@@ -205,6 +205,42 @@ test "a map for another task and a frozen map hold their own copies" {
 	assert f[1].id==7
 }
 
+// a store writes over the value that is there: whoever read the old one before has a copy
+test "a map store changes only that map" {
+	let m = {1: V2 { x: 1.0, y: 2.0 }, 2: V2 { x: 3.0, y: 4.0 }}
+	let old = m[1]
+	let list = [m[1], m[2]]
+	let kept: V2? = m[1]
+	let c = copy(m)
+	let read: fn(int) -> f64 = i => old.x+m[i].x
+	m[1] = m[2]
+	m[2] = V2 { x: m[1].y, y: m[1].x }
+	assert m[1].x==3.0&&m[1].y==4.0&&m[2].x==4.0&&m[2].y==3.0
+	m[2] = V2 { x: m[2].y, y: m[2].x }
+	assert m[2].x==3.0&&m[2].y==4.0
+	assert old.x==1.0&&list[0].x==1.0&&c[1].x==1.0&&c[2].y==4.0&&read(1)==4.0
+	if let k = kept { assert k.x==1.0 } else { assert false }
+	for i in 3..40 { m[i] = m[i-1] }
+	m[3] = old
+	assert m[39].y==4.0&&m[4].x==3.0&&m[3].x==1.0
+	remove(m, 3)
+	m[3] = get(m, 77, m[4])
+	m[4].x = 9.0
+	assert m[3].x==3.0
+	let s = {1: Slot.Full(mk(1)), 2: Slot.Empty}
+	let d = copy(s)
+	s[1] = s[2]
+	s[2] = Slot.Full(mk(5))
+	match d[1] {
+		Full(t) => { assert t.id==1 }
+		Empty => { assert false }
+	}
+	match s[2] {
+		Full(t) => { assert t.id==5 }
+		Empty => { assert false }
+	}
+}
+
 test "shared struct holds a value struct" {
 	let h = Holder { t: mk(1), name: "a" }
 	let h2 = h
@@ -309,4 +345,29 @@ fn main() {
 		print($"{t.id} {t.pos.x} {t.pos.y}")
 	}
 	print(copy_of.pos.x)
+}
+
+// Small fields of a value struct hold numbers that are computed as a long
+value struct Small {
+	level: u16
+	most: u32
+	step: u8
+}
+
+fn wide(v: long) -> long = v
+
+fn raised(v: Small, n: long) -> Small {
+	var s = v
+	s.level = wide(n)
+	s.most = wide(n+1)
+	s.step = wide(n+2)
+	return s
+}
+
+test "a long goes into a small field of a value struct" {
+	let s = raised(Small { level: 2, most: 1, step: 0 }, 3)
+	assert int(s.level)==3&&long(s.most)==4&&int(s.step)==5
+	let all = [s]
+	all[0].level = wide(9)
+	assert int(all[0].level)==9&&long(all[0].most)==4
 }

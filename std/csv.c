@@ -52,6 +52,16 @@ typedef struct {
     int64_t where; // of an error: its line, or errno
 } csv_rd;
 
+// A stream that a task or a handler left open, as after a runtime error in the loop, is closed when that work is over
+// (src/runtime.c). Nothing else can have it: a `ptr` stays with its task.
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen);
+void tn_work_closed(void *p, int64_t gen);
+static void csv_free(csv_rd *r) {
+    if (r->f) fclose(r->f);
+    free(r->b); free(r->out); free(r->at); free(r->ln); free(r);
+}
+static void csv_left(void *r, int64_t gen) { (void)gen; csv_free(r); }
+
 void *fdg_csv_file(const char *path) {
     tn_cap_path(path, 0);
     FILE *f = csv_fopen(path, "rb");
@@ -60,14 +70,15 @@ void *fdg_csv_file(const char *path) {
     if (!r) { fclose(f); return 0; }
     r->f = f;
     r->line = 1;
+    tn_work_own(csv_left, r, 0);
     return r;
 }
 
 void fdg_csv_close(void *p) {
     csv_rd *r = p;
     if (!r) return;
-    if (r->f) fclose(r->f);
-    free(r->b); free(r->out); free(r->at); free(r->ln); free(r);
+    tn_work_closed(r, 0);
+    csv_free(r);
 }
 
 // Field i of the row, written once into the text that Fledge gets (no strlen, no second copy); fields of 0 and 1

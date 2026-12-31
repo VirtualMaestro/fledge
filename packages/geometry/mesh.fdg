@@ -80,6 +80,29 @@ struct _Half {
 	from, out: Mesh
 	moved: [int]          // where a point of `from` is in `out`, or -1
 	split: {long: int}    // the new point on an edge
+	mixes: _Mixes?
+}
+
+// While a mesh is cut many times its only value is a row here, and the real values are mixed at the end: most points of
+// one cut do not live through the next.
+struct _Mixes {
+	first: int       // rows below are points of the mesh as it was
+	from: [int]      // two rows for each later one
+	part: [f64]      // how far it is from the first to the second
+}
+
+fn _row(x: _Mixes, a, b: int, t: f64) -> int {
+	push(x.from, a)
+	push(x.from, b)
+	push(x.part, t)
+	return x.first+len(x.part)-1
+}
+
+// The mean of some rows, as halves of halves, so that `_mix` does not go deep.
+fn _mean(x: _Mixes, rows: [int], from, to: int) -> int {
+	if to-from==1 { return rows[from] }
+	let half = from+(to-from)/2
+	return _row(x, _mean(x, rows, from, half), _mean(x, rows, half, to), f64(to-half)/f64(to-from))
 }
 
 fn _move(h: _Half, i: int) -> int {
@@ -105,40 +128,51 @@ fn _on_edge(h: _Half, i, j: int, far: [f64]) -> int {
 	}
 	let t = far[a]/(far[a]-far[b])
 	push(h.out.points, m.points[a]+(m.points[b]-m.points[a])*t)
-	for k in 0..m.width {
-		let v = m.values[a*m.width+k]
-		push(h.out.values, v+(m.values[b*m.width+k]-v)*t)
+	if let x = h.mixes {
+		push(h.out.values, f64(_row(x, int(m.values[a]), int(m.values[b]), t)))
+	} else {
+		for k in 0..m.width {
+			let v = m.values[a*m.width+k]
+			push(h.out.values, v+(m.values[b*m.width+k]-v)*t)
+		}
 	}
 	h.split[key] = len(h.out.points)-1
 	return len(h.out.points)-1
 }
 
 fn _add(h: _Half, a, b, c, mark: int) {
-	let p = _cell(h.out.points[a], _GRID, 0)
-	let q = _cell(h.out.points[b], _GRID, 0)
-	let r = _cell(h.out.points[c], _GRID, 0)
-	if !_same(p, q)&&!_same(q, r)&&!_same(r, p) { _triangle(h.out, a, b, c, mark) }
+	let p = h.out.points[a]
+	let q = h.out.points[b]
+	let r = h.out.points[c]
+	if !_one_cell(p, q)&&!_one_cell(q, r)&&!_one_cell(r, p) { _triangle(h.out, a, b, c, mark) }
 }
 
-// The part of the mesh where `far` times `sign` is positive, still open at the plane. A triangle in the plane belongs
-// to the part that it closes.
-fn _half(m: Mesh, normal: space.Vec, far: [f64], sign: int) -> Mesh {
-	let h = _Half { from: m, out: _empty(m.width), moved: array(len(m.points), -1), split: {} }
-	let side = map(far, d => d>_NEAR ? sign : d<-_NEAR ? -sign : 0)
+fn _one_cell(a, b: space.Vec) -> bool {
+	if abs(a.x-b.x)>2.0*_NEAR||abs(a.y-b.y)>2.0*_NEAR||abs(a.z-b.z)>2.0*_NEAR { return false }
+	return _same(_cell(a, _GRID, 0), _cell(b, _GRID, 0))
+}
+
+// The part of the mesh where `side` is 1, still open at the plane. A triangle in the plane belongs to the part that it
+// closes.
+fn _half(m: Mesh, normal: space.Vec, far: [f64], side: [int], sign: int, mixes: _Mixes?) -> Mesh {
+	let h = _Half { from: m, out: _empty(m.width), moved: array(len(m.points), -1), split: {}, mixes: mixes }
 	for t in 0..len(m.marks) {
-		let v = m.corners[3*t..3*t+3]
-		let most = max(side[v[0]], max(side[v[1]], side[v[2]]))
-		let least = min(side[v[0]], min(side[v[1]], side[v[2]]))
+		let i = m.corners[3*t]
+		let j = m.corners[3*t+1]
+		let k = m.corners[3*t+2]
+		let most = max(side[i], max(side[j], side[k]))
+		let least = min(side[i], min(side[j], side[k]))
 		if most==0&&least==0 {
-			let up = space.dot(space.cross(m.points[v[1]]-m.points[v[0]], m.points[v[2]]-m.points[v[0]]), normal)>=0.0
+			let up = space.dot(space.cross(m.points[j]-m.points[i], m.points[k]-m.points[i]), normal)>=0.0
 			if up==(sign>0) { continue }
 		} else if most<=0 { continue }
 		if least>=0 {
-			let a = _move(h, v[0])
-			let b = _move(h, v[1])
-			_triangle(h.out, a, b, _move(h, v[2]), m.marks[t])
+			let a = _move(h, i)
+			let b = _move(h, j)
+			_triangle(h.out, a, b, _move(h, k), m.marks[t])
 			continue
 		}
+		let v = [i, j, k]
 		let p: [int] = []
 		for i in 0..3 {
 			let j = (i+1)%3
@@ -358,12 +392,16 @@ fn _star(line: [_Spot]) -> bool {
 }
 
 // Triangles from the middle to each edge.
-fn _fan(m: Mesh, line: [_Spot], mark: int) {
+fn _fan(m: Mesh, line: [_Spot], mark: int, mixes: _Mixes?) {
 	let n = f64(len(line))
 	var middle = space.vec(0.0, 0.0, 0.0)
 	for s in line { middle = middle+m.points[s.at] }
 	push(m.points, middle*(1.0/n))
-	for k in 0..m.width { push(m.values, sum(line, s => m.values[s.at*m.width+k])/n) }
+	if let x = mixes {
+		push(m.values, f64(_mean(x, map(line, s => int(m.values[s.at])), 0, len(line))))
+	} else {
+		for k in 0..m.width { push(m.values, sum(line, s => m.values[s.at*m.width+k])/n) }
+	}
 	let hub = len(m.points)-1
 	for s in line { _copy(m, m, s.at) }
 	for i in 0..len(line) { _triangle(m, hub, hub+1+i, hub+1+(i+1)%len(line), mark) }
@@ -527,8 +565,11 @@ fn _clip_ears(line: [_Spot]) -> [int] {
 }
 
 // Closes the mesh at the plane. `out` points away from the mesh.
-fn _close(m: Mesh, plane: space.Plane, out: space.Vec, mark: int) {
-	let near = filter(range(0, len(m.points)), i => abs(space.dot(m.points[i]-plane.point, plane.normal))<=2.0*_NEAR)
+fn _close(m: Mesh, plane: space.Plane, out: space.Vec, mark: int, mixes: _Mixes?) {
+	let near: [int] = []
+	for i in 0..len(m.points) {
+		if abs(space.dot(m.points[i]-plane.point, plane.normal))<=2.0*_NEAR { push(near, i) }
+	}
 	let welded = _weld(m.points, near, _GRID)
 	if len(welded.first)<3 { return }
 	for i in near { m.points[i] = m.points[welded.first[welded.id[i]]] }    // or the next cut would part them
@@ -551,7 +592,7 @@ fn _close(m: Mesh, plane: space.Plane, out: space.Vec, mark: int) {
 	}
 	for area in _areas(loops) {
 		if len(area.holes)==0&&_star(area.line) {
-			_fan(m, area.line, mark)
+			_fan(m, area.line, mark, mixes)
 			continue
 		}
 		let line = _joined(area)
@@ -586,24 +627,34 @@ struct Cut {
 // the values of the edge. A mesh with holes near the plane may stay open. A part that is not cut is `m` itself.
 fn cut(m: Mesh, plane: space.Plane, mark: int) -> Cut? {
 	if !valid(m)||!_valid_plane(plane) { return none }
-	return Cut { front: _part(m, plane, mark, 1), back: _part(m, plane, mark, -1) }
+	return Cut { front: _part(m, plane, mark, 1, none), back: _part(m, plane, mark, -1, none) }
 }
 
 // Only the front of `cut`.
 fn front(m: Mesh, plane: space.Plane, mark: int) -> Mesh? {
 	if !valid(m)||!_valid_plane(plane) { return none }
-	return _part(m, plane, mark, 1)
+	return _part(m, plane, mark, 1, none)
 }
 
-fn _part(m: Mesh, plane: space.Plane, mark, sign: int) -> Mesh {
+fn _part(m: Mesh, plane: space.Plane, mark, sign: int, mixes: _Mixes?) -> Mesh {
 	let normal = _unit(plane.normal)
-	let far = map(m.points, p => space.dot(p-plane.point, normal))
-	let any_front = any(far, d => d>_NEAR)
-	let any_back = any(far, d => d<-_NEAR)
+	let far = array(len(m.points), 0.0)
+	let side = array(len(m.points), 0)
+	var most = 0.0
+	var least = 0.0
+	for i in 0..len(far) {
+		let d = space.dot(m.points[i]-plane.point, normal)
+		far[i] = d
+		side[i] = d>_NEAR ? sign : d<-_NEAR ? -sign : 0
+		most = max(most, d)
+		least = min(least, d)
+	}
+	let any_front = most>_NEAR
+	let any_back = least<-_NEAR
 	if !any_front||!any_back { return any_front==(sign>0) ? m : _empty(m.width) }
-	let out = _half(m, normal, far, sign)
+	let out = _half(m, normal, far, side, sign, mixes)
 	if len(out.marks)==0 { return _empty(m.width) }
-	_close(out, space.Plane { point: plane.point, normal: normal }, normal*f64(-sign), mark)
+	_close(out, space.Plane { point: plane.point, normal: normal }, normal*f64(-sign), mark, mixes)
 	return out
 }
 
@@ -619,6 +670,10 @@ fn _root(up: [int], i: int) -> int {
 // The connected parts of a mesh, those with the most triangles first.
 fn parts(m: Mesh) -> [Mesh]? {
 	if !valid(m) { return none }
+	return _parts(m)
+}
+
+fn _parts(m: Mesh) -> [Mesh] {
 	let welded = _weld(m.points, range(0, len(m.points)), 1.0/(2.0*_NEAR))
 	let up = range(0, len(welded.first))
 	for i in 0..len(m.corners) {
@@ -638,7 +693,7 @@ fn parts(m: Mesh) -> [Mesh]? {
 
 // The triangles `which` as a mesh. No two calls with the same `moved` may share a point.
 fn _taken(m: Mesh, which: [int], moved: [int]) -> Mesh {
-	let h = _Half { from: m, out: _empty(m.width), moved: moved, split: {} }
+	let h = _Half { from: m, out: _empty(m.width), moved: moved, split: {}, mixes: none }
 	for t in which {
 		let a = _move(h, m.corners[3*t])
 		let b = _move(h, m.corners[3*t+1])
@@ -749,24 +804,57 @@ struct Shard {
 // have the mark `mark`. At most 2048 sites, further than 0.0001 from each other.
 fn shatter(m: Mesh, sites: [space.Vec], mark: int) -> [Shard]? {
 	if !valid(m)||len(sites)==0||len(sites)>2048||!all(sites, s => space.valid(s)) { return none }
+	let rows = Mesh { points: m.points, corners: m.corners, marks: m.marks, width: 1, values: map(range(0, len(m.points)), i => f64(i)) }
 	let out: [Shard] = []
 	for i in 0..len(sites) {
+		let mixes = _Mixes { first: len(m.points), from: [], part: [] }
 		let site = sites[i]
 		let others = filter(range(0, len(sites)), j => j!=i)
 		sort_by(others, j => space.squared_distance(sites[j], site))
 		if len(others)>0&&space.squared_distance(sites[others[0]], site)<=1e-8 { return none }
-		var cell = m
+		var cell = rows
 		var reach = _reach(cell, site)
 		for j in others {
 			let d = site-sites[j]
 			// a plane halfway to a site that is twice as far as the cell reaches cuts nothing, nor do the next
 			if len(cell.marks)==0||space.dot(d, d)>4.0*reach { break }
-			cell = _part(cell, space.Plane { point: (site+sites[j])*0.5, normal: d }, mark, 1)
+			cell = _part(cell, space.Plane { point: (site+sites[j])*0.5, normal: d }, mark, 1, mixes)
 			reach = _reach(cell, site)
 		}
-		for part in parts(cell)? { push(out, Shard { site: i, mesh: part }) }
+		let later = array(len(mixes.part)*m.width, 0.0)
+		let known = array(len(mixes.part), false)
+		for part in _parts(cell) { push(out, Shard { site: i, mesh: _mixed(part, m, mixes, later, known) }) }
 	}
 	return out
+}
+
+// `part` with the values of `m` for its rows. `later` keeps those of the rows that are `known`.
+fn _mixed(part, m: Mesh, x: _Mixes, later: [f64], known: [bool]) -> Mesh {
+	let w = m.width
+	let out = Mesh { points: part.points, corners: part.corners, marks: part.marks, width: w, values: array(len(part.points)*w, 0.0) }
+	for i in 0..len(part.points) {
+		let row = int(part.values[i])
+		_mix(row, m, x, later, known)
+		let at = row<x.first ? row : row-x.first
+		let from = row<x.first ? m.values : later
+		for k in 0..w { out.values[i*w+k] = from[at*w+k] }
+	}
+	return out
+}
+
+fn _mix(row: int, m: Mesh, x: _Mixes, later: [f64], known: [bool]) {
+	let at = row-x.first
+	if at<0||known[at] { return }
+	known[at] = true
+	let a = x.from[2*at]
+	let b = x.from[2*at+1]
+	_mix(a, m, x, later, known)
+	_mix(b, m, x, later, known)
+	let first = a<x.first ? m.values : later
+	let second = b<x.first ? m.values : later
+	let p = (a<x.first ? a : a-x.first)*m.width
+	let q = (b<x.first ? b : b-x.first)*m.width
+	for k in 0..m.width { later[at*m.width+k] = first[p+k]+(second[q+k]-first[p+k])*x.part[at] }
 }
 
 fn _reach(m: Mesh, site: space.Vec) -> f64 {
@@ -882,6 +970,27 @@ test "a hollow box" {
 	let c = cut(hollow, space.Plane { point: space.vec(2.0, 2.0, 2.0), normal: space.vec(0.3, 0.2, 1.0) }, 1)?
 	assert _closed(c.front)&&_closed(c.back)&&_near(mass(c.front)?.volume, 28.0)
 	assert len(parts(c.front)?)==1&&len(parts(hollow)?)==2
+}
+
+// A value that is a place stays the place, also in the middle of a lid.
+test "values of shards" {
+	let box = _box(space.vec(0.0, 0.0, 0.0), space.vec(1.0, 2.0, 1.0))
+	box.width = 2
+	for p in box.points {
+		push(box.values, p.x+4.0*p.y)
+		push(box.values, 1.0-p.z)
+	}
+	let g = random.pcg(9, 1)
+	let sites = map(range(0, 12), i => space.vec(_part_of_one(g), 2.0*_part_of_one(g), _part_of_one(g)))
+	for n in [1, 2, 12] {
+		for s in shatter(box, sites[0..n], 1)? {
+			let m = s.mesh
+			for i in 0..len(m.points) {
+				let p = m.points[i]
+				assert abs(m.values[2*i]-p.x-4.0*p.y)<0.0001&&abs(m.values[2*i+1]+p.z-1.0)<0.0001
+			}
+		}
+	}
 }
 
 test "shards fill the box" {

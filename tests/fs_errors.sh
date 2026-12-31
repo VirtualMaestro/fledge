@@ -38,6 +38,8 @@ int32_t tn_caps_limited(void) { return 0; }
 static char room_buf[1 << 16];
 char *tn_module_room(int64_t n) { return n < (int64_t)sizeof room_buf ? room_buf : malloc((size_t)n + 1); }
 void tn_module_room_end(char *p, int64_t k) { p[k] = 0; }
+int32_t tn_work_own(void (*close)(void *, int64_t), void *p, int64_t gen) { (void)close; (void)p; (void)gen; return 0; }
+void tn_work_closed(void *p, int64_t gen) { (void)p; (void)gen; }
 // fs.walk: the number of files, or -1
 static int64_t walk(const char *dir) {
     void *w = fdg_fs_files(dir, 0);
