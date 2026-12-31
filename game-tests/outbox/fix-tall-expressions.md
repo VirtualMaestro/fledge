@@ -11,7 +11,7 @@ three problems with long or deeply nested code. Nobody writes such code by hand,
 
 Most of the stack goes to `infer_inner` of the checker, more than 3 KB per level, and to `expr` in cgen.rs, 2 KB. Operators, also those of vectors and matrices, now go around both, and a sum of 2,000 numbers fits with some room (3 to 6 MB of 8). The limit of the parser is now 2,000 operators, or 1,000 of anything else (`??`, fields, slices, calls), and what is inside `c ? a : b`, `match` and `{k: v}` counts too.
 
-This refuses a few programs that ran before: chains of 1,000 to about 1,400 `??`, to 1,600 slices `[0..]`, and to 2,300 fields. Sums lose nothing, they crashed earlier than 2,000.
+This refuses a few programs that ran before: chains of 1,000 to about 1,400 `??`, to 1,600 slices `[0..]`, and to 2,300 fields. Sums of vectors and matrices ran up to about 2,200 operators, and long expressions inside each other (700 `??` around a `c ? a : b` with 700 `??` in it) ran too. Sums of numbers and texts lose nothing, they crashed before 2,000.
 
 A template string is added up in groups of 500 pieces, so a long text with values is not a tall expression: `run` takes any number of values in one text. (`build --release` takes minutes for thousands of values in one text or for a sum of 2,000 matrices. That is the C compiler, and the C is the same as before.) A chain of `??` is parsed in a loop, before that 60,000 of them crashed the parser itself.
 
