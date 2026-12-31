@@ -195,7 +195,10 @@ class P:
         n = s.pick([2, 3, 3, 4, 5])
         start = []
         if s.r.random() < .3: start = [s.lets('Buf', s.pick([f'Buf {{ front: two(i), back: {s.pool[0]} }}', 'buf(i)', 'i%2 == 0 ? w.buf : buf(i)', f'Buf {{ front: {s.pool[0]}, back: two(i) }}']))]
-        body = '\n'.join(s.story() if s.r.random() < STORY else start+[x for _ in range(n) for x in s.stmt()])
+        body = s.story() if s.r.random() < STORY else start+[x for _ in range(n) for x in s.stmt()]
+        # the items that the round still holds
+        if s.r.random() < .5: body += [f'w.n = (w.n*3+hu({x}))%1000003' for x in s.vars.get('U', []) if any(l.startswith(f'let {x} ') for l in body)]
+        body = '\n'.join(body)
         where = s.r.random()
         big = s.r.random() < .1
         head = HEAD.replace('tags: [i, i*3] }', 'tags: map(range(0, 1100), k => k%7+i) }') if big else HEAD
