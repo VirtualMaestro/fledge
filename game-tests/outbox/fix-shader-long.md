@@ -21,7 +21,7 @@ out[i] = us[i]^z
 
 One rule to know: compared with an int, its value counts. `k<3000000000` compares longs, so WGSL refuses it. Before, the GPU said no for a negative `k` and the CPU yes. `min(k, 3000000000)` does the same now. `k*2654435761` is a u32, as in a hash. There is one sentence on this in spec/shaders.md.
 
-**Tests.** `tests/shaders/large.fdg` and `far.fdg` run on the CPU and on Vulkan and give the same. The shaders of all other samples are the same as on main, but for one cast in `widens`. In 6,000 random expressions with such numbers the CPU and lavapipe agree; before, some were refused or different.
+**Tests.** `tests/shaders/large.fdg` and `far.fdg` run on the CPU and on Vulkan and give the same. The shaders of all other samples are the same as on main, but for one cast in `widens`. In 6,400 random expressions with such numbers the CPU and lavapipe agree. On main about 30 of 1,600 differ, and as many are refused.
 
 Sorry for the extra round.
 
