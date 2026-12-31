@@ -52,7 +52,7 @@ and of tests/memory/taken_items.fdg, with a heap and a pool:
 | `build --release` | 66 MB | 2 MB |
 | `fledge run` | 81 MB | 18 MB |
 
-It stands on fix-same-array, so please take that one first; only the last two commits are new. In src/own.rs it conflicts by text with #203 and #206; I will bring them together when one of them is in.
+In src/own.rs it conflicts by text with #203 and #206; I will bring them together when one of them is in.
 
 I tested it with random programs that swap items, arrays, options and enums, and many lines that only look like a swap: 16,000 with `fledge run` and 2,000 release builds under ASan, and 16,000 and 1,000 more where `pop` moves items. All give the same as `--interpret`. New tests: swaps.fdg and taken_items.fdg, both in tests/ok and tests/memory.
 
