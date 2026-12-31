@@ -5073,6 +5073,8 @@ static tn_bigrec *tn_long_of(const void *p, tn_side *s, int own) {
     tn_bigrec *r = (tn_bigrec *)t->rec; // an entry may be left over: then the record says something else
     return r->owner == p && TN_OWN_BLOCK(r) ? r : 0;
 }
+// The same for the text x, which may stand in the buffer of a variable (tn_append_slow), also when it is short by now
+static int tn_long_text(const tn_str *x, tn_side *s) { return tn_long_of(x, s, 1) || tn_long_of((const char *)x - 16, s, 1); }
 // whether p, a text with the record r, is from before the loop with `lets` that has s: then the round of the caller may
 // hold it
 static int tn_long_older(const void *p, const tn_bigrec *r, tn_side *s) {
@@ -5833,7 +5835,7 @@ static void tn_handle_unrec(tn_side *s, void *h, const int32_t *d, int32_t i) {
 TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
     if (!s) return x; // a function that takes the arena of its caller, called from elsewhere
     if (x->len <= 1 || tn_young(x, s) || tn_young_own(x, s) || TN_YOUNG_BIG(x, s) || (tn_loans && tn_young_lent(x, s)) || (s->over && tn_young_own(x, s->over))
-        || (4 + (int64_t)x->len > TN_SMALL && (tn_long_of(x, s, 1) || (s->over && tn_long_of(x, s->over, 1))))) return tn_keep_str_slow(x, s);
+        || ((uintptr_t)x - tn_ar.text_lo <= tn_ar.text_span && (tn_long_text(x, s) || (s->over && tn_long_text(x, s->over))))) return tn_keep_str_slow(x, s);
     return TN_OLD(x);
 }
 // a str that a function keeps in the arena s of its caller (or, called from elsewhere, below its own loop). When that loop
