@@ -1,5 +1,5 @@
 // A release build runs a long `map` on several threads. What the other threads make for the items is freed with the
-// items, and what they need only for a while goes at once. When it stays with those threads, this takes 540 MB.
+// items, and what they need only for a while goes at once. When it stays with those threads, this takes 660 MB.
 struct Row {
 	name: str
 	cells: [int]

@@ -1565,7 +1565,7 @@ TN_TLS(tn_arena_state, tn_ar, )
 #define tn_loaning (tn_ar.loaning)
 #define tn_loans (tn_ar.loans)
 // Chunks that arenas of other threads gave back (see tn_arena_free), for the first chunk of a new arena and for
-// loans: [0] of 1 MB, [1] of 256 KB, [2] of 64 KB (the sizes a loan grows by, see tn_alloc_slow).
+// loans: [0] of 1 MB, [1] of 256 KB, [2] of 64 KB (sizes a loan grows by; the smaller ones of a helper's loan are freed, see tn_alloc_slow).
 TN_VAR pthread_mutex_t tn_gspare_mu TN_INIT_SYNC(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_chunk *tn_gspare[3];
 TN_VAR int tn_gspare_n[3];
@@ -1675,12 +1675,14 @@ TN_COLD TN_FAR void *tn_alloc_slow(int64_t n) {
         for (tn_chunk *b = tn_now_chunk; b && chunks < 64; b = b->before) chunks++;
         few = chunks < 64;
     }
-    size_t size = large ? (size_t)32 << 20 : !few ? (size_t)1 << 20 : !tn_now_chunk && n < 1 << 15 ? TN_LOAN_FIRST : (size_t)n < now * 4 && now * 8 < TN_LOAN_FIRST * 4 ? now * 8 : TN_LOAN_FIRST * 4;
-    // In a loan only a spare chunk with room for n that is no larger than the one it would get anew: what a loop in the
-    // same part gave back. The other spare chunks of this thread are larger, and a loan that keeps little would hold them.
+    size_t size = large ? (size_t)32 << 20 : !few ? (size_t)1 << 20 : !tn_now_chunk && n < 1 << 15 ? TN_LOAN_FIRST : TN_LOAN_FIRST * 4;
+    if (few && now && now < TN_LOAN_FIRST / 2)
+        for (size_t s = now * 8; s < TN_LOAN_FIRST * 4; s *= 8)
+            if ((size_t)n + sizeof(tn_chunk) <= s) { size = s; break; }
+    // Only a spare chunk with room for n: those of a helper's loan are small. In a loan also none that is larger than the
+    // one it would get anew: what a loop in the same part gave back. The other spare chunks of this thread are larger, and a loan that keeps little would hold them.
     tn_chunk **at = &tn_spare;
-    if (tn_loaning)
-        while (*at && ((size_t)((*at)->end - (char *)*at) > size || (*at)->end - (char *)(*at + 1) < n)) at = &(*at)->before;
+    while (*at && ((*at)->end - (char *)(*at + 1) < n || (tn_loaning && (size_t)((*at)->end - (char *)*at) > size))) at = &(*at)->before;
     tn_chunk *c = *at;
     if (c) *at = c->before;
     else if (tn_lib_check && !tn_loaning) c = tn_lib_chunk();
@@ -1696,6 +1698,9 @@ got:
     c->before = tn_now_chunk;
     tn_now_chunk = c;
     char *p = (char *)(c + 1);
+#ifdef TN_ASAN
+    if (n > c->end - p) abort(); // the next line would hide it
+#endif
     TN_POISON(p, c->end - p);
     TN_UNPOISON(p, n);
     tn_cur = p + n;
