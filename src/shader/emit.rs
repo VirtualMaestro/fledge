@@ -2724,7 +2724,6 @@ impl E<'_> {
         Some((wrap(v), over || wrap(v) != v))
     }
 
-    /// `whole` of a call of `f`.
     /// Is this a conversion of a number, and no function of the program?
     fn converts(&self, c: &Callee) -> bool {
         match c {
@@ -2733,6 +2732,7 @@ impl E<'_> {
             _ => false,
         }
     }
+    /// `whole` of a call of `f`.
     fn whole_fn(&self, f: &str, args: &[Expr]) -> Option<(i128, bool)> {
         if let ("select", [a, b, Expr { k: EK::Bool(c), .. }]) = (f, args) {
             return self.whole(if *c { b } else { a });

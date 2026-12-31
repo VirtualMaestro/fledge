@@ -1609,8 +1609,11 @@ impl Lower<'_> {
         }
         // a number from 2^31 on next to a long is a long, and where its value counts: `k<3000000000`
         let ty = |e: &Expr, t: G, other: &G| {
-            let int = op.is_cmp() && self.gpu && *other == I1;
-            if t == U1 && lit(e) && (int || matches!(other, G::V(S::L | S::Q, _))) { if int { G::V(S::L, 1) } else { I1 } } else { t }
+            match other {
+                G::V(S::L | S::Q, _) if t == U1 && lit(e) => I1,
+                G::V(S::I, 1) if t == U1 && lit(e) && op.is_cmp() && self.gpu => G::V(S::L, 1),
+                _ => t,
+            }
         };
         let (ta, tb) = (ty(&a, ta.clone(), &tb), ty(&b, tb, &ta));
         for (e, t) in [(&mut a, &ta), (&mut b, &tb)] {
