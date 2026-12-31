@@ -1,0 +1,100 @@
+// Generics with many instances inside each other that end: the types change places, or stay the same in a long chain
+struct Pair[A, B] {
+	a: A
+	b: B
+}
+
+/// All orders of five types: 120 instances, each one made by another.
+fn orders[P, Q, R, S, T](p: P, q: Q, r: R, s: S, t: T, n: int) -> int {
+	if n==0 { return 1 }
+	return orders(q, r, s, t, p, n-1)+orders(q, p, r, s, t, n-1)
+}
+
+/// The same with structs.
+struct Turn[P, Q, R, S, T] {
+	next: Turn[Q, R, S, T, P]?
+	swap: Turn[Q, P, R, S, T]?
+	n: int
+}
+
+/// A long type name goes through a chain of calls.
+fn twice[T](x: T) -> Pair[T, T] = Pair { a: x, b: x }
+
+fn s0[T](x: T) -> int = s1(x)+1
+fn s1[T](x: T) -> int = s2(x)+1
+fn s2[T](x: T) -> int = s3(x)+1
+fn s3[T](x: T) -> int = s4(x)+1
+fn s4[T](x: T) -> int = s5(x)+1
+fn s5[T](x: T) -> int = s6(x)+1
+fn s6[T](x: T) -> int = s7(x)+1
+fn s7[T](x: T) -> int = s8(x)+1
+fn s8[T](x: T) -> int = s9(x)+1
+fn s9[T](x: T) -> int = s10(x)+1
+fn s10[T](x: T) -> int = s11(x)+1
+fn s11[T](x: T) -> int = s12(x)+1
+fn s12[T](x: T) -> int = s13(x)+1
+fn s13[T](x: T) -> int = s14(x)+1
+fn s14[T](x: T) -> int = s15(x)+1
+fn s15[T](x: T) -> int = s16(x)+1
+fn s16[T](x: T) -> int = s17(x)+1
+fn s17[T](x: T) -> int = s18(x)+1
+fn s18[T](x: T) -> int = s19(x)+1
+fn s19[T](x: T) -> int = s20(x)+1
+fn s20[T](x: T) -> int = s21(x)+1
+fn s21[T](x: T) -> int = s22(x)+1
+fn s22[T](x: T) -> int = s23(x)+1
+fn s23[T](x: T) -> int = s24(x)+1
+fn s24[T](x: T) -> int = s25(x)+1
+fn s25[T](x: T) -> int = s26(x)+1
+fn s26[T](x: T) -> int = s27(x)+1
+fn s27[T](x: T) -> int = s28(x)+1
+fn s28[T](x: T) -> int = s29(x)+1
+fn s29[T](x: T) -> int = s30(x)+1
+fn s30[T](x: T) -> int = s31(x)+1
+fn s31[T](x: T) -> int = s32(x)+1
+fn s32[T](x: T) -> int = s33(x)+1
+fn s33[T](x: T) -> int = s34(x)+1
+fn s34[T](x: T) -> int = s35(x)+1
+fn s35[T](x: T) -> int = s36(x)+1
+fn s36[T](x: T) -> int = s37(x)+1
+fn s37[T](x: T) -> int = s38(x)+1
+fn s38[T](x: T) -> int = s39(x)+1
+fn s39[T](x: T) -> int = s40(x)+1
+fn s40[T](x: T) -> int = s41(x)+1
+fn s41[T](x: T) -> int = s42(x)+1
+fn s42[T](x: T) -> int = s43(x)+1
+fn s43[T](x: T) -> int = s44(x)+1
+fn s44[T](x: T) -> int = s45(x)+1
+fn s45[T](x: T) -> int = s46(x)+1
+fn s46[T](x: T) -> int = s47(x)+1
+fn s47[T](x: T) -> int = s48(x)+1
+fn s48[T](x: T) -> int = s49(x)+1
+fn s49[T](x: T) -> int = s50(x)+1
+fn s50[T](x: T) -> int = s51(x)+1
+fn s51[T](x: T) -> int = s52(x)+1
+fn s52[T](x: T) -> int = s53(x)+1
+fn s53[T](x: T) -> int = s54(x)+1
+fn s54[T](x: T) -> int = s55(x)+1
+fn s55[T](x: T) -> int = s56(x)+1
+fn s56[T](x: T) -> int = s57(x)+1
+fn s57[T](x: T) -> int = s58(x)+1
+fn s58[T](x: T) -> int = s59(x)+1
+fn s59[T](x: T) -> int = s60(x)+1
+fn s60[T](x: T) -> int = 1
+
+test "all orders of five types" {
+	assert orders(1, "a", 2.5, true, long(4), 6)==64
+	let t: Turn[int, str, float, bool, long] = Turn { next: none, swap: none, n: 3 }
+	assert t.n==3&&t.next==none
+}
+
+test "a chain of many generic functions" {
+	assert s0(1)==61&&s0("a")==61
+	let x = twice(twice(twice(twice(twice(twice(twice(twice(1))))))))
+	assert x.a.b.a.b.a.b.a.b==1
+	assert s0(x)==61
+}
+
+fn main() {
+	print("ok")
+}
