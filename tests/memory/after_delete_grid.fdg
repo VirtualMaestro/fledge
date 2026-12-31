@@ -1,0 +1,21 @@
+// Many arrays that a program deletes and fills again side by side: what they outgrow is there for the next round
+struct Grid {
+	cells: [[int]]
+	tags: [str]
+}
+
+fn main() {
+	let g = Grid { cells: [], tags: [] }
+	for c in 0..100 { push(g.cells, []) }
+	for level in 0..2 {
+		g.tags = ["x"]
+		for frame in 0..10000 {
+			for c in 0..100 {
+				delete g.cells[c]
+				g.cells[c] = []
+			}
+			for k in 0..500 { push(g.cells[k%100], frame) }
+		}
+	}
+	print(len(g.cells[3]))
+}
