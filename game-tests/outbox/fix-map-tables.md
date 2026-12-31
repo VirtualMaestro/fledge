@@ -26,7 +26,7 @@ Peak memory of tests/memory/map_tables.fdg, 1,000,000 frames:
 | `build --release` | 150 MB | 2 MB |
 | `fledge run` | 164 MB | 17 MB |
 
-It stands alone and needs none of the other open ones.
+It stands on #212 (after a `delete`, both together would give the same table back twice), so please take that one first.
 
 I tested it with random programs that hold keys, texts and values of maps while loops and functions replace them: 3,000 with `fledge run` and 500 release builds under ASan, all the same as `--interpret`. New tests: tests/ok/map_tables.fdg and tests/memory/map_tables.fdg.
 
