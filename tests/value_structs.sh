@@ -110,7 +110,7 @@ grep -q '^value struct P {' a.fdg || { echo "FAIL fmt"; cat a.fdg; bad=1; }
 for x in 'mk().x = 3.0' 'mk().xy = vec2(1.0)' 'mk()[0] += 1.0' 'mm()[0] = mk()' 'mb().v.x = 1.0' 'id(v).x = 1.0' 'freeze(v).x = 1.0' '(b.k>0 ? v : mk()).x = 1.0'; do
 	printf 'value struct B { v: vec3, k: int }\nfn mk() -> vec3 = vec3(1.0, 2.0, 3.0)\nfn mm() -> mat3 = mat3(1.0)\nfn mb() -> B = B { v: mk(), k: 1 }\nfn id[T](v: T) -> T = v\nfn main() {\n\tvar b = mb()\n\tvar v = mk()\n\tb.v.x = v.y\n\tv.x = 1.0\n\t[v][0].x = 1.0\n\tprint(b.v.x+v.x)\n\t%s\n}\n' "$x" > a.fdg
 	"$fledge" check a.fdg > out 2>&1 && { echo "FAIL accepted: $x"; bad=1; }
-	[[ $(grep -o '"code"' out | wc -l) == 1 ]] && grep -q '"code":"FDG0007".*not stored anywhere.*"at":"13:' out || { echo "FAIL $x"; cat out; bad=1; }
+	[ "$(grep -o '"code"' out | wc -l)" -eq 1 ] && grep -q '"code":"FDG0007".*not stored anywhere.*"at":"13:' out || { echo "FAIL $x"; cat out; bad=1; }
 done
 [ $bad = 0 ] && echo "value structs ok"
 exit $bad
