@@ -8,6 +8,8 @@ C, A, B = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
 HEAD = '''struct K { name: str, tags: [str] }
 struct U { id: int, hp: int, name: str, target: U?, k: K, pals: [U] }
 struct Hit { u: U, at: int, s: str }
+struct Duo { a: [U], h: Hit, b: [U], hs: [Hit] }
+struct Tree { u: U, kids: [Tree] }
 struct Deep { u: U, l: [int], k: K }
 enum E {
 	Non
@@ -15,7 +17,7 @@ enum E {
 	Two(U, str)
 	Lst([U])
 }
-struct W { us: [U], sel: U, near: [U], hit: Hit?, h: Hit, e: E, ks: [K], k: K, m: {int: U}, g: [[U]], dp: Deep? }
+struct W { us: [U], sel: U, near: [U], hit: Hit?, h: Hit, e: E, ks: [K], k: K, m: {int: U}, g: [[U]], dp: Deep?, hs: [Hit], ho: [Hit], du: Duo, tr: Tree }
 fn mk(i: int) -> K = K { name: $"k{i}", tags: [$"a{i}", $"b{i}"] }
 fn mu(i: int) -> U = U { id: i, hp: i*7%11, name: $"u{i}", target: none, k: mk(i), pals: [] }
 fn hs(t: str) -> int {
@@ -43,12 +45,25 @@ fn he(e: E) -> int = match e {
 	Two(u, s) => hu(u, 1)+hs(s)
 	Lst(a) => hl(a)
 }
+fn seek(t: Tree, i: int) -> U? {
+	if t.u.hp == i%11 { return t.u }
+	for k in t.kids { if let x = seek(k, i) { return x } }
+	return none
+}
+fn deep(w: W, u: U, i: int) -> U {
+	if i < 2 || u.hp > i%7 { return u }
+	return deep(w, w.us[i%5], i-1)
+}
 fn hw(w: W) -> int {
 	var h = hl(w.us)
 	h = (h*31+hu(w.sel, 2))%1000003
 	h = (h*31+hl(w.near))%1000003
 	if let x = w.hit { h = (h*31+hu(x.u, 1)+x.at+hs(x.s))%1000003 }
 	if let x = w.dp { h = (h*31+hu(x.u, 1)+len(x.l)+hk(x.k))%1000003 }
+	for x in w.hs { h = (h*31+hu(x.u, 0)+x.at+hs(x.s))%1000003 }
+	for x in w.ho { h = (h*31+hu(x.u, 0)+x.at+hs(x.s))%1000003 }
+	h = (h*31+hl(w.du.a)+hl(w.du.b)*3+hu(w.du.h.u, 0)+w.du.h.at+len(w.du.hs))%1000003
+	for x in w.du.hs { h = (h*31+hu(x.u, 0)+x.at)%1000003 }
 	h = (h*31+hu(w.h.u, 1)+w.h.at+hs(w.h.s))%1000003
 	h = (h*31+he(w.e))%1000003
 	for k in w.ks { h = (h*31+hk(k))%1000003 }
@@ -63,7 +78,8 @@ class P:
     def __init__(s, seed):
         s.r = random.Random(seed)
         s.n = 0
-        s.f = {t: [] for t in ('U', 'U?', '[U]', 'Hit', 'E', 'K', 'Deep')}
+        s.f = {t: [] for t in ('U', 'U?', '[U]', 'Hit', 'E', 'K', 'Deep', '[Hit]', 'Duo')}
+        s.f['U'].append(('deep', 0))
         s.out = []
 
     def v(s):
@@ -86,7 +102,8 @@ class P:
         r = s.r
         o = [n for n, x in names if x == t]
         if o and r.random() < .5: return r.choice(o)
-        if r.random() < .35 and d < 2:
+        if t == 'U?' and r.random() < .1: return 'seek(w.tr, i)'
+        if r.random() < (.6 if d == 0 else .3) and d < 2:
             c = s.call(t)
             if c: return c
         if t == 'U':
@@ -114,6 +131,14 @@ class P:
         if t == 'Hit':
             if r.random() < .3: return 'w.h'
             return f'Hit {{ u: {s.old("U", names, d+1)}, at: i, s: {r.choice([chr(36)+chr(34)+"h{i}"+chr(34), "w.sel.name", chr(34)+"q"+chr(34)])} }}'
+        if t == '[Hit]':
+            x = r.random()
+            if x < .3: return r.choice(['w.hs', 'w.ho', 'w.du.hs'])
+            if x < .5: return 'filter(w.hs, x => x.at > i%3)'
+            return f'[{s.old("Hit", names, d+1)}, {s.old("Hit", names, d+1)}]'
+        if t == 'Duo':
+            if r.random() < .2: return 'w.du'
+            return f'Duo {{ a: {s.old("[U]", names, d+1)}, h: {s.old("Hit", names, d+1)}, b: {s.old("[U]", names, d+1)}, hs: {s.old("[Hit]", names, d+1)} }}'
         if t == 'Deep':
             return f'Deep {{ u: {s.old("U", names, d+1)}, l: [i, 2], k: {s.old("K", names, d+1)} }}'
         if t == 'E':
@@ -129,25 +154,37 @@ class P:
             return r.choice(o)
 
     PLACES = {'U': ['w.sel', 'w.us[I]', 'w.h.u', 'w.m[i%4]', 'w.near[N]'], 'U?': ['w.sel.target', 'w.us[I].target', 'X.target'], '[U]': ['w.near', 'w.g[i%3]', 'w.sel.pals', 'X.pals'],
-              'Hit': ['w.h', 'w.hit'], 'E': ['w.e'], 'K': ['w.k', 'w.ks[I]', 'w.sel.k', 'X.k'], 'Deep': ['w.dp']}
+              'Hit': ['w.h', 'w.hit'], 'E': ['w.e'], 'K': ['w.k', 'w.ks[I]', 'w.sel.k', 'X.k'], 'Deep': ['w.dp'], '[Hit]': ['w.hs', 'w.ho', 'w.du.hs'], 'Duo': ['w.du']}
 
     def store(s, ind, names):
         r = s.r
         t = r.choice(list(s.PLACES))
+        have = [x for x in s.PLACES if s.f[x] and x != 'U'] # mostly what the functions of this program give
+        if have and r.random() < .6: t = r.choice(have)
         us = [n for n, x in names if x == 'U']
         p = r.choice([x for x in s.PLACES[t] if us or 'X' not in x])
         p = p.replace('I', s.ix()).replace('X', r.choice(us or ['w.sel']))
         x = r.random()
-        if x < .25:
-            v = {'U': 'mu(i+20)', 'U?': 'mu(i+30)', '[U]': '[mu(i+40)]', 'Hit': 'Hit { u: mu(i+50), at: 1, s: "n" }', 'E': 'Two(mu(i+60), "n")', 'K': 'mk(i+70)', 'Deep': 'Deep { u: mu(i+80), l: [], k: mk(i) }'}[t]
+        if x < .12:
+            v = {'U': 'mu(i+20)', 'U?': 'mu(i+30)', '[U]': '[mu(i+40)]', 'Hit': 'Hit { u: mu(i+50), at: 1, s: "n" }', 'E': 'Two(mu(i+60), "n")', 'K': 'mk(i+70)', 'Deep': 'Deep { u: mu(i+80), l: [], k: mk(i) }', '[Hit]': '[Hit { u: mu(i+50), at: 2, s: "m" }]', 'Duo': 'Duo { a: [], h: Hit { u: mu(i), at: 3, s: "d" }, b: [], hs: [] }'}[t]
         else:
             v = s.old(t, names)
         if 'N]' in p:
             return [f'{ind}if len(w.near) > 0 {{ w.near[0] = {v} }}']
-        if t in ('U', '[U]', 'Hit', 'K', 'E') and r.random() < .3:
+        if t in ('U', '[U]', 'Hit', 'K', 'E', '[Hit]', 'Duo') and r.random() < .4:
             n = s.v()
-            return [f'{ind}let {n} = {v}', f'{ind}{p} = {n}'] + ([f'{ind}{p} = {n}'] if r.random() < .1 else [])
-        return [f'{ind}{p} = {v}']
+            mid = []
+            if t in ('[U]', '[Hit]') and r.random() < .6 and not v.startswith('w.'):
+                q = s.old(t[1:-1], names)
+                if r.random() < .3: q = r.choice(['pop(w.near)'] if t == '[U]' else ['pop(w.hs)', 'remove(w.ho, 0)'])
+                c = f'len({q[4:-1] if q.startswith("pop") else q[7:-4]}) > 1' if q[:3] in ('pop', 'rem') else f'len({n}) < 7'
+                mid = [f'{ind}if {c} {{ push({n}, {q}) }}']
+            if r.random() < .25:
+                b = f'b{n}'
+                us = [x for x, q in names if q == 'U'] + ['w.sel']
+                return [f'{ind}var {b}: U? = none', f'{ind}for x in w.us {{ if x.hp > i%7 {{ {b} = x }} }}', f'{ind}{r.choice(us)}.target = {b}']
+            return [f'{ind}let {n} = {v}'] + mid + [f'{ind}{p} = {n}' if r.random() < .7 else f'{ind}if i%3 == 0 {{ {p} = {n} }}'] + ([f'{ind}{p} = {n}'] if r.random() < .1 else [])
+        return [f'{ind}{p} = {v}' if r.random() < .7 else f'{ind}if i%3 == {r.randint(0, 2)} {{ {p} = {v} }}']
 
     def stmts(s, ind, names, n, d=0):
         r, out = s.r, []
@@ -193,10 +230,10 @@ class P:
 
     def func(s, k):
         r = s.r
-        t = r.choice(['U', 'U', 'U?', 'U?', '[U]', '[U]', 'Hit', 'E', 'K', 'Deep'])
+        t = r.choice(['U', 'U', 'U?', 'U?', '[U]', '[U]', 'Hit', 'E', 'K', 'Deep', '[Hit]', '[Hit]', 'Duo'])
         names, b, i1, i2 = [('u', 'U')], [], IND, IND*2
         name = f'f{k}'
-        if r.random() < .3:
+        if r.random() < .12:
             b += s.stmts(i1, names, r.randint(1, 2), 1)
         x = r.random()
         if x < .3 and t == 'U?':
@@ -213,7 +250,9 @@ class P:
             if r.random() < .15: b.append(f'{i1}w.near = b')
             if r.random() < .2: b.append(f'{i1}reverse(b)')
             if r.random() < .1: b.append(f'{i1}if len(b) > 0 {{ b[0] = {s.old("U", names)} }}')
-            b.append(f'{i1}return b')
+            b.append(f'{i1}return b' + r.choice(['', '', '', '[..len(b)/2]']))
+        elif x < .7 and t == '[Hit]':
+            b += [f'{i1}let b: [Hit] = []' if r.random() < .6 else f'{i1}let b = {s.old("[Hit]", names)}', f'{i1}for x in w.us {{ if x.hp > i%{r.randint(3, 9)} && len(b) < 7 {{ push(b, {r.choice(["Hit { u: x, at: i, s: x.name }", "Hit { u: x, at: i, s: x.name }", "w.h", s.old("Hit", names + [("x", "U")])])}) }} }}', f'{i1}return b{r.choice(["", "", "[..len(b)/2]"])}']
         elif x < .7 and t == 'Hit':
             b += [f'{i1}var b = {s.old("Hit", names)}', f'{i1}for x in w.us {{ if x.hp > i%{r.randint(3, 9)} {{', f'{i2}b.u = {r.choice(["x", "x", "x", "mu(i)"])}', f'{i2}b.at = x.hp', i1 + '} }', f'{i1}return b']
         else:
@@ -224,17 +263,43 @@ class P:
         if any('t += ' in x for x in b): b.insert(0, IND + 'var t = 0')
         s.out.append(f'fn {name}(w: W, u: U, i: int) -> {t} {{\n' + '\n'.join(b) + '\n}\n')
 
+    def focus(s):
+        """stores of what the functions give, and little else"""
+        r, out = s.r, []
+        have = [t for t in s.PLACES if [f for f in s.f[t] if f[0] != 'deep']]
+        for _ in range(r.randint(1, 2)):
+            t = r.choice(have)
+            p = r.choice([x for x in s.PLACES[t] if 'X' not in x and 'N' not in x]).replace('I', s.ix())
+            c = s.call(t)
+            when = r.choice(['', '', 'if i%2 == 0 { ', 'if i%5 < 3 { '])
+            end = ' }' if when else ''
+            if t in ('[U]', '[Hit]') and r.random() < .6:
+                n = s.v()
+                q = {'[U]': ['w.sel', 'w.us[i%5]', 'pop(w.near)'], '[Hit]': ['w.h', 'w.h', 'pop(w.hs)', 'Hit { u: w.sel, at: i, s: "z" }', 'w.du.h']}[t]
+                q = r.choice(q)
+                push = f'push({n}, {q})'
+                if q.startswith('pop'): push = f'if len({q[4:-1]}) > 1 {{ {push} }}'
+                out += [f'{IND*2}let {n} = {c}', IND*2 + push, f'{IND*2}{when}{p} = {n}{end}']
+            elif t in ('Hit', '[Hit]', '[U]') and r.random() < .3:
+                d = {'Hit': f'Duo {{ a: w.near, h: {c}, b: w.us, hs: w.ho }}', '[Hit]': f'Duo {{ a: w.near, h: w.h, b: w.us, hs: {c} }}', '[U]': f'Duo {{ a: {c}, h: w.h, b: w.us, hs: w.ho }}'}[t]
+                out.append(f'{IND*2}{when}w.du = {d}{end}')
+            else:
+                out.append(f'{IND*2}{when}{p} = {c}{end}')
+        return out
+
     def prog(s, rounds):
         r = s.r
-        for k in range(r.randint(2, 5)): s.func(k)
-        if r.random() < .6:
+        # one store that cannot be kept stops the loop from freeing anything: most programs are short
+        small = r.random() < .75
+        for k in range(r.randint(1, 3) if small else r.randint(2, 5)): s.func(k)
+        if r.random() < (.3 if small else .6):
             b = s.stmts(IND, [('u', 'U')], r.randint(1, 3))
             s.out.append('fn act(w: W, u: U, i: int) {\n' + IND + 'var t = 0\n' + '\n'.join(b) + '\n' + IND + 'u.hp += t%3\n}\n')
             act = [IND*2 + r.choice(['act(w, w.sel, i)', 'for x in w.us { act(w, x, i) }', 'act(w, w.us[i%5], i)'])]
         else: act = []
-        body = s.stmts(IND*2, [], r.randint(1, 4))
+        body = s.focus() if small and [t for t in s.PLACES if [f for f in s.f[t] if f[0] != 'deep']] and r.random() < .8 else sum((s.store(IND*2, []) for _ in range(r.randint(1, 2))), []) if small else s.stmts(IND*2, [], r.randint(1, 4))
         body.insert(r.randint(0, 0) if r.random() < .5 else len(body), '\n'.join(act)) if act else None
-        return HEAD + ''.join(s.out) + 'fn main() {\n\tlet us = map(range(0, 5), k => mu(k))\n\tlet w = W { us: us, sel: us[0], near: [us[1]], hit: none, h: Hit { u: us[2], at: 0, s: "" }, e: Non, ks: map(range(0, 5), k => mk(k+9)), k: mk(8), m: {}, g: [[], [us[1]], []], dp: none }\n\tvar t = 0\n\tfor i in 0..' + str(rounds) + ' {\n\t\tlet junk = $"round {i} {w.sel.name}"\n' + '\n'.join(body) + '\n\t\tprint(hs(junk)+hw(w)+t%1000)\n\t}\n}\n'
+        return HEAD + ''.join(s.out) + 'fn main() {\n\tlet us = map(range(0, 5), k => mu(k))\n\tlet w = W { us: us, sel: us[0], near: [us[1]], hit: none, h: Hit { u: us[2], at: 0, s: "" }, e: Non, ks: map(range(0, 5), k => mk(k+9)), k: mk(8), m: {}, g: [[], [us[1]], []], dp: none, hs: [], ho: [Hit { u: us[0], at: 9, s: "o" }], du: Duo { a: [], h: Hit { u: us[2], at: 0, s: "" }, b: [], hs: [] }, tr: Tree { u: us[0], kids: map(range(0, 3), k => Tree { u: us[k+1], kids: [Tree { u: us[4], kids: [] }] }) } }\n\tvar t = 0\n\tfor i in 0..' + str(rounds) + ' {\n\t\tlet junk = $"round {i} {w.sel.name}"\n\t\tlet e = map(range(0, 40), k => [i, k+i, k, k*i%77])\n\t\tt += len(e)+hw(w)%1000\n' + '\n'.join(body) + '\n\t\tlet g = map(range(0, 40), k => [k, i, k+i, k*i%77])\n\t\tprint(hs(junk)+hw(w)+t%1000+g[3][2]+len(g))\n\t}\n}\n'
 
 
 MODE = sys.argv[4] if len(sys.argv) > 4 else 'run'
