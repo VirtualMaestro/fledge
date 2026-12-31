@@ -653,6 +653,13 @@ out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of a long:
 case $out in *"64-bit integers"*) ;; *) fail "wgsl of a long: $out" ;; esac
 "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of a long"
 case $out in *'"FDG0023"'*) ;; *) fail "wgsl of a long: not FDG0023: $out" ;; esac
+# a constant that is infinite, no number or divides by zero has no value in WGSL: an error that shows it, not an internal one
+for x in '1.0/0.0' 'sqrt(-1.0)' '1e38*10.0' 'float(int(id.x)/NONE)'; do
+    printf 'const NONE = 0\n\n@compute(64)\nfn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {\n\tout[0] = %s\n}\n' "$x" >"$dir/l.fdg"
+    out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of $x: $out"
+    case $out in *'"FDG0023","message":"`k`: a constant in `k_out[0] = '*) ;; *) fail "wgsl of $x: $out" ;; esac
+    "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of $x"
+done
 # ray queries and mesh shaders: not in WGSL nor GLSL ES (FDG0023, naming the target)
 for t in wgsl:WGSL glsl:"GLSL ES"; do
     out=$("$fledge" shader "$here/rayquery.fdg" --target "${t%%:*}" 2>&1)
