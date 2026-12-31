@@ -1891,6 +1891,18 @@ impl Lower<'_> {
             l.long_lit(e);
             G::V(S::L, 1)
         };
+        // `PART*2+k<j`: only a u32 for its low bits, but here its value counts
+        let (mut ta, mut tb) = (ta, tb);
+        if self.gpu && op.is_cmp() {
+            let (sa, sb) = (soft(&a), soft(&b));
+            let int = |t: &G, x: &Soft| *t == I1 || *t == U1 && !x.real;
+            if ta == U1 && sa.far && !sa.real && int(&tb, &sb) && self.soft_long(&mut a) {
+                ta = G::V(S::L, 1);
+            }
+            if tb == U1 && sb.far && !sb.real && int(&ta, &sa) && self.soft_long(&mut b) {
+                tb = G::V(S::L, 1);
+            }
+        }
         let bare = (lit(&a), lit(&b));
         let ta = num(self, &mut a, ta, if shift { &I1 } else { &tb }, bare.1);
         let tb = if shift { tb } else { num(self, &mut b, tb, &ta, bare.0) };
@@ -2404,7 +2416,7 @@ impl Lower<'_> {
         }
         self.mapped = made;
         let lit = |e: &Expr| matches!(e.k, EK::Int(_));
-        let args = std::mem::take(args);
+        let mut args = std::mem::take(args);
         let mut rewrite = |l: &mut Self, helper: String, args: Vec<Expr>| {
             *e = l.call(helper, sp, args);
         };
@@ -2518,6 +2530,13 @@ impl Lower<'_> {
             if !fits_32(*v) {
                 *e = mk(EK::Float(*v as f32 as f64), sp);
                 return F1;
+            }
+        }
+        // nor does `float(PART*2+k)` want its low 32 bits only
+        if self.gpu && ts.len() == 1 && ts[0] == U1 && matches!(name.as_str(), "int" | "float" | "f32") {
+            let x = soft(&args[0]);
+            if x.far && !x.real && self.soft_long(&mut args[0]) {
+                ts[0] = G::V(S::L, 1);
             }
         }
         let wide_arg = ts.len() == 1 && ts[0].kind().is_some_and(S::wide) && ts[0].is_scalar();
