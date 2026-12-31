@@ -570,6 +570,33 @@ fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     out[0] = float(f(3))
 }
 F
+# generic functions, and variables outside of the functions; a built-in function that has the name of a generic one is itself
+expect FDG0013 '`keep`, which is not a function of this file' <<'F'
+fn keep[T: ord](x: T, lo: T, hi: T) -> T = x<lo ? lo : (x>hi ? hi : x)
+@compute(64)
+fn cs(@builtin(global_invocation_id) id: uvec3, out: [float]) { out[int(id.x)] = keep(float(id.x), 0.0, 1.0) }
+fn main() { print(keep(5, 1, 3)) }
+F
+expect FDG0013 '`up`, a variable outside of the functions,' <<'F'
+let up = vec3(1.0)
+@compute(64)
+fn cs(@builtin(global_invocation_id) id: uvec3, out: [float]) { out[int(id.x)] = up.y }
+fn main() { print(up.x) }
+F
+cat > "$tmp/named.fdg" <<'F'
+struct Item { x: int, dir: vec3 }
+fn clamp[T: ord](x: T, lo: T, hi: T) -> T = x<lo ? lo : (x>hi ? hi : x)
+@compute(64)
+fn cs(@builtin(global_invocation_id) id: uvec3, out: [float]) { out[int(id.x)] = clamp(float(id.x), 0.0, 1.0) }
+fn work(es: [Item]) { parallel for e in es { e.dir = vec3(1.0, 1.0, 2.0) } }
+fn main() {
+	let es = [Item { x: 1, dir: vec3(0.0) }]
+	work(es)
+	print(clamp(5, 1, 3), es[0].dir.z)
+}
+F
+out=$("$fledge" run "$tmp/named.fdg" 2>&1); [ "$out" = "3 2.0" ] || fail "a generic clamp beside a shader: $out"
+out=$("$fledge" shader "$tmp/named.fdg" --target wgsl 2>&1); case $out in *"clamp(f32(id.x), 0.0, 1.0)"*) ;; *) fail "the clamp of a shader beside a generic one: $out" ;; esac
 expect FDG0013 '`print` cannot run' <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3) {

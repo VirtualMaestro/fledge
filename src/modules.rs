@@ -58,6 +58,8 @@ pub struct Files {
     by_path: HashMap<String, usize>,
     /// the file that derive.rs made, if any
     pub derived: Option<usize>,
+    /// what the checker told src/shader/lower.rs, for when the program is made again
+    lanes: std::sync::Mutex<crate::shader::lower::Found>,
     /// FDG2xxx: things that work but may not be what was meant
     pub warns: Vec<Diag>,
     /// the packages of fledge.lock (EXPERIMENTAL, spec/packages.md); their files have paths `@ID/NAME`
@@ -318,7 +320,7 @@ impl Files {
         Files::start(main, text, texts, PathBuf::new(), path, None, false)
     }
     fn start(main: &str, text: String, changed: HashMap<String, String>, folder: PathBuf, path: Option<String>, pkgs: Option<crate::pkg::Packages>, disk: bool) -> Files {
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, disk, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false, frees: None };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, disk, by_path: HashMap::new(), warns: vec![], derived: None, lanes: Default::default(), pkgs, caps: Default::default(), contracts: 2, gpu: false, lean: false, frees: None };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, path.as_deref().unwrap_or_default());
         if let Some(p) = &path {
@@ -1094,6 +1096,7 @@ impl Files {
             // made before, by an earlier `front`: drop it
             let f = &self.all[d];
             self.src.truncate(f.base.saturating_sub(1));
+            self.lanes.get_mut().unwrap().cut(f.base);
             self.all.truncate(d);
         }
         let head = self.head(&text, true, crate::derive::PATH);
@@ -1112,7 +1115,7 @@ impl Files {
     /// the types it needs most. The checker tells where vectors stand that the lowering did not see, and the program is
     /// made again with that. A program with none is made once.
     fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
-        let mut found = crate::shader::lower::Found::default();
+        let mut found = std::mem::take(&mut *self.lanes.lock().unwrap());
         let listed = uses.is_some();
         let mut used = vec![];
         let (mut r, mut seen) = self.join_once(listed.then_some(&mut used), &mut found);
@@ -1120,6 +1123,7 @@ impl Files {
             used.clear();
             (r, seen) = self.join_once(listed.then_some(&mut used), &mut found);
         }
+        *self.lanes.lock().unwrap() = found;
         if let Some(u) = uses {
             *u = used;
         }

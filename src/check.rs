@@ -50,6 +50,8 @@ pub struct Checker<'a> {
     pub used: Option<Vec<(Span, usize, String)>>,
     /// expressions whose type src/shader/lower.rs did not know, and those of them that are vectors, matrices or numbers
     found: &'a Found,
+    /// the nearest names of unknown functions, by name and number of arguments
+    near: HashMap<(String, usize), Option<String>>,
     seen: Vec<(Span, G)>,
     pub errs: Vec<Diag>,
     /// variables of a T? or T! that an error already showed used as a T, in this function: later uses add nothing
@@ -564,6 +566,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         homes: (p.structs.iter().map(|s| files.at(s.sp.s)).collect(), p.enums.iter().map(|e| files.at(e.sp.s)).collect()),
         used: uses.as_ref().map(|_| vec![]),
         found,
+        near: HashMap::new(),
         seen: vec![],
         errs: vec![],
         unwrapped: vec![],
@@ -890,7 +893,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     }
     // what parallel code changes, once all functions have types. A program without parallel code, jobs or
     // spawns (most of them) has nothing to look at: one walk says so, not one for each of the three
-    let conc = !fatal(&c.errs) && shared::needed(p);
+    // Not for `fledge shader`: the vector functions have no bodies there, so nothing knows what they give
+    let conc = !fatal(&c.errs) && !files.gpu && shared::needed(p);
     if conc {
         c.errs.extend(conc::races(p));
     }
@@ -3855,7 +3859,15 @@ impl<'a> Checker<'a> {
                     None => {
                         // `hash` is not a misspelt `has`, nor `set` a misspelt `get`
                         let close = |b: &&(&str, B, usize)| b.2 == argc && (!matches!(b.1, B::Abs | B::Min | B::Max | B::Has | B::Get | B::Map | B::Any | B::All | B::Sum) || b.0.eq_ignore_ascii_case(n));
-                        let x = nearest(n, self.funcs.keys().chain(self.variants.keys()).map(|s| s.as_str()).chain(BUILTINS.iter().filter(close).map(|b| b.0)));
+                        // a function of vectors has no name here in the first round (`Found`): one search for all its calls
+                        let x = match self.near.get(&(n.clone(), argc)) {
+                            Some(x) => x.clone(),
+                            None => {
+                                let x = nearest(n, self.funcs.keys().chain(self.variants.keys()).map(|s| s.as_str()).chain(BUILTINS.iter().filter(close).map(|b| b.0)));
+                                self.near.insert((n.clone(), argc), x.clone());
+                                x
+                            }
+                        };
                         sure = x.as_ref().is_some_and(|x| misspelt(n, x) || x.eq_ignore_ascii_case(n));
                         x
                     }
