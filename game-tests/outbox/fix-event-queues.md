@@ -27,7 +27,7 @@ Peak memory of tests/memory/event_queues.fdg, 1,000,000 frames:
 
 | | before | after |
 |---|---|---|
-| `build --release` | 418 MB | 2 MB |
+| `build --release` | 417 MB | 2 MB |
 | `fledge run` | 439 MB | 18 MB |
 
 With 4,000,000 frames it is the same after the fix.
