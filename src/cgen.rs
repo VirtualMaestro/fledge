@@ -446,20 +446,6 @@ impl Needs {
         h.pieces.iter().zip(want).filter(|x| x.1).map(|(p, _)| p.1.as_str()).collect()
     }
 }
-/// The value of a number that the C compiler knows from this expression alone
-fn known(e: &Expr) -> Option<f64> {
-    Some(match &e.k {
-        EK::Float(x) => *x,
-        EK::Int(x) => *x as f64,
-        EK::Neg(x) => -known(x)?,
-        EK::Widen(x) => known(x)?,
-        EK::Bin(Op::Add, l, r) => known(l)? + known(r)?,
-        EK::Bin(Op::Sub, l, r) => known(l)? - known(r)?,
-        EK::Bin(Op::Mul, l, r) => known(l)? * known(r)?,
-        EK::Call(_, _, a, Callee::Builtin(B::Float | B::F32)) => known(&a[0])?,
-        _ => return None,
-    })
-}
 /// The words of C text.
 fn words(t: &str) -> impl Iterator<Item = &str> {
     t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| !w.is_empty())
@@ -1835,6 +1821,16 @@ impl<'a> C<'a> {
             self.line(format!("int32_t {t}; if (__builtin_expect(__builtin_{f}_overflow({l}, {r}, &{t}), 0)) tn_panic(217, {line}, 0, 0);"));
             return t;
         }
+        // gcc 12 and later take a number for 0.0 or for no -0.0 when they see an int become it, or its `fabs`, in the same
+        // expression, and make `0.0 - (double)n` and `0.0 + -(double)n` -0.0 for n = 0. They do not look into a variable.
+        if matches!(op, Op::Add | Op::Sub) && matches!(ty, Ty::Float | Ty::F32) {
+            let sees = |v: &str| ["(double)", "(float)", "fabs", " ? "].iter().any(|w| v.contains(w));
+            if sees(l) || sees(r) {
+                let l = if sees(l) { self.atom(ty, l) } else { l.into() };
+                let r = if sees(r) { self.atom(ty, r) } else { r.into() };
+                return self.inline(ty, format!("{l} {} {r}", if op == Op::Add { "+" } else { "-" }));
+            }
+        }
         let v = match (op, ty) {
             (Op::Add, Ty::Str) => return self.tmp(ty, format!("tn_concat({l}, {r})")),
             (Op::Div | Op::Rem, _) if ty.is_integer() => {
@@ -3069,16 +3065,8 @@ impl<'a> C<'a> {
                         return v;
                     }
                 }
-                let mut a = self.peek(l);
-                let mut b = self.peek(r);
-                // gcc 12 and later make `0.0 - (double)n` and `0.0 + -(double)n` in one expression -0.0 when n is 0
-                if matches!(op, Op::Add | Op::Sub) && matches!(e.ty, Ty::Float | Ty::F32) {
-                    if known(l) == Some(0.0) {
-                        b = self.atom(&r.ty, &b);
-                    } else if *op == Op::Add && known(r) == Some(0.0) {
-                        a = self.atom(&l.ty, &a);
-                    }
-                }
+                let a = self.peek(l);
+                let b = self.peek(r);
                 if op.is_cmp() {
                     self.cmp(*op, &l.ty, &a, &b)
                 } else {
