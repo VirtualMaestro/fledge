@@ -3,7 +3,7 @@
 use crate::ast::*;
 use crate::cache;
 use crate::fast::{self, appended, chain, fresh_text, growing, only_reads, scalar, unroll, Facts, Sure};
-use crate::own::{self, Keep, Target};
+use crate::own::{self, Keep, Lets, Target};
 use std::collections::HashSet;
 use std::fmt::Write;
 
@@ -1206,7 +1206,7 @@ pub fn c_str(s: &str) -> String {
 
 /// In C: may a store into the arena `t` that a function took from its caller free there? (`Keep::asks_leave`)
 fn leave(t: Target) -> &'static str {
-    if t == Target::Outer { "ksd" } else { "ks ? ksd : 1" }
+    if t == Target::Outer { "ksd" } else { "ks ? ksd : 3" }
 }
 
 impl<'a> C<'a> {
@@ -3336,9 +3336,14 @@ impl<'a> C<'a> {
                     } else {
                         // the arena of the caller only when that one lets this function too
                         let d = match (self.keep.lets_drop(e), t) {
-                            (false, _) => "0",
+                            (None, _) => "0",
+                            (Some(Lets::All), Target::Loop(_)) => "3",
                             (_, Target::Loop(_)) => "1",
-                            _ => leave(t),
+                            (Some(Lets::All), _) => leave(t),
+                            (Some(Lets::Stored), Target::Outer) => "ksd & 1",
+                            (Some(Lets::Stored), _) => "ks ? ksd & 1 : 1",
+                            (Some(Lets::Taken), Target::Outer) => "ksd >> 1",
+                            (Some(Lets::Taken), _) => "ks ? ksd >> 1 : 1",
                         };
                         self.line(format!("tn_ks = {t}; tn_ksd = {d};"));
                     }

@@ -126,7 +126,9 @@ Memory is given back by regions, never one value at a time:
   frees nothing this way.
   A function that stores nothing and only removes (`fn kill(w: World, id: int) { remove(w.all, id) }`), or calls one that
   does, frees what it takes out in the same way. It may give that back (`return remove(w.queue, 0)`): the value stays until
-  the next round of the loop, or longer when the loop stores it. See tests/memory/removing_functions.fdg.
+  the next round of the loop, or longer when the loop stores it. A function that stores and calls such a one still frees
+  what it replaces when a value of the type that the other takes out may have a second place. See
+  tests/memory/removing_functions.fdg and removing_levels.fdg.
   The function may have loops, and may call others that store into the same data (`step` goes through the units, and calls
   `think` for each). It passes the leave on, but not where the calls go round in a circle. What its own loop made in this
   call is freed at the next round of that loop, what was there before at the next round of the caller's loop, which may
@@ -371,8 +373,8 @@ A node that is in an array or map when the whole array or map is replaced stays 
   object that is in two places for a moment, such as in a list and in an event, is not freed when the loop replaces it.
 - A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
   (see "Replaced values"), or when the loop also stores a value of its type read from older data.
-- Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
-  in the rounds of the inner loop, unless the round of the outer loop has something around the inner one that may hold
+- Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside), also in
+  functions that it calls, are freed in the rounds of the inner loop, unless the round of the outer loop has something around the inner one that may hold
   such a value: a variable or the array of a `for x in` whose type is or contains a type that is freed, or a function
   value. When the inner loop also sets a `str` variable from outside both, a variable that holds a text counts too. Then
   they are freed at the next round of the outer loop, and until then memory grows with the rounds of the inner one. A loop in a function of its own frees them in each of its rounds.
