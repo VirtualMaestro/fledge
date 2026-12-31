@@ -1666,7 +1666,8 @@ TN_COLD TN_FAR void *tn_alloc_slow(int64_t n) {
     }
     // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB. A loan grows
     // by 256 KB, and from 16 MB on by 1 MB: most loans keep a few hundred KB, and what is left of their last
-    // chunk is lost while they live (binary trees built in parallel took twice their size)
+    // chunk is lost while they live (binary trees built in parallel took twice their size). That of a helper thread
+    // (tn_helper_parts) begins with 512 bytes, then 4 KB, 32 KB
     size_t now = tn_now_chunk ? (size_t)(tn_now_chunk->end - (char *)tn_now_chunk) : 0;
     int large = !tn_loaning && now >= (1 << 20), few = tn_loaning && now < (1 << 20);
     if (few) {
@@ -1674,7 +1675,7 @@ TN_COLD TN_FAR void *tn_alloc_slow(int64_t n) {
         for (tn_chunk *b = tn_now_chunk; b && chunks < 64; b = b->before) chunks++;
         few = chunks < 64;
     }
-    size_t size = large ? (size_t)32 << 20 : !few ? (size_t)1 << 20 : !tn_now_chunk && n < 1 << 15 ? TN_LOAN_FIRST : TN_LOAN_FIRST * 4;
+    size_t size = large ? (size_t)32 << 20 : !few ? (size_t)1 << 20 : !tn_now_chunk && n < 1 << 15 ? TN_LOAN_FIRST : (size_t)n < now * 4 && now * 8 < TN_LOAN_FIRST * 4 ? now * 8 : TN_LOAN_FIRST * 4;
     // In a loan only a spare chunk with room for n that is no larger than the one it would get anew: what a loop in the
     // same part gave back. The other spare chunks of this thread are larger, and a loan that keeps little would hold them.
     tn_chunk **at = &tn_spare;
@@ -3805,6 +3806,9 @@ static tn_lent *tn_helper_parts(void) {
     }
     tn_lent *l = calloc(1, sizeof *l);
     if (!l) { tn_part_loop(); return 0; } // no memory for a loan: it stays with this thread
+    // small at first: the results of a few slow calls may be kept for long, and each `map` has a loan for each helper
+    tn_chunk *c = malloc(512);
+    if (c) { c->before = 0; c->end = (char *)c + 512; l->a.chunk = c; l->a.cur = (char *)(c + 1); l->a.end = c->end; }
     tn_arena mine;
     tn_arena_get(&mine);
     tn_arena_set(&l->a);
@@ -3813,7 +3817,7 @@ static tn_lent *tn_helper_parts(void) {
     tn_loaning--;
     tn_arena_give(&l->a, 0);
     tn_arena_set(&mine);
-    if (l->a.chunk) return l;
+    if (l->a.chunk && (l->a.chunk != c || l->a.cur > (char *)(c + 1))) return l;
     tn_lent_free(l); // it may have a list for `delete`
     return 0;
 }
