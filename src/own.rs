@@ -129,7 +129,7 @@ pub fn direct_setters(p: &mut Prog) {
         Some((id, (l.clone(), v, stays)))
     }).collect();
     if setters.is_empty() { return; }
-    fn block(b: &mut Vec<Stmt>, setters: &HashMap<usize, (Expr, usize, bool)>, tys: &[Vec<Ty>], locals: &mut Vec<Ty>, has: &mut u8) {
+    fn block(b: &mut Vec<Stmt>, setters: &HashMap<usize, (Expr, usize, bool)>, tys: &[Vec<Ty>], locals: &mut Vec<Ty>, has: &mut u32) {
         let mut at = 0;
         while at < b.len() {
             let s = &mut b[at];
@@ -3003,17 +3003,26 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
 }
 /// Is v a parameter that this function stores as it is, of a copy of the function whose callers give it new values (`give`)?
 fn handed(f: &Func, v: usize) -> bool {
-    v < f.nparams && f.has & has::GIVEN != 0
+    v < f.nparams && f.has & has::given(v) != 0
 }
-/// Does the block of statement `at` end with a `return`, and does nothing between them use variable v? `b.slots[i] = x`,
-/// `return true` in a loop
+/// Does the block of statement `at` end with a `return`, and does nothing between them use variable v or go elsewhere?
+/// `b.slots[i] = x`, `return true` in a loop
 fn leaves_after(b: &[Stmt], v: usize, at: &Stmt) -> bool {
+    fn plain(e: &Expr) -> bool {
+        let mut good = !matches!(&e.k, EK::Match(m) if m.arms.iter().any(|a| !a.body.is_empty()));
+        parts(e, &mut |x| good = good && plain(x));
+        good
+    }
     match b.iter().position(|s| std::ptr::eq(s, at)) {
-        Some(i) => unused(&b[i + 1..], v) && matches!(b.last(), Some(Stmt { k: SK::Return(_), .. })),
+        Some(i) => {
+            let Some((Stmt { k: SK::Return(_), .. }, between)) = b[i + 1..].split_last() else { return false };
+            let next = |s: &Stmt| matches!(s.k, SK::Let(..) | SK::Assign(..) | SK::Expr(_)) && exprs(s).into_iter().all(|(e, _)| plain(e));
+            unused(&b[i + 1..], v) && between.iter().all(next)
+        }
         None => b.iter().any(|s| blocks(s).into_iter().any(|b| leaves_after(b, v, at))),
     }
 }
-/// Does a copy of `f` that has `has::GIVEN` give each of these parameters one place, and use none of them after it?
+/// Does a copy of `f` that has `has::given` for these parameters give each of these parameters one place, and use none of them after it?
 pub(crate) fn takes_over(p: &Prog, values: &Vals, f: &Func, params: &BTreeSet<usize>) -> bool {
     params.iter().all(|v| handed(f, *v) && moves_out(p, values, f, *v, 0))
 }
@@ -3023,10 +3032,21 @@ pub(crate) fn gives_away(p: &Prog, values: &Vals, f: &Func, s: &Stmt, e: &Expr) 
     if !movable(p, values, &e.ty) {
         return false;
     }
+    // in an inline function, which may run more than once
+    fn again(e: &Expr, v: usize) -> bool {
+        let mut n = HashMap::new();
+        if matches!(e.k, EK::Fun(..)) {
+            count(e, &mut n);
+        }
+        let mut found = n.contains_key(&v);
+        parts(e, &mut |x| found = found || again(x, v));
+        found
+    }
     let Some(v) = var(e) else { return strict(e, values) || new_value(p, values, e, 0) };
     let mut n = HashMap::new();
     exprs(s).into_iter().for_each(|(e, _)| count(e, &mut n));
     v >= f.nparams && n.get(&v) == Some(&1)
+        && !exprs(s).into_iter().any(|(e, _)| again(e, v))
         && matches!(&s.k, SK::Expr(_) | SK::Let(..) | SK::If(..))
         && blocks(s).into_iter().all(|b| unused(b, v))
         && after(&f.body, v, s, false) == Some(true)

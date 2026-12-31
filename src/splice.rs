@@ -9,7 +9,7 @@
 use crate::ast::*;
 use crate::diag::Span;
 use crate::fast::{blocks, exprs, parts, scalar, var, Facts};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Statements of a function that is called from several places, of one that is called from one place, and how many may
 /// be added to one caller
@@ -97,7 +97,7 @@ pub fn splice(p: &mut Prog) {
 /// `give(bag, item(i))`, where `give` stores its argument as it is, but not always (`if len(bag.items)>=bag.cap { return }`), so its
 /// body does not stand in the loop: the value is of the round, and the loop could free nothing. When every value that the
 /// function stores so is new here and has no other use, the call goes to a copy of the function that may move it
-/// (`has::GIVEN`, `own::moves_out`).
+/// (`has::given`, `own::moves_out`).
 pub fn give(p: &mut Prog) {
     if !p.funcs.iter().any(|f| f.ext.is_none() && loops(&f.body)) {
         return;
@@ -107,13 +107,13 @@ pub fn give(p: &mut Prog) {
     if !could.iter().any(|c| *c) || crate::cgen::has_private_region(p) {
         return;
     }
+    let given = |f: &Func, params: &BTreeSet<usize>| Func { has: params.iter().fold(f.has, |n, v| n | has::given(*v)), ..f.clone() };
     let facts = Facts::new(p);
     // the parameters that each function stores, when a copy of it could move them
     let takes: Vec<bool> = (0..p.funcs.len()).map(|i| {
         let lent = &facts.lent[i].params;
         could[i] && facts.pkeep[i] && !lent.is_empty() && size(&p.funcs[i].body) <= ONCE && {
-            let copy = Func { has: p.funcs[i].has | has::GIVEN, ..p.funcs[i].clone() };
-            crate::own::takes_over(p, facts.values(), &copy, lent)
+            crate::own::takes_over(p, facts.values(), &given(&p.funcs[i], lent), lent)
         }
     }).collect();
     if !takes.contains(&true) {
@@ -140,7 +140,7 @@ pub fn give(p: &mut Prog) {
             }
         });
     }
-    let mut new: Vec<(usize, Func)> = copies.iter().enumerate().filter_map(|(g, c)| Some(((*c)?, Func { has: p.funcs[g].has | has::GIVEN, ..p.funcs[g].clone() }))).collect();
+    let mut new: Vec<(usize, Func)> = copies.iter().enumerate().filter_map(|(g, c)| Some(((*c)?, given(&p.funcs[g], &facts.lent[g].params)))).collect();
     new.sort_by_key(|x| x.0);
     p.funcs.extend(new.into_iter().map(|x| x.1));
 }
@@ -165,7 +165,7 @@ struct From {
     locals: Vec<Ty>,
     nparams: usize,
     names: Vec<String>,
-    has: u8,
+    has: u32,
 }
 
 struct Work<'a> {
@@ -173,7 +173,7 @@ struct Work<'a> {
     bad: &'a [bool],
     value: &'a dyn Fn(&Ty) -> bool,
     locals: &'a mut Vec<Ty>,
-    has: &'a mut u8,
+    has: &'a mut u32,
     /// how many statements may still be added
     left: usize,
     /// the functions whose bodies this is in

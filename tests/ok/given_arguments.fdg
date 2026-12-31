@@ -115,6 +115,80 @@ test "two places, and a change after the store" {
 	assert all(b)=="item 200 200 11"
 }
 
+struct Row { cells: [Thing?], all: [Thing], best: Thing }
+struct Thing { id: int, count: int }
+
+// it goes on after the store: two places have one value
+fn both(r: Row, x: Thing) -> int {
+	for k in 0..len(r.cells) {
+		r.cells[k] = x
+		if k<1 { continue }
+		return k
+	}
+	return -1
+}
+fn then_more(r: Row, x: Thing) -> int {
+	for k in 0..9 {
+		r.cells[k%2] = x
+		if x.count>0 { break }
+		return k
+	}
+	push(r.all, x)
+	return len(r.all)
+}
+// y is given back, and nothing says that it is new
+fn other(r: Row, x: Thing, y: Thing) -> Thing {
+	if len(r.all)>=4 { return y }
+	push(r.all, x)
+	return y
+}
+fn add(r: Row, x: Thing) -> bool {
+	if len(r.all)>=4 { return false }
+	push(r.all, x)
+	return true
+}
+
+test "one value in two places" {
+	let r = Row { cells: [none, none], all: [], best: Thing { id: 0, count: 1 } }
+	for i in 0..6 {
+		let junk = map(range(0, 40), k => [k, i])
+		both(r, Thing { id: i, count: len(junk) })
+		if let a = r.cells[0] { a.count += 5 }
+		if let b = r.cells[1] { assert b.id==i&&b.count==45 }
+	}
+	for i in 0..6 {
+		let junk = map(range(0, 40), k => [k, i])
+		r.all = []
+		then_more(r, Thing { id: i, count: len(junk) })
+		r.all[0].count += 7
+		if let a = r.cells[0] { assert a.count==47 }
+	}
+}
+
+test "a parameter that is not stored" {
+	let r = Row { cells: [none, none], all: [], best: Thing { id: 0, count: 1 } }
+	let old: [Thing] = []
+	for i in 0..6 {
+		let junk = map(range(0, 40), k => [k, i])
+		let z = other(r, Thing { id: i, count: len(junk) }, r.best)
+		push(old, z)
+		r.best.count += 1
+		assert old[0].count==r.best.count
+	}
+}
+
+test "given in an inline function" {
+	let r = Row { cells: [], all: [], best: Thing { id: 0, count: 1 } }
+	for i in 0..6 {
+		let junk = map(range(0, 40), k => [k, i])
+		let x = Thing { id: i, count: len(junk) }
+		let done = map(range(0, 2), k => add(r, x))
+		r.all[0].count += 5
+		assert r.all[1].count==45&&len(done)==2
+		r.all = []
+	}
+}
+
 fn main() {
 	print("ok")
 }
