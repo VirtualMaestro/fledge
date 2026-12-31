@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """removers_fuzz.py COMPILER FROM TO [run|release|asan]: functions that take items out of arrays and maps with `remove` and `pop`,
 and may name, store or give back the item before; loops call them next to stores of the same types.
-The output must be that of --interpret. SHOW=1 prints the program FROM, ROUNDS its rounds."""
+The output must be that of --interpret. SHOW=1 prints the program FROM, ROUNDS its rounds. NEST=1: the loop stands in a loop over levels, some of
+them in a function, and values from before it are used after it."""
 import concurrent.futures as cf, os, random, resource, subprocess, sys, tempfile
 C, A, B = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
 HEAD = """struct U { id: int, name: str, tags: [int] }
@@ -100,6 +101,7 @@ fn hw(w: W) -> int {
 class P:
     def __init__(s, seed):
         s.r = random.Random(seed)
+        s.seed = seed
         s.n = 0
     def v(s):
         s.n += 1
@@ -200,6 +202,38 @@ class P:
         return HEAD + ''.join(fns) + 'fn main() {\n\tlet w = W { q: [], r: [], hist: [[], []], us: map(range(0, 5), k => mu(k)), old: [], o: [], p: [], g: [], h: [], last: Non, best: none, row: [], cur: mu(0), m: {}, ms: {}, mt: {}, n: 0 }\n\tfor i in 0..' + str(rounds) + ' {\n\t\tlet e = map(range(0, 40), k => [i, k+i, k, k*i%77])\n\t\tw.n = (w.n+hw(w)+len(e))%1000003\n' + '\n'.join(body) + '\n\t\tlet g = map(range(0, 40), k => [k, i, k+i, k*i%77])\n\t\tprint(hw(w), w.n+g[3][2]+len(g))\n\t}\n}\n'
 
 
+def nested(text, seed):
+    """for i in 0..N { body } -> for lv in 0..3 { let h = ..; for i in lv*N..lv*N+N { body }; use of h }"""
+    r = random.Random(seed * 7 + 1)
+    head, body = text.split('\tfor i in 0..', 1)
+    n, body = body.split(' {\n', 1)
+    body, tail = body.split('\n\t}\n', 1)
+    lines = ['\t' + l for l in body.split('\n')]
+    hold = [('let {h} = w.us[0]', 'w.n = (w.n+hu({h}))%1000003'), ('let {h} = w.us[len(w.us)-1]', 'w.n = (w.n+hu({h}))%1000003'), ('let {h} = w.cur', 'w.n = (w.n+hu({h}))%1000003'), ('let {h} = w.row', 'w.n = (w.n+hr({h}))%1000003'),
+        ('let {h} = w.cur.name', 'w.n = (w.n+hs({h}))%1000003'), ('let {h} = w.last', 'w.n = (w.n+he({h}))%1000003'), ('let {h} = w.g', 'w.n = (w.n+len({h}))%1000003'),
+        ('let {h} = w.us', 'for y in {h} { w.n = (w.n+hu(y))%1000003 }'), ('let {h} = w.best', 'w.n = (w.n+ho({h}))%1000003'), ('var {h} = w.us[0]', '{h} = w.us[len(w.us)-1]\n\t\tw.n = (w.n+hu({h}))%1000003'),
+        ('let {h} = keys(w.mt)', 'w.n = (w.n+hs(join({h}, "")))%1000003'), ('let {h} = (w.us[0], w.row)', 'w.n = (w.n+hu({h}.0)+hr({h}.1))%1000003')]
+    hold = hold[:-1]
+    pre, post = [], []
+    for k in range(r.choice([0, 0, 1, 1, 2])):
+        a, b = r.choice(hold)
+        pre.append('\t\t' + a.replace('{h}', f'h{k}')); post.append('\t\t' + b.replace('{h}', f'h{k}'))
+    if r.random() < .3: pre.append('\t\t' + r.choice(['w.cur = mu(lv)', 'w.row = [lv, 1]', 'push(w.us, mu(lv))', 'w.g = [[lv]]', 'w.last = me(lv)']))
+    loop = [f'\t\tfor i in lv*{n}..lv*{n}+{n} {{'] + lines + ['\t\t}']
+    q = r.random()
+    if q < .2: loop = ['\t\tfor e in ' + r.choice(['w.us', 'w.hist[0]', 'w.g']) + ' {', '\t\t\tif len(w.us) > 40 { break }'] + ['\t' + l for l in loop] + ['\t\t\tw.n = (w.n+1)%1000003', '\t\t\tif w.n%3 == 0 { break }', '\t\t}']
+    inside = pre + loop + post
+    fn = ''
+    if r.random() < .45:
+        fn = 'fn play(w: W, lv: int) {\n' + '\n'.join(l[1:] for l in inside) + '\n}\n'
+        inside = ['\t\tplay(w, lv)'] + (['\t\tw.row = [lv]'] if r.random() < .4 else [])
+        if r.random() < .3: return head.replace('fn main() {', fn + 'fn main() {') + '\n'.join(l[1:].replace('lv)', f'{k})').replace('[lv]', f'[{k}]') for k in range(3) for l in inside) + '\n' + tail
+    return head.replace('fn main() {', fn + 'fn main() {') + '\tfor lv in 0..3 {\n' + '\n'.join(inside) + '\n\t}\n' + tail
+
+
+if os.environ.get('NEST'):
+    plain = P.prog
+    P.prog = lambda s, rounds: nested(plain(s, rounds), s.seed)
 MODE = sys.argv[4] if len(sys.argv) > 4 else 'run'
 N = int(os.environ.get('ROUNDS', '12'))
 if os.environ.get('SHOW'):
