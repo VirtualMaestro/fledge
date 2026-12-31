@@ -113,6 +113,47 @@ test "new rows in a copy that is stored only at times" {
 	assert join(map(w.rows, r => str(r[1])), " ")+$" {w.sum}"=="4 0 6 12 24 7584"
 }
 
+struct Town { people: [Person], near: [Person], log: str }
+struct Person { id: int, name: str }
+
+fn town(n: int) -> Town = Town { people: map(range(0, n), i => Person { id: i, name: $"p{i}" }), near: [], log: "" }
+fn ids(t: Town) -> str = join(map(t.near, x => str(x.id)), " ")
+// the copy goes on after the store: it is the same array
+fn grows(t: Town) {
+	for j in 0..3 {
+		t.log = $"round {j}"
+		let c = copy(t.people)
+		t.near = c
+		push(c, t.people[j])
+	}
+}
+fn sorts(t: Town, more: int) {
+	for j in 0..3 {
+		if j>more { return }
+		t.log = $"round {j}"
+		let c = filter(t.people, x => x.id>0)
+		t.near = c
+		sort_by(c, x => -x.id)
+	}
+}
+
+test "a copy that a function stores and then changes" {
+	let t = town(3)
+	grows(t)
+	assert ids(t)=="0 1 2 2"
+	for i in 0..20 {
+		let junk = map(range(0, 40), k => [k, i])
+		sorts(t, i%3)
+		assert ids(t)=="2 1"&&len(junk)==40
+		grows(t)
+		assert ids(t)=="0 1 2 2"
+	}
+	// large arrays keep their data when they move
+	let large = town(2000)
+	grows(large)
+	assert len(large.near)==2001&&large.near[2000].id==2
+}
+
 fn main() {
 	print("ok")
 }
