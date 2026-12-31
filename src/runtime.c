@@ -5308,13 +5308,16 @@ static void tn_del_back(void *p, int64_t n) {
     r->used = 1;
     TN_POISON(p, k * 8);
 }
-// p, n bytes that x of the arena of s has outgrown. In a loop that frees what it replaces, new arrays and maps look for
-// memory in the list of the loop, and x goes there too: with its old blocks in the list above, that one only gets longer.
+// p, n bytes that x of the arena of s has outgrown. They go to the list of the region, where the next growth takes them.
+// But in a loop that frees what it replaces, a new array or map with items looks in the list of the loop. So when the
+// region has many of this size that no growth takes, p goes to the loop: the list of the region only got longer.
 static void tn_del_outgrown(tn_side *s, void *x, void *p, int64_t n) {
-    if (!s || !s->f || n > TN_SMALL || !tn_young_in(x, s)) { tn_del_back(p, n); return; }
-    char *q = (char *)(((uintptr_t)p + 7) & ~(uintptr_t)7); // (wasm32, as in tn_grow_in)
-    int64_t m = (((char *)p + n - q) + 7) & ~(int64_t)7;
-    if (m > 0) tn_pend(s, q, m);
+    int64_t k = (n + 7) / 8;
+    if (s && s->f && n <= TN_SMALL && !((uintptr_t)p & 7) && tn_young_in(x, s)) {
+        tn_dregion *r = tn_del_region(p);
+        if (!r || (k < r->nblocks && r->block[k].n >= 64)) { tn_pend(s, p, k * 8); return; }
+    }
+    tn_del_back(p, n);
 }
 static int tn_del_grow(tn_arr *a, int64_t size) {
     if (a->p == TN_DEAD) tn_panic(35, 0, 0, 0);

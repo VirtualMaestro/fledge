@@ -14,11 +14,24 @@ struct World {
 	seen: {int: Spot}
 	near: {str: int}
 	left: Cell?
+	far: {int: int}
+	list: [long]
+	tags: [str]
 	n: int
 }
 
+/// Through a function value: it has a loop of its own that frees, and the caller gives it no memory.
+fn frame(w: World, i: int) {
+	delete w.far
+	w.far = {}
+	for k in 0..12 {
+		if k==20 { w.tags = ["x"] }
+		w.far[k] = i
+	}
+}
+
 fn main() {
-	let w = World { path: [], seen: {}, near: {}, left: none, n: 0 }
+	let w = World { path: [], seen: {}, near: {}, left: none, far: {}, list: [], tags: [], n: 0 }
 	let first = ["x"]
 	delete first
 	for i in 0..1000000 {
@@ -32,6 +45,17 @@ fn main() {
 		delete w.near
 		w.near = {"a": i, "b": 1}
 		w.n = (w.n+w.seen[2].y+w.near["a"])%1000003
+	}
+	let each: fn(World, int) = frame
+	for i in 0..300000 { each(w, i) }
+	// the long loop is the inner one
+	for level in 0..2 {
+		w.tags = ["x"]
+		for i in 0..300000 {
+			delete w.list
+			w.list = []
+			for k in 0..12 { push(w.list, i) }
+		}
 	}
 	print(w.n)
 }

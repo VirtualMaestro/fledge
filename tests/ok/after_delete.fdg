@@ -70,4 +70,6 @@ test "arrays that are deleted and made again" {
 	}
 }
 
-fn main() { print("ok") }
+fn main() {
+	print("ok")
+}
