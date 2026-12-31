@@ -20,11 +20,9 @@ fn main() { print(f(1, 3)) }
 
 The instances are checked in the order in which they were made, so all 2^40 of them come before the first one that is deep enough. `struct N[T] { l: N[[T]]?, r: N[{int: T}]? }` does the same. And with `f(P { a: x, b: y }, P { a: y, b: x }, n-1)` the names of the types double with each step, and `check` takes all memory and dies after some 20 seconds.
 
-What counts now is how often the types got longer, and not how many instances are inside each other. After 40 times it is an error, as before. From the 4th time on the instance made last is checked first, so the end comes after some 40 steps. After the first such error the other deep instances are not checked. When the types have more than 20,000 letters by then, that is "ever larger" too. Long type names in these messages are cut at 200 characters.
+Now, when there are more than 2,000 instances, the one made last is checked first, so depth 40 comes after 40 more steps: the program above gets its error in 0.1 s. After the first such error the other instances are not checked. Types whose names have more than 1,000,000 letters count as "ever larger" too. Long type names in these messages are cut at 200 letters.
 
-This also takes programs that main refuses though they end: a chain of more than 40 generic functions that call each other.
-
-For the other programs nothing changes: I compared `check` of all `.fdg` files of the repository with main.
+The limit of 40 is as before, and so is the order for all programs with fewer instances. `check` of all `.fdg` files of the repository gives the same as main.
 
 **2. A value struct that holds itself.** `check` takes it, and the program runs as long as the struct is not used. Then `run` and `build` panic ("entered unreachable code"), and `--interpret` overflows the stack:
 
@@ -49,6 +47,6 @@ fn same[T](x: T) -> Itm { return x }
 fn main() { let f: fn(int) -> int = same }
 ```
 
-**Tests.** In `tests/fix.sh` and `tests/value_structs.sh`, and `tests/ok/generic_orders.fdg` for the generics that end. The entry of FDG0022 in `spec/codes.md` has one more sentence.
+**Tests.** In `tests/fix.sh` and `tests/value_structs.sh`, and `tests/ok/generic_orders.fdg` for generics with many instances or long names that do end. The entry of FDG0022 in `spec/codes.md` has one more sentence.
 
 Cheers
