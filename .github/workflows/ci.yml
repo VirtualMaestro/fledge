@@ -1,0 +1,27 @@
+name: ci
+on:
+  workflow_dispatch:
+    inputs:
+      systems:
+        description: unused
+        default: linux
+permissions:
+  contents: read
+jobs:
+  ws:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          gcc -g -O1 -w tests/fuzz/ws_old.c -o old -lws2_32 -lpthread
+          gcc -g -O1 -w tests/fuzz/ws_new.c -o new -lws2_32 -lpthread
+          netsh int ipv4 show dynamicport tcp
+          ./new 5 1; echo "new exit $?"
+          sleep 150
+          ./old 20 1 || echo "old exit $?"
+          ./new 5 2 || echo "new at once exit $?"
+          sleep 150
+          ./new 20 3; echo "new exit $?"
