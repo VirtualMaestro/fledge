@@ -411,10 +411,19 @@ fn push(out: &mut Vec<Result<Entry, Diag>>, e: Result<Entry, Diag>) {
     }
     out.push(e);
 }
-/// Is the field `k` of the struct `s` of a small integer type, or of a synonym? Those are an i32 or u32 on the GPU.
-fn small(p: &Prog, s: &str, k: usize) -> bool {
-    let names = ["uint", "u8", "u16", "i8", "i16", "byte", "sbyte", "short", "ushort"];
-    p.structs.iter().find(|x| x.name == s).and_then(|x| x.fields.get(k)).is_some_and(|f| matches!(&f.2, crate::ast::TyEx::Name(n, _) if names.contains(&n.as_str())))
+/// Is the field `k` of the struct `s` of a number type that `G` has no name for: a synonym, or a small integer, which is an
+/// i32 or u32 on the GPU? Also true for a name that no type has: the checker says that.
+fn number(p: &Prog, s: &str, k: usize) -> bool {
+    use crate::check::TYPE_NAMES;
+    let named = |t: &crate::ast::TyEx| match t {
+        crate::ast::TyEx::Name(n, _) if TYPE_NAMES.iter().any(|x| x.0 == n) => TYPE_NAMES.iter().any(|x| x.0 == n && !matches!(x.1, Ty::Bool | Ty::Str | Ty::Ptr | Ty::Obj | Ty::I128 | Ty::U128)),
+        crate::ast::TyEx::Name(n, _) => {
+            let n = n.rsplit('.').next().unwrap();
+            G::builtin(n).is_none() && !p.enums.iter().any(|e| e.name == n) && !p.structs.iter().any(|x| x.name == n)
+        }
+        _ => false,
+    };
+    p.structs.iter().find(|x| x.name == s).and_then(|x| x.fields.get(k)).is_some_and(|f| named(&f.2))
 }
 /// What is wrong with a field of a struct that goes from one stage to the next, or to the targets: its type, or a place
 /// that another field has. `from`: the stage that it is the result of; None for the input of a fragment shader.
@@ -430,7 +439,7 @@ fn stage_fields(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G, fr
             _ => continue,
         };
         let m = match &io {
-            PKind::Location(_) if !matches!(g, G::V(k, _) if *k != S::B) && !small(p, n, k) => format!("@location is for numbers and vectors; `{name}` is neither{}", if let G::M(_) = g { ": give each column a field of its own" } else { "" }),
+            PKind::Location(_) if !matches!(g, G::V(k, _) if *k != S::B) && !number(p, n, k) => format!("@location is for numbers and vectors; `{name}` is neither{}", if let G::M(_) = g { ": give each column a field of its own" } else { "" }),
             // frag_depth: checked with the result of the fragment shader
             PKind::Builtin(b) if b == "position" && *g != G::V(S::F, 4) => "builtin `position` is a vec4".into(),
             PKind::Builtin(b) if b == "front_facing" && input && *g != B1 => "builtin `front_facing` is a bool".into(),

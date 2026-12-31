@@ -538,7 +538,14 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         let fs: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), super::layout::fixed(p, f.1, l.g(&f.2)))).collect();
         let key = l.skeys[&(l.file, s.name.clone())].clone();
         // a type parameter or a synonym is not known here
-        let lacks = |t: &TyEx| matches!(t, TyEx::Opt(..)) || matches!(t, TyEx::Name(n, _) if p.enums.iter().any(|e| e.name == *n));
+        let lacks = |t: &TyEx| match t {
+            TyEx::Opt(..) => true,
+            TyEx::Name(n, _) => {
+                let (f, n) = n.split_once('.').map_or((Some(l.file), n.as_str()), |(m, n)| (uses(l.file, m), n));
+                p.enums.iter().any(|e| e.name == n && Some(file_of(e.sp.s)) == f)
+            }
+            _ => false,
+        };
         if let Some(f) = s.fields.iter().find(|f| lacks(&f.2)) {
             l.cpu_only.insert(key.clone(), format!("the field `{}` of type `{}`", f.0, crate::parser::show_ty(&f.2)));
         }
