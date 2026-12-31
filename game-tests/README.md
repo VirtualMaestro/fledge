@@ -150,6 +150,7 @@ entries in one store.
 | `patterns_fuzz.py` | `if let`, `match` and `??` on values that a call made, was given or found; stored in one place or more |
 | `removers_fuzz.py` | functions that take items out of arrays and maps, and may name, store or give back the item before |
 | `gives_fuzz.py` | functions that store an argument in some branch only; loops give them new values, older ones and variables |
+| `given_loops_fuzz.py` | the same for functions with loops, early returns and two arguments |
 | `adders_fuzz.py` | functions that make an item, store it and give it back |
 | `swaps_fuzz.py` | swaps of two places, `a[k] = a[len(a)-1]` with `pop(a)`, and what only looks so |
 | `stmts.py` | memory: loops of one statement, or of random pairs of them, bytes that stay per round in each mode (needs `peak` next to it) |

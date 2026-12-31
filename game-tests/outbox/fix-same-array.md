@@ -24,6 +24,4 @@ With `let a = w.units` it was right already, and so was a store into another arr
 
 The repair is one condition. I tested it with 3,000 random programs that swap and move items between arrays, all the same as `--interpret`. New test: tests/ok/same_array.fdg, the first of its tests fails on main.
 
-I think it belongs in 1.0, it is a repair only.
-
 Cheers
