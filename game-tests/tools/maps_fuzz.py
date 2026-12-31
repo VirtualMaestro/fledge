@@ -51,11 +51,16 @@ class P:
         return s.pick([f'{m}[{i}] = {i}*3', f'{m}[{i}] = {i}*3', f'fa({m}, {i})', f'fa({m}, {i})', f'{t}[$"k{{{i}}}"] = $"v{{{i}}}"', f'fs({t}, {i})', f'w.u[{i}] = mu({i})', f'fu(w.u, {i})', f'w.g[{i}] = [{i}, 2]', f'push({x}, {i})', f'push(w.us, mu({i}))', f'push(w.ts, $"t{{{i}}}")', f'if has({m}, {i}+1) {{ remove({m}, {i}+1) }}', f'if !has(w.g, {i}) {{ w.g[{i}] = [{i}] }}\npush(w.g[{i}], 5)'])
     def prog(s, rounds):
         out, own, r = [], {}, s.r
+        s.kill = r.random() < .5
         places = {'w.a': 'int', 'w.b': 'int', 'w.s': 'str', 'w.t': 'str', 'w.u': 'u', 'w.g': 'g', 'w.xs': 'arr', 'w.ys': 'arr', 'w.us': 'us', 'w.ts': 'ts'}
         for _ in range(s.pick([4, 6, 8, 11])):
             q = r.random()
             if q < .3:
-                p = s.pick(list(places)); out.append(f'{p} = ' + ('{}' if places[p] in ('int', 'str', 'u', 'g') else '[]'))
+                p = s.pick(list(places)); k = places[p]; n = s.pick([0, 0, 1, 2, 3, 4, 5, 9])
+                item = {'int': '{0}: i+{0}', 'str': '"k{0}": $"n{{i+{0}}}"', 'u': '{0}: mu(i+{0})', 'g': '{0}: [i, {0}]', 'arr': 'i+{0}', 'us': 'mu(i+{0})', 'ts': '$"t{{i+{0}}}"'}[k]
+                if s.kill and r.random() < .6: out.append(f'delete {p}') # nothing else leads to it: no program with these gives one a second place
+                items = ', '.join(item.format(j) for j in range(n))
+                out.append(f'{p} = ' + ('{' + items + '}' if k in ('int', 'str', 'u', 'g') else f'[{items}]'))
             elif q < .38: out.append('clean(w)')
             elif q < .5:
                 s.n += 1; x = f'z{s.n}'; k = s.pick(['int', 'str', 'arr'])
@@ -64,7 +69,7 @@ class P:
                 if r.random() < .5: own.setdefault('dead', []).append((x, k))
             elif q < .55 and own.get('dead'):
                 x, k = own['dead'].pop(); own[k].remove(x); out.append(f'delete {x}')
-            elif q < .62:
+            elif q < .62 and not s.kill:
                 k = s.pick(['int', 'str', 'arr'])
                 if own.get(k):
                     x = own[k][-1]; own['dead'] = [d for d in own.get('dead', []) if d[0] != x]
