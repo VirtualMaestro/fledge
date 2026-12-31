@@ -815,7 +815,10 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, finds: &[Option<Find
 /// `var best: Unit? = none`, `best = x`, `u.target = best`
 fn found_for<'a>(p: &Prog, values: &'a Vals, f: &'a Func, older: &'a Older<'a>, s: &'a Stmt, value: &'a Expr) -> Option<Find> {
     let may = matches!(value.k, EK::Call(_, _, _, Callee::User(_))) || matches!((&value.k, &value.ty), (EK::Var(..), Ty::Enum(_, 0)));
-    given(p, values, f, older, may.then_some((s, value)).into_iter().collect()).filter(|x| x.new)
+    given(p, values, f, older, may.then_some((s, value)).into_iter().collect())
+        // `var e = Hit(Blow { .. })`, `w.last = e`, then a write to that Blow: a copy would not see it, so it has to be a part of
+        // both. An enum of old values alone may be copied
+        .filter(|x| x.new && (x.flat || !matches!(value.k, EK::Var(..))))
 }
 /// What a function of `Facts::pkeep` stores into the data of its parameters as it is (`u.target = t`, `push(g.near, g.units[i])`):
 /// it was there before the call. So the caller has to give arguments that are as old as the arena for these stores, and these
