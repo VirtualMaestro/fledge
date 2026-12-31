@@ -1,16 +1,19 @@
-# tests/fuzz.sh fails on Windows when the machine is fast
+# tests/fuzz.sh can fail on Windows because the ports are used up
 
 branch: fix-websocket-fuzz
 base: main
 
 Hi Alex,
 
-`tests/fuzz.sh` failed two times in one evening on windows-x64-graphics, with "FAIL websocket fuzz job 1:" and nothing after it, and passed when it ran again. It is the test and not std/websocket.c.
+`tests/fuzz.sh` failed two times in one evening on windows-x64-graphics, with "FAIL websocket fuzz job 1:" and nothing after it, and passed when it ran again.
 
-The fuzzer opens a TCP connection for each input, because Windows has no socketpair. Windows keeps the port of an ended connection for two minutes, and it has 16,384 of them. In 5 seconds a fast runner tries about as many inputs: I measured 16,704. When no port is left, `connect` fails, and the fuzzer called `abort()` without a word.
+The fuzzer opens a TCP connection for each input, because Windows has no socketpair. Windows keeps the port of about every second one for two minutes after its end, and it has 16,384 of them. On a Windows runner of GitHub all of them are gone after some 31,000 inputs, 11 to 15 seconds. In the 5 seconds of `fuzz.sh` I counted 16,700 inputs. So a faster machine, or one where something else used ports just before, gets there too. Then `connect` fails, and the fuzzer called `abort()` without a word.
 
-Now it ends there, with the number of inputs that it did, and any other failure to make a connection says what it is. Linux and macOS do the same as before.
+I can not prove that the two failures were this one, as the log says nothing. So the change does two things:
 
-I ran both versions for 20 seconds on a Windows runner: the old one stops, the new one gives "fuzz websocket: 30646 inputs".
+- When no port is left, the fuzzer ends there with the inputs that it did: "fuzz websocket: 30646 inputs (no port left)". If there is none for the first input, it is a failure as before.
+- All its messages begin with "FAIL " now, because `run.sh` shows only such lines, and a failed connection gives the number of the error. If it was something else, the next log will say it.
+
+Linux and macOS do the same as before.
 
 Cheers
