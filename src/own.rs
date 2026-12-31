@@ -11,6 +11,7 @@
 use crate::ast::*;
 use crate::names::Quickly;
 use crate::fast::{match_of, Ids, blocks, chain, declared, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -633,13 +634,13 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep 
         w.born_outer(f, &own);
     }
     w.last = w.sites.iter().filter(|s| s.call.is_none()).filter_map(|s| Some((s.value as *const Expr, var(s.value)?, s.stmt))).filter(|&(_, v, s)| {
-        let from = |x: &&(usize, &Expr)| x.0 == v && finding(&facts.finds, x.1).is_some_and(|x| x.new);
-        !w.twice.contains(&v) && w.names.iter().any(|x| from(&x)) && after(&f.body, v, unsafe { &*s }, false) == Some(true) && only_used(&f.body, v, &[s], &facts.values)
+        let from = |x: &&(usize, &Expr)| x.0 == v && (finding(&facts.finds, x.1).is_some_and(|x| x.new) || gathered(x.1).is_some());
+        !w.twice.contains(&v) && w.names.iter().any(|x| from(&x)) && after(&f.body, v, unsafe { &*s }, false) == Some(true) && only_used(&f.body, v, &[s], &facts.values, false)
     }).map(|(e, v, _)| (e, v)).collect();
     w.moved = w.sites.iter().filter(|s| s.call.is_none() && !w.born.iter().any(|v| stores(s.value, *v)) && ends(p, &facts.values, f, s.value)).map(|s| s.value as *const Expr).collect();
     if takes {
         let older = Older::new(p, f, facts.values(), &facts.finds);
-        let sites = w.sites.iter().filter(|s| s.call.is_none());
+        let sites = w.sites.iter().filter(|s| s.call.is_none() && !w.within.contains_key(&s.stmt) && var(s.value).is_none_or(|v| !w.born.contains(&v)));
         w.given = sites.filter_map(|s| Some((s.value as *const Expr, found_for(p, facts.values(), f, &older, unsafe { &*s.stmt }, s.value)?.older))).collect();
     }
     // candidates: loops that only keep through stores, and make something else that can be freed
@@ -799,7 +800,8 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, finds: &[Option<Find
             return false;
         }
         // what a call made around such values moves there without them (`Find::older`)
-        if let Some(found) = found_for(p, values, f, &older, s, value) {
+        let other = within.contains_key(&(*s as *const Stmt)) || var(value).is_some_and(|v| tops.contains(&v));
+        if let Some(found) = (!other).then(|| found_for(p, values, f, &older, s, value)).flatten() {
             lent.types.extend(found.older);
             lent.params.extend(found.params);
             return true;
@@ -814,7 +816,7 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, finds: &[Option<Find
 /// The new value with older parts that `value`, stored by `s`, is: from a call, or in a variable that holds an enum, as in
 /// `var best: Unit? = none`, `best = x`, `u.target = best`
 fn found_for<'a>(p: &Prog, values: &'a Vals, f: &'a Func, older: &'a Older<'a>, s: &'a Stmt, value: &'a Expr) -> Option<Find> {
-    let may = matches!(value.k, EK::Call(_, _, _, Callee::User(_))) || matches!((&value.k, &value.ty), (EK::Var(..), Ty::Enum(_, 0)));
+    let may = matches!(value.k, EK::Call(_, _, _, Callee::User(_))) || matches!((&value.k, &value.ty), (EK::Var(..), Ty::Enum(_, 0) | Ty::Arr(_))) || gathered(value).is_some();
     given(p, values, f, older, may.then_some((s, value)).into_iter().collect()).filter(|x| x.new)
 }
 /// What a function of `Facts::pkeep` stores into the data of its parameters as it is (`u.target = t`, `push(g.near, g.units[i])`):
@@ -925,9 +927,10 @@ impl<'a> Older<'a> {
     }
     /// The same as `from` for what a pattern or a `for x in` takes out of `e`
     fn inside(&self, e: &Expr, seen: &mut HashSet<usize>, params: &mut BTreeSet<usize>) -> bool {
-        match (finding(self.finds, e), shallow_copy(e)) {
+        match (finding(self.finds, e), gathered(e)) {
             (Some(found), _) if found.new => found.flat && self.leads(e, found, seen, params),
-            (_, Some((source, _))) => self.from(source, seen, params),
+            (_, Some((source, each, _))) if each && (var(source).is_some_and(|v| self.fixed.contains(&v)) || gathered(source).is_some()) => self.inside(source, seen, params),
+            (_, Some((source, ..))) => self.from(source, seen, params),
             _ => match &e.k {
                 EK::Var(_, v) if self.fixed.contains(v) && !seen.contains(v) => {
                     seen.insert(*v);
@@ -1093,7 +1096,7 @@ fn fixed(p: &Prog, f: &Func, values: &Vals) -> HashSet<usize> {
     fn expr(e: &Expr, values: &Vals, n: &mut Count) {
         match &e.k {
             EK::Field(x, ..) | EK::Index(x, _) => known(x, n),
-            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) => known(&a[0], n),
+            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) || matches!(b, B::Sort | B::SortBy | B::Reverse | B::Slice | B::Copy | B::Filter | B::Map | B::Any | B::All | B::Count) => known(&a[0], n),
             EK::Match(m) => m.arms.iter().for_each(|a| block(&a.body, values, n)),
             _ => {}
         }
@@ -1185,10 +1188,13 @@ impl Giving<'_> {
         }
     }
     fn gives(&mut self, e: &Expr) -> bool {
-        if let Some((source, row)) = shallow_copy(e) {
+        if let Some((source, each, row)) = gathered(e) {
             self.found.older.insert(format!("{row:?}"));
+            if !each {
+                return self.new(&e.ty) && self.from(source);
+            }
             // `let near = around(w, u)`, `return near[..3]`
-            let local = var(source).filter(|v| *v >= self.f.nparams && !self.older.binds.contains(v) && !self.older.fixed.contains(v));
+            let local = var(source).filter(|v| shallow_copy(e).is_some() && *v >= self.f.nparams && !self.older.binds.contains(v) && !self.older.fixed.contains(v));
             return self.new(&e.ty) && match local {
                 Some(v) => self.variable(source, v),
                 None => self.older.inside(source, &mut HashSet::new(), &mut self.found.params),
@@ -1228,7 +1234,7 @@ impl Giving<'_> {
             collect(&self.f.body, &mut sites);
             let into = |s: &&Store| root(s.1) == Some(v) && !s.2;
             let gone: Vec<*const Stmt> = self.at.iter().filter(|r| var(r.1) == Some(v) || shallow_copy(r.1).is_some_and(|x| var(x.0) == Some(v))).map(|r| r.0 as *const Stmt).collect();
-            if !matches!(e.ty, Ty::Arr(_) | Ty::Struct(_)) || !only_used(&self.f.body, v, &gone, self.values) || !sites.iter().filter(into).all(|s| var(s.1) == Some(v) && self.part(s.3)) {
+            if !matches!(e.ty, Ty::Arr(_) | Ty::Struct(_)) || !only_used(&self.f.body, v, &gone, self.values, false) || !sites.iter().filter(into).all(|s| var(s.1) == Some(v) && self.part(s.3)) {
                 return false;
             }
         }
@@ -2058,8 +2064,8 @@ impl<'a> Origins<'a> {
     }
     /// The same as `old` for a part of `e`, a new value around older ones: an item of `filter(w.units, f)`
     fn inside(&self, e: &Expr, before: &dyn Fn(usize) -> bool, depth: usize) -> bool {
-        if let Some((source, _)) = shallow_copy(e) {
-            return self.old(source, before, depth + 1);
+        if let Some((place, each, _)) = gathered(e) {
+            return self.old(place, before, depth + 1) || each && depth < 8 && self.inside(place, before, depth + 1);
         }
         match &e.k {
             _ if depth > 8 => false,
@@ -2126,11 +2132,13 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
         // what a call made for this store, and a variable born for it, has no other place
         if !k.made.contains_key(&(site.value as *const Expr)) {
             aliases(site.value, &k.born, &mut shared);
-        } else if let Some((_, row)) = shallow_copy(site.value).filter(|_| refill(p, w.facts, site).is_none()) {
+        } else if let Some((_, row)) = shallow_copy(site.value) {
             // A row can now be reached from two grids. Neither an outer
             // replacement nor a direct row assignment can release it.
             // (But the old array of a refill is gone with the store.)
-            shared.insert(format!("{row:?}"));
+            if refill(p, w.facts, site).is_none() {
+                shared.insert(format!("{row:?}"));
+            }
         } else if let Some(older) = w.given.get(&(site.value as *const Expr)).filter(|_| !matches!(to, Some(Target::Loop(_)))) {
             shared.extend(older.iter().cloned());
         } else if let Some(&Target::Loop(n)) = to {
@@ -2298,6 +2306,24 @@ fn shallow_copy(e: &Expr) -> Option<(&Expr, &Ty)> {
     };
     // a copy of a copy has the items of the first one
     good.then(|| (shallow_copy(&a[0]).map_or(&a[0], |x| x.0), &**row))
+}
+/// An array that is new, but not its items: `copy(a)` and such (`shallow_copy`), `map(ids, i => w.units[i])`, `map(a, x => x.kid)`.
+/// Gives the place that they come from, whether they are (in) the items of it, and their type.
+fn gathered(e: &Expr) -> Option<(&Expr, bool, &Ty)> {
+    fn start(e: &Expr) -> Option<usize> {
+        match &e.k {
+            EK::Var(_, v) => Some(*v),
+            EK::Field(x, ..) | EK::Index(x, _) => start(x),
+            _ => None,
+        }
+    }
+    if let Some((a, row)) = shallow_copy(e) {
+        return Some((a, true, row));
+    }
+    let (EK::Call(_, _, a, Callee::Builtin(B::Map)), Ty::Arr(row)) = (&e.k, &e.ty) else { return None };
+    let (Ty::Arr(_), EK::Fun(params, x)) = (&a[0].ty, &a[1].k) else { return None };
+    let v = start(x).filter(|_| x.ty == **row && matches!(**row, Ty::Arr(_) | Ty::Struct(_) | Ty::Enum(_, 0)))?;
+    Some(if params.iter().any(|p| p.2 == v) { (&a[0], true, row) } else { (x, false, row) })
 }
 /// `w.items = filter(w.items, f)`: the type of the items
 fn refilled(l: &Expr, op: Option<Op>, r: &Expr) -> Option<String> {
@@ -2773,7 +2799,9 @@ impl<'a> Walk<'a> {
                     EK::Map(m) => m.is_empty(),
                     _ => false,
                 };
-                if around.is_empty() || self.twice.contains(v) || !heap || !(literal || takes(e) || self.made(e)) || f.locals.get(*v) != Some(&e.ty) {
+                // `let c = filter(w.units, f)`, `push(c, unit(i))`, `w.units = c`: a new array of older items
+                let copy = gathered(e).is_some() && around.iter().all(|l| self.around(e, *l, 0).is_some());
+                if around.is_empty() || self.twice.contains(v) || !heap || !(literal || takes(e) || copy || self.made(e)) || f.locals.get(*v) != Some(&e.ty) {
                     return false;
                 }
                 let mut at = self.sites.iter().filter(|s| stores(s.value, *v));
@@ -2781,7 +2809,7 @@ impl<'a> Walk<'a> {
                 let Some(body) = loops.iter().find(|l| Some(&l.0) == around.last()).and_then(|l| block_of(l.2, *s)) else { return false };
                 let place = |x: &Stmt| body.iter().position(|y| std::ptr::eq(x, y));
                 let order = place(s).zip(body.iter().position(|y| std::ptr::eq(site.stmt, y)));
-                if at.next().is_some() || !stores_once(site.value, *v, self.facts.values()) || !only_used(&f.body, *v, &[site.stmt], self.facts.values()) {
+                if at.next().is_some() || !stores_once(site.value, *v, self.facts.values()) || !only_used(&f.body, *v, &[site.stmt], self.facts.values(), copy) {
                     return false;
                 }
                 if called(site.value, self.facts.values()) && ends(self.p, self.facts.values(), f, site.value) { return false; }
@@ -2886,6 +2914,10 @@ impl<'a> Walk<'a> {
             let mut older = found.older.clone();
             for s in self.sites.iter().filter(|s| s.into.and_then(root) == Some(*v) && !s.whole) {
                 if s.into.and_then(var) != Some(*v) || !self.keeps_as_is(s.value, l) {
+                    return None;
+                }
+                // a literal that goes into an array of the round is of the round too, and has to move with it
+                if self.round(s, l) && !matches!(s.value.k, EK::Variant(_, _, ref v) if v.is_empty()) && !self.old(s.value, l) {
                     return None;
                 }
                 aliases(s.value, &HashSet::new(), &mut older);
@@ -2994,13 +3026,17 @@ impl<'a> Walk<'a> {
         }
     }
     /// The new value that such a call makes around older ones
-    fn around(&self, e: &Expr, l: *const Stmt, depth: usize) -> Option<&'a Find> {
-        finding(&self.facts.finds, e).filter(|x| x.new && self.leads(e, x, l, depth))
+    fn around(&self, e: &Expr, l: *const Stmt, depth: usize) -> Option<Cow<'a, Find>> {
+        if let Some(found) = finding(&self.facts.finds, e) {
+            return (found.new && self.leads(e, found, l, depth)).then_some(Cow::Borrowed(found));
+        }
+        let (place, each, row) = gathered(e)?;
+        let there = self.old_at(place, l, depth) || each && self.inside(place, l, depth);
+        there.then(|| Cow::Owned(Find { new: true, flat: true, older: HashSet::from([format!("{row:?}")]), own: HashSet::from([format!("{:?}", e.ty)]), ..Find::default() }))
     }
     /// Was what a pattern or a `for x in` takes out of `e` there before loop `l`?
     fn inside(&self, e: &Expr, l: *const Stmt, depth: usize) -> bool {
         self.around(e, l, depth).is_some_and(|x| x.flat)
-            || shallow_copy(e).is_some_and(|(source, _)| self.old_at(source, l, depth))
             // an enum never changes, so its parts are those that it was made with
             || matches!(&e.k, EK::Var(_, id) if depth < 8 && (matches!(e.ty, Ty::Enum(..)) || self.fixed.contains(id)) && !self.twice.contains(id)
                 && self.names.iter().any(|(x, e)| x == id && self.inside(e, l, depth + 1)))
@@ -3295,7 +3331,7 @@ fn born_let<'a>(p: &Prog, values: &Vals, f: &Func, s: &Stmt, rest: &'a [Stmt]) -
         _ => return None,
     };
     let keyed = matches!(&place.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
-    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &[at], values) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
+    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &[at], values, false) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
 }
 /// How often each variable is named in an expression, also in the blocks in it: `map` or `count` of a stream is a match
 /// with a loop.
@@ -3318,12 +3354,13 @@ fn reads(b: &[Stmt], n: &mut HashMap<usize, usize>) {
 /// Is variable `v` used only in these ways, apart from the statements `at`, which store or return its value: a number, text or other plain value is
 /// read out of its data, something is stored or pushed into its data (a site of its own), or one of a few built-ins that
 /// only read or reorder its items? So no other name, function, closure, parallel part or second place gets its data.
-fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
+/// `older`: v is a new array of values that were there. These may have other names and places.
+fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals, older: bool) -> bool {
     /// the indices of a place
-    fn inside(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals) -> bool {
+    fn inside(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals, older: bool) -> bool {
         match &e.k {
-            EK::Field(x, ..) => inside(x, v, at, values),
-            EK::Index(x, i) => inside(x, v, at, values) && uses(i, v, at, values),
+            EK::Field(x, ..) => inside(x, v, at, values, older),
+            EK::Index(x, i) => inside(x, v, at, values, older) && uses(i, v, at, values, older),
             _ => true,
         }
     }
@@ -3332,20 +3369,20 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
         count(e, &mut n);
         !n.contains_key(&v)
     }
-    fn uses(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals) -> bool {
+    fn uses(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals, older: bool) -> bool {
         let mine = |e: &Expr| root(e) == Some(v);
         match &e.k {
             EK::Var(_, x) => *x != v,
-            EK::Field(..) | EK::Index(..) if mine(e) => (e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, at, values),
+            EK::Field(..) | EK::Index(..) if mine(e) => (older || e.ty == Ty::Str || plain(&e.ty, values)) && inside(e, v, at, values, older),
             EK::Fun(..) => none(e, v),
-            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) || matches!(b, B::Push | B::Insert | B::Sort | B::Reverse) => {
-                a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values) } else { uses(x, v, at, values) })
+            EK::Call(_, _, a, Callee::Builtin(b)) if only_reads(b, a, values) || matches!(b, B::Push | B::Insert | B::Sort | B::SortBy | B::Reverse) || older && matches!(b, B::Slice | B::Copy | B::Filter | B::Map | B::Any | B::All | B::Count) => {
+                a.iter().enumerate().all(|(i, x)| if i == 0 && mine(x) { inside(x, v, at, values, older) } else { uses(x, v, at, values, older) })
             }
             _ => {
                 let mut ok = true;
-                parts(e, &mut |x| ok &= uses(x, v, at, values));
+                parts(e, &mut |x| ok &= uses(x, v, at, values, older));
                 if let EK::Match(m) = &e.k {
-                    ok &= m.arms.iter().all(|a| only_used(&a.body, v, at, values)); // `map(s, x => ..)` of a stream has a loop here
+                    ok &= m.arms.iter().all(|a| only_used(&a.body, v, at, values, older)); // `map(s, x => ..)` of a stream has a loop here
                 }
                 ok
             }
@@ -3363,17 +3400,17 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
             },
             // it stores v once (`stores_once`), or a part of it: the bounds only read v
             SK::Return(Some(e)) if here(s) => match &e.k {
-                EK::Call(_, _, a, Callee::Builtin(_)) if shallow_copy(e).is_some_and(|x| root(x.0) == Some(v)) => a[1..].iter().all(|x| uses(x, v, at, values)),
+                EK::Call(_, _, a, Callee::Builtin(_)) if shallow_copy(e).is_some_and(|x| root(x.0) == Some(v)) => a[1..].iter().all(|x| uses(x, v, at, values, older)),
                 _ => true,
             },
             SK::Let(..) if here(s) => true, // `moves_out` and `born` ask the same of it
             _ if here(s) => false,
             // plain items and texts are read out of the data
-            SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, values)) && inside(a, v, at, values),
-            SK::Assign(l, _, r) if root(l) == Some(v) => !matches!(l.k, EK::Var(..)) && inside(l, v, at, values) && uses(r, v, at, values),
-            _ => exprs(s).into_iter().all(|(e, _)| uses(e, v, at, values)),
+            SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if older || **t == Ty::Str || plain(t, values)) && inside(a, v, at, values, older),
+            SK::Assign(l, _, r) if root(l) == Some(v) => !matches!(l.k, EK::Var(..)) && inside(l, v, at, values, older) && uses(r, v, at, values, older),
+            _ => exprs(s).into_iter().all(|(e, _)| uses(e, v, at, values, older)),
         };
-        good && blocks(s).into_iter().all(|b| only_used(b, v, at, values))
+        good && blocks(s).into_iter().all(|b| only_used(b, v, at, values, older))
     })
 }
 
@@ -3412,7 +3449,7 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
     let mut made = vec![];
     lets(&f.body, v, &mut made);
     let [e] = made[..] else { return false };
-    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !parts_new(p, values, f, e, depth + 1) || !only_used(&f.body, v, at, values) {
+    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !parts_new(p, values, f, e, depth + 1) || !only_used(&f.body, v, at, values, false) {
         return false;
     }
     let mut stores = vec![];
