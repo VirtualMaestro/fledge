@@ -453,7 +453,7 @@ fn words(t: &str) -> impl Iterator<Item = &str> {
     t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| !w.is_empty())
 }
 
-/// Before a function with large arrays on the stack.
+/// Before a function with arrays on the stack that a recursive one reaches.
 const NOT_INLINE: &str = "__attribute__((noinline)) ";
 /// Marks where a function definition begins; becomes `static ` when no other unit calls it.
 pub const DEF: char = '\u{1}';
@@ -1536,10 +1536,9 @@ impl<'a> C<'a> {
             self.keep = own::plan(self.p, &self.facts, f, i);
             let mut stack: Vec<_> = self.keep.stack.iter().map(|(v, n)| (*v, *n)).collect();
             stack.sort();
-            let mut large = 0;
+            let arrays = !stack.is_empty();
             for (v, n) in stack {
                 let Ty::Arr(t) = &f.locals[v] else { unreachable!() };
-                large += n * self.p.item_size(t) as usize;
                 let t = self.item_ty(t);
                 let _ = writeln!(self.o, "struct {{ tn_arr a; {t} d[{n}]; }} at{v};");
             }
@@ -1584,7 +1583,7 @@ impl<'a> C<'a> {
             if k == 0 && self.wide.get(i) == Some(&true) {
                 self.widen(i, f, from);
             }
-            if large > 1 << 10 {
+            if arrays && self.facts.links.deep(i) {
                 // a recursive function that it became a part of would have these arrays in each of its calls
                 let def = format!("{DEF}{i}{DEF}");
                 let at = self.o.rfind(&def).unwrap() + def.len();

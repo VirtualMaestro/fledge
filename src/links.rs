@@ -89,6 +89,7 @@ pub struct Links {
     loops: HashMap<Loop, usize>,
     /// false in tests that compare with the rules without this analysis
     on: bool,
+    deep: Vec<bool>,
 }
 
 const OLD: u32 = 0;
@@ -709,22 +710,30 @@ impl Links {
             }
         }
         let none = || Classes { of: vec![], at: HashMap::default(), old: vec![], around: vec![], tree: vec![], fixed: HashMap::default() };
-        // a function that calls itself, also through others, may be deep: its arrays stay out of the stack
+        let mut deep = vec![false; n];
         if funcs.iter().flatten().any(|c| !c.fixed.is_empty()) {
             let (made, called) = by_value(p);
+            // a call of a function value may reach every function that the program makes a value of its type: such a type
+            // stands between the two
+            let types: Vec<&Ty> = made.keys().copied().collect();
+            let place: HashMap<&Ty, usize> = types.iter().enumerate().map(|(k, t)| (*t, n + k)).collect();
+            let next = |g: usize| -> Vec<usize> {
+                if g >= n {
+                    return made[types[g - n]].clone();
+                }
+                all[g].iter().chain(&calls[g]).copied().chain(called[g].iter().filter_map(|t| place.get(t).copied())).collect()
+            };
+            // a function that calls itself, also through others, may be deep: its arrays stay out of the stack
             for i in 0..n {
                 if !funcs[i].as_ref().is_some_and(|c| !c.fixed.is_empty()) {
                     continue;
                 }
-                let mut seen = vec![false; n];
-                let mut types = HashSet::new();
+                let mut seen = vec![false; n + types.len()];
                 let mut todo = vec![i];
                 while let Some(g) = todo.pop() {
-                    // a call of a function value may reach every function that the program makes a value of its type
-                    let values = called[g].iter().filter(|t| types.insert(**t)).filter_map(|t| made.get(t)).flatten();
-                    for g in all[g].iter().chain(&calls[g]).chain(values) {
-                        if !std::mem::replace(&mut seen[*g], true) {
-                            todo.push(*g);
+                    for g in next(g) {
+                        if !std::mem::replace(&mut seen[g], true) {
+                            todo.push(g);
                         }
                     }
                 }
@@ -732,8 +741,21 @@ impl Links {
                     funcs[i].as_mut().unwrap().fixed.clear();
                 }
             }
+            // without the functions that nothing calls, again and again, those are left that such a function reaches
+            let mut left = vec![0; n + types.len()];
+            (0..left.len()).for_each(|g| next(g).iter().for_each(|x| left[*x] += 1));
+            let mut todo: Vec<usize> = (0..left.len()).filter(|g| left[*g] == 0).collect();
+            while let Some(g) = todo.pop() {
+                for x in next(g) {
+                    left[x] -= 1;
+                    if left[x] == 0 {
+                        todo.push(x);
+                    }
+                }
+            }
+            deep = left[..n].iter().map(|k| *k > 0).collect();
         }
-        Links { sums, calls: all, funcs: funcs.into_iter().map(|c| c.unwrap_or_else(none)).collect(), loops, on }
+        Links { sums, calls: all, funcs: funcs.into_iter().map(|c| c.unwrap_or_else(none)).collect(), loops, on, deep }
     }
     /// The class of a place or an argument in function `i`; None: unknown, or it may be older than the function
     fn class(&self, i: usize, e: &Expr) -> Option<u32> {
@@ -754,6 +776,10 @@ impl Links {
         let f = &self.funcs[i];
         let up = |k: u32| (k != 0).then_some(k);
         self.class(i, e).map(|k| std::iter::successors(up(f.around[k as usize]), move |k| up(f.tree[*k as usize].up)).map(|k| f.tree[k as usize].name))
+    }
+    /// Does a function that calls itself, also through others, reach function `i`? Known when the program has such arrays (`fixed`).
+    pub fn deep(&self, i: usize) -> bool {
+        self.deep[i]
     }
     /// The arrays of function `i` that nothing leads to after it returns, nor in the next round of the loop around them,
     /// and that keep the memory of their items: by the variable of their `let`, the number of items. They can lie on the
