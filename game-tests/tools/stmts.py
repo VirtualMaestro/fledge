@@ -29,7 +29,7 @@ def one(b):
         r=subprocess.run([C,'build','--release',d+'/x.fdg','-o',d+'/x'],capture_output=True,text=True)
         if r.returncode: return b,'refused '+r.stdout[:200]
         o=[]
-        for c in ([d+'/x'],[C,'run',d+'/x.fdg'],[C,'run','--interpret',d+'/x.fdg']):
+        for c in ([d+'/x'],[C,'run',d+'/x.fdg'],[C,"run","--interpret",d+"/x.fdg"])[:2 if len(sys.argv)>3 else 3]:
             p=[]
             for n in (40000,240000):
                 q=subprocess.run([H+'/peak',*c,str(n)],capture_output=True,text=True); 
@@ -43,6 +43,6 @@ else: L=[x for x in S if len(sys.argv)<3 or sys.argv[2] in x]
 with cf.ThreadPoolExecutor(4) as x:
     n=0
     for b,o in x.map(one,L):
-        if isinstance(o,str) or max(o[0],o[1])>4 or (o[2]>4 and len(sys.argv)<=3): print(o,'  ',b.replace('\n',' ; '))
+        if isinstance(o,str) or max(o[0],o[1])>4 or (len(sys.argv)<=3 and o[2]>4): print(o,'  ',b.replace('\n',' ; '))
         else: n+=1
 print(n,'flat')

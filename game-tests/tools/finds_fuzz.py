@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""finds_fuzz.py COMPILER FROM TO [run|release|asan]: functions that give back what they found in the data of their parameters,
+also in a new value (`U?`, `Hit { u: .. }`, `[U]`), and some that give a new value, both, or put something new there first.
+Loops store what they give, next to stores that replace the same data. The output must be that of --interpret.
+SHOW=1 prints the program FROM, ROUNDS its rounds."""
+import concurrent.futures as cf, os, random, resource, subprocess, sys, tempfile
+C, A, B = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+HEAD = '''struct K { name: str, tags: [str] }
+struct U { id: int, hp: int, name: str, target: U?, k: K, pals: [U] }
+struct Hit { u: U, at: int, s: str }
+struct Deep { u: U, l: [int], k: K }
+enum E {
+	Non
+	One(U)
+	Two(U, str)
+	Lst([U])
+}
+struct W { us: [U], sel: U, near: [U], hit: Hit?, h: Hit, e: E, ks: [K], k: K, m: {int: U}, g: [[U]], dp: Deep? }
+fn mk(i: int) -> K = K { name: $"k{i}", tags: [$"a{i}", $"b{i}"] }
+fn mu(i: int) -> U = U { id: i, hp: i*7%11, name: $"u{i}", target: none, k: mk(i), pals: [] }
+fn hs(t: str) -> int {
+	var h = len(t)
+	for c in t { h = (h*31+c)%1000003 }
+	return h
+}
+fn hk(k: K) -> int = (hs(k.name)*31+hs(join(k.tags, ",")))%1000003
+fn hu(u: U, d: int) -> int {
+	var h = (u.id*31+u.hp*7+hs(u.name)+hk(u.k)*3)%1000003
+	if d > 0 {
+		if let t = u.target { h = (h*31+hu(t, d-1))%1000003 }
+		for x in u.pals { h = (h*31+hu(x, d-1))%1000003 }
+	}
+	return h
+}
+fn hl(a: [U]) -> int {
+	var h = len(a)
+	for u in a { h = (h*31+hu(u, 1))%1000003 }
+	return h
+}
+fn he(e: E) -> int = match e {
+	Non => 1
+	One(u) => hu(u, 1)
+	Two(u, s) => hu(u, 1)+hs(s)
+	Lst(a) => hl(a)
+}
+fn hw(w: W) -> int {
+	var h = hl(w.us)
+	h = (h*31+hu(w.sel, 2))%1000003
+	h = (h*31+hl(w.near))%1000003
+	if let x = w.hit { h = (h*31+hu(x.u, 1)+x.at+hs(x.s))%1000003 }
+	if let x = w.dp { h = (h*31+hu(x.u, 1)+len(x.l)+hk(x.k))%1000003 }
+	h = (h*31+hu(w.h.u, 1)+w.h.at+hs(w.h.s))%1000003
+	h = (h*31+he(w.e))%1000003
+	for k in w.ks { h = (h*31+hk(k))%1000003 }
+	h = (h*31+hk(w.k))%1000003
+	for k in keys(w.m) { h = (h*31+k+hu(w.m[k], 1))%1000003 }
+	for r in w.g { h = (h*31+hl(r))%1000003 }
+	return h
+}
+'''
+IND = chr(9)
+class P:
+    def __init__(s, seed):
+        s.r = random.Random(seed)
+        s.n = 0
+        s.f = {t: [] for t in ('U', 'U?', '[U]', 'Hit', 'E', 'K', 'Deep')}
+        s.out = []
+
+    def v(s):
+        s.n += 1
+        return f'v{s.n}'
+
+    def ix(s):
+        return s.r.choice(['i%5', '(i+1)%5', '(i+3)%5', '0', '2'])
+
+    def call(s, t, own=True):
+        """a call of a function that gives a t"""
+        l = s.f[t]
+        if not l: return None
+        n, new = s.r.choice(l)
+        u = s.r.choice(['w.sel', f'w.us[{s.ix()}]', 'w.h.u'] + (['mu(i)'] if s.r.random() < .15 else []))
+        return f'{n}(w, {u}, i)'
+
+    # the value of a place, mostly older
+    def old(s, t, names, d=0):
+        r = s.r
+        o = [n for n, x in names if x == t]
+        if o and r.random() < .5: return r.choice(o)
+        if r.random() < .35 and d < 2:
+            c = s.call(t)
+            if c: return c
+        if t == 'U':
+            o = ['w.sel', f'w.us[{s.ix()}]', 'w.h.u', f'w.us[{s.ix()}]']
+            us = [n for n, x in names if x == 'U']
+            c = s.call('Hit')
+            if c: o.append(c + '.u')
+            hs = [n for n, x in names if x == 'Hit']
+            o += [h + '.u' for h in hs]
+            if r.random() < .1: o = ['mu(i)']
+            if d < 2 and r.random() < .15: return f'(i%{r.randint(2, 4)}==0 ? {s.old(t, names, d+1)} : {s.old(t, names, d+1)})'
+            return r.choice(o)
+        if t == 'U?':
+            o = [n + '.target' for n, x in names if x == 'U'] + ['w.sel.target', f'w.us[{s.ix()}].target', 'none']
+            if r.random() < .5: return s.old('U', names, d+1)
+            return r.choice(o)
+        if t == '[U]':
+            o = ['w.near', 'w.us', f'w.g[i%3]', 'w.sel.pals'] + [n + '.pals' for n, x in names if x == 'U']
+            x = r.random()
+            if x < .3: return f'filter({r.choice(o)}, x => x.hp > i%{r.randint(2, 9)})'
+            if x < .4: return f'{r.choice(o)}[..0]'
+            if x < .55: return f'[{s.old("U", names, d+1)}, {s.old("U", names, d+1)}]'
+            if x < .6: return '[mu(i)]'
+            return r.choice(o)
+        if t == 'Hit':
+            if r.random() < .3: return 'w.h'
+            return f'Hit {{ u: {s.old("U", names, d+1)}, at: i, s: {r.choice([chr(36)+chr(34)+"h{i}"+chr(34), "w.sel.name", chr(34)+"q"+chr(34)])} }}'
+        if t == 'Deep':
+            return f'Deep {{ u: {s.old("U", names, d+1)}, l: [i, 2], k: {s.old("K", names, d+1)} }}'
+        if t == 'E':
+            x = r.random()
+            if x < .15: return 'w.e'
+            if x < .25: return 'Non'
+            if x < .5: return f'One({s.old("U", names, d+1)})'
+            if x < .75: return f'Two({s.old("U", names, d+1)}, {chr(36)}"e{{i}}")'
+            return f'Lst({s.old("[U]", names, d+1)})'
+        if t == 'K':
+            o = ['w.k', f'w.ks[{s.ix()}]', 'w.sel.k'] + [n + '.k' for n, x in names if x == 'U']
+            if r.random() < .1: return 'mk(i)'
+            return r.choice(o)
+
+    PLACES = {'U': ['w.sel', 'w.us[I]', 'w.h.u', 'w.m[i%4]', 'w.near[N]'], 'U?': ['w.sel.target', 'w.us[I].target', 'X.target'], '[U]': ['w.near', 'w.g[i%3]', 'w.sel.pals', 'X.pals'],
+              'Hit': ['w.h', 'w.hit'], 'E': ['w.e'], 'K': ['w.k', 'w.ks[I]', 'w.sel.k', 'X.k'], 'Deep': ['w.dp']}
+
+    def store(s, ind, names):
+        r = s.r
+        t = r.choice(list(s.PLACES))
+        us = [n for n, x in names if x == 'U']
+        p = r.choice([x for x in s.PLACES[t] if us or 'X' not in x])
+        p = p.replace('I', s.ix()).replace('X', r.choice(us or ['w.sel']))
+        x = r.random()
+        if x < .25:
+            v = {'U': 'mu(i+20)', 'U?': 'mu(i+30)', '[U]': '[mu(i+40)]', 'Hit': 'Hit { u: mu(i+50), at: 1, s: "n" }', 'E': 'Two(mu(i+60), "n")', 'K': 'mk(i+70)', 'Deep': 'Deep { u: mu(i+80), l: [], k: mk(i) }'}[t]
+        else:
+            v = s.old(t, names)
+        if 'N]' in p:
+            return [f'{ind}if len(w.near) > 0 {{ w.near[0] = {v} }}']
+        if t in ('U', '[U]', 'Hit', 'K', 'E') and r.random() < .3:
+            n = s.v()
+            return [f'{ind}let {n} = {v}', f'{ind}{p} = {n}'] + ([f'{ind}{p} = {n}'] if r.random() < .1 else [])
+        return [f'{ind}{p} = {v}']
+
+    def stmts(s, ind, names, n, d=0):
+        r, out = s.r, []
+        names = list(names)
+        for _ in range(n):
+            x = r.random()
+            sub = ind + IND
+            if x < .4: out += s.store(ind, names)
+            elif x < .5:
+                t = r.choice(['U', '[U]', 'Hit', 'E', 'K', 'U?'])
+                nm = s.v()
+                if t == 'U?': continue
+                out.append(f'{ind}let {nm} = {s.old(t, names)}')
+                names.append((nm, t))
+            elif x < .6 and d < 2:
+                nm = s.v()
+                a = s.old('[U]', names)
+                if a.startswith('['): a = 'w.near'
+                out += [f'{ind}for {nm} in {a} {{'] + s.stmts(sub, names + [(nm, 'U')], r.randint(1, 2), d+1) + [ind + '}']
+            elif x < .7 and d < 2:
+                nm = s.v()
+                c = s.call('U?') or 'w.sel.target'
+                out += [f'{ind}if let {nm} = {c} {{'] + s.stmts(sub, names + [(nm, 'U')], r.randint(1, 2), d+1) + [ind + '}']
+            elif x < .75:
+                us = [n for n, q in names if q == 'U'] + ['w.sel', f'w.us[{s.ix()}]']
+                out.append(f'{ind}{r.choice(us)}.name = {chr(36)}"r{{i}}"')
+            elif x < .8:
+                us = [n for n, q in names if q == 'U'] + ['w.sel']
+                out.append(f'{ind}{r.choice(us)}.hp = i%13')
+            elif x < .88:
+                a = r.choice(['w.near', f'w.g[i%3]', 'w.sel.pals'] + [n for n, q in names if q == '[U]'])
+                out += [f'{ind}if len({a}) < 6 {{ push({a}, {s.old("U", names)}) }}']
+            elif x < .93:
+                out.append(f'{ind}if len(w.near) > 2 {{ {r.choice(["remove(w.near, 0)", "w.sel = pop(w.near)", "w.near = []"])} }}')
+            elif x < .97 and d < 2:
+                nm = s.v()
+                out += [f'{ind}var {nm} = {s.old("U", names)}', f'{ind}for x in w.us {{ if x.hp < {nm}.hp {{ {nm} = x }} }}']
+                names.append((nm, 'U'))
+            else:
+                us = [n for n, q in names if q == 'U'] + ['w.sel']
+                out.append(f'{ind}t += hu({r.choice(us)}, 1)' if ind != IND or True else '')
+        return out
+
+    def func(s, k):
+        r = s.r
+        t = r.choice(['U', 'U', 'U?', 'U?', '[U]', '[U]', 'Hit', 'E', 'K', 'Deep'])
+        names, b, i1, i2 = [('u', 'U')], [], IND, IND*2
+        name = f'f{k}'
+        if r.random() < .3:
+            b += s.stmts(i1, names, r.randint(1, 2), 1)
+        x = r.random()
+        if x < .3 and t == 'U?':
+            b += [f'{i1}for x in w.us {{', f'{i2}if x.hp > i%{r.randint(3, 9)} {{ return {r.choice(["x", "x", "x.target", s.old("U?", names + [("x", "U")])])} }}', i1 + '}', f'{i1}return {r.choice(["none", "none", s.old("U?", names)])}']
+        elif x < .5 and t in ('U', 'U?', 'E'):
+            a = {'U': s.old('U', names), 'U?': 'none', 'E': 'Non'}[t]
+            v = {'U': 'x', 'U?': 'x', 'E': r.choice(['One(x)', 'Two(x, x.name)'])}[t]
+            ty = {'U': '', 'U?': ': U?', 'E': ': E'}[t]
+            b += [f'{i1}var b{ty} = {a}', f'{i1}for x in {s.old("[U]", names) if r.random() < .5 else "w.us"} {{ if x.hp > i%{r.randint(3, 9)} {{ b = {v} }} }}']
+            if r.random() < .15 and t == 'E': b.append(f'{i1}w.e = b')
+            b.append(f'{i1}return b')
+        elif x < .7 and t == '[U]':
+            b += [f'{i1}var b: [U] = {r.choice(["[]", "[]", "[u]", "w.near", s.old("[U]", names)])}', f'{i1}for x in w.us {{ if x.hp > i%{r.randint(3, 9)} && len(b) < 9 {{ push(b, {r.choice(["x", "x", "x", "u", "mu(i)"])}) }} }}']
+            if r.random() < .15: b.append(f'{i1}w.near = b')
+            if r.random() < .2: b.append(f'{i1}reverse(b)')
+            if r.random() < .1: b.append(f'{i1}if len(b) > 0 {{ b[0] = {s.old("U", names)} }}')
+            b.append(f'{i1}return b')
+        elif x < .7 and t == 'Hit':
+            b += [f'{i1}var b = {s.old("Hit", names)}', f'{i1}for x in w.us {{ if x.hp > i%{r.randint(3, 9)} {{', f'{i2}b.u = {r.choice(["x", "x", "x", "mu(i)"])}', f'{i2}b.at = x.hp', i1 + '} }', f'{i1}return b']
+        else:
+            for _ in range(r.randint(0, 2)):
+                b.append(f'{i1}if i%{r.randint(2, 5)}=={r.randint(0, 1)} {{ return {s.old(t, names)} }}')
+            b.append(f'{i1}return {s.old(t, names)}')
+        s.f[t].append((name, 0))
+        if any('t += ' in x for x in b): b.insert(0, IND + 'var t = 0')
+        s.out.append(f'fn {name}(w: W, u: U, i: int) -> {t} {{\n' + '\n'.join(b) + '\n}\n')
+
+    def prog(s, rounds):
+        r = s.r
+        for k in range(r.randint(2, 5)): s.func(k)
+        if r.random() < .6:
+            b = s.stmts(IND, [('u', 'U')], r.randint(1, 3))
+            s.out.append('fn act(w: W, u: U, i: int) {\n' + IND + 'var t = 0\n' + '\n'.join(b) + '\n' + IND + 'u.hp += t%3\n}\n')
+            act = [IND*2 + r.choice(['act(w, w.sel, i)', 'for x in w.us { act(w, x, i) }', 'act(w, w.us[i%5], i)'])]
+        else: act = []
+        body = s.stmts(IND*2, [], r.randint(1, 4))
+        body.insert(r.randint(0, 0) if r.random() < .5 else len(body), '\n'.join(act)) if act else None
+        return HEAD + ''.join(s.out) + 'fn main() {\n\tlet us = map(range(0, 5), k => mu(k))\n\tlet w = W { us: us, sel: us[0], near: [us[1]], hit: none, h: Hit { u: us[2], at: 0, s: "" }, e: Non, ks: map(range(0, 5), k => mk(k+9)), k: mk(8), m: {}, g: [[], [us[1]], []], dp: none }\n\tvar t = 0\n\tfor i in 0..' + str(rounds) + ' {\n\t\tlet junk = $"round {i} {w.sel.name}"\n' + '\n'.join(body) + '\n\t\tprint(hs(junk)+hw(w)+t%1000)\n\t}\n}\n'
+
+
+MODE = sys.argv[4] if len(sys.argv) > 4 else 'run'
+N = int(os.environ.get('ROUNDS', '12'))
+if os.environ.get('SHOW'):
+    print(P(A).prog(N))
+    sys.exit()
+
+
+def run(c, d, t=20):
+    e = dict(os.environ, ASAN_OPTIONS='detect_leaks=0', FLEDGE_THREADS='1')
+    lim = None if MODE == 'asan' and c[0].endswith('/x') else lambda: resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
+    try:
+        r = subprocess.run(c, cwd=d, capture_output=True, text=True, errors='replace', timeout=t, env=e, preexec_fn=lim)
+        return r.returncode, r.stdout[-3000:], r.stderr[-1500:]
+    except subprocess.TimeoutExpired:
+        return 'slow', '', ''
+
+
+def one(seed):
+    with tempfile.TemporaryDirectory() as d:
+        open(d + '/x.fdg', 'w').write(P(seed).prog(N))
+        w = run([C, 'run', '--interpret', 'x.fdg'], d)
+        if w[0] == 'slow':
+            return seed, 'slow'
+        if '"errors"' in w[1]:
+            return seed, 'refused ' + w[1][:300]
+        if MODE == 'run':
+            g = run([C, 'run', 'x.fdg'], d)
+        else:
+            b = run([C, 'build', '--release', 'x.fdg', '-o', 'x', '--emit-c', 'x.c'], d, 90)
+            if b[0]:
+                return seed, 'WRONG build ' + b[1][:200]
+            if MODE == 'asan':
+                b = run(['clang', '-O0', '-fwrapv', '-fsanitize=address', '-w', 'x.c', '-o', 'x', '-lm', '-pthread'], d, 90)
+                if b[0]:
+                    return seed, 'refused clang ' + b[2][:200]
+            g = run([d + '/x'], d)
+        if g[0] == 'slow':
+            return seed, 'slow'
+        if (g[0] == 0) != (w[0] == 0) or g[1] != w[1]:
+            return seed, f'WRONG {w[0]} {g[0]} {g[2][:400]}'
+        return seed, 'ok' if w[0] == 0 else 'stopped ' + w[1][-200:] + w[2][:200]
+
+
+n = {}
+with cf.ThreadPoolExecutor(int(os.environ.get('J', '4'))) as x:
+    for seed, r in x.map(one, range(A, B)):
+        n[r.split()[0]] = n.get(r.split()[0], 0) + 1
+        if r.startswith('WRONG') or r.split()[0] not in ('ok', 'slow') and n[r.split()[0]] < 25:
+            print(seed, r, flush=True)
+print(n)
