@@ -57,14 +57,19 @@ static int socketpair(int domain, int type, int proto, int sv[2]) {
     int al = sizeof in;
     if (l != INVALID_SOCKET && bind(l, (struct sockaddr *)&in, sizeof in) == 0 && listen(l, 1) == 0 && getsockname(l, (struct sockaddr *)&in, &al) == 0 &&
         (a = socket(AF_INET, SOCK_STREAM, 0)) != INVALID_SOCKET && connect(a, (struct sockaddr *)&in, sizeof in) == 0) b = accept(l, 0, 0);
+    int err = b == INVALID_SOCKET ? WSAGetLastError() : 0;
     if (l != INVALID_SOCKET) closesocket(l);
-    if (b == INVALID_SOCKET) { if (a != INVALID_SOCKET) closesocket(a); return -1; }
+    if (b == INVALID_SOCKET) { if (a != INVALID_SOCKET) closesocket(a); WSASetLastError(err); return -1; }
     sv[0] = (int)a; sv[1] = (int)b;
     return 0;
 }
+// Each input takes a connection, whose port Windows keeps for two minutes after its end: a fast machine uses all of them up
+static int no_ports(void) { return WSAGetLastError() == WSAEADDRINUSE || WSAGetLastError() == WSAENOBUFS; }
 #define write(fd, p, n) nc_send((fd), (p), (n))
 #define read(fd, p, n) nc_recv((fd), (p), (n))
 #define close(fd) nc_close(fd)
+#else
+static int no_ports(void) { return 0; }
 #endif
 
 static uint64_t rng = 88172645463325252ull;
@@ -84,10 +89,14 @@ static size_t frame(unsigned char *o, int fin, int op, const unsigned char *p, s
     return k + n;
 }
 
-// Gives the bytes to the server side of a connection and reads messages until it is closed.
-static void run(const unsigned char *d, size_t n) {
+// Gives the bytes to the server side of a connection and reads messages until it is closed. 0: there is no port left
+static int run(const unsigned char *d, size_t n) {
     int sv[2];
-    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) abort();
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) {
+        if (no_ports()) return 0;
+        fprintf(stderr, "no pair of sockets\n");
+        abort();
+    }
     int big = 1 << 22;
     setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, (const char *)&big, sizeof big);
     setsockopt(sv[1], SOL_SOCKET, SO_RCVBUF, (const char *)&big, sizeof big);
@@ -122,6 +131,7 @@ static void run(const unsigned char *d, size_t n) {
         at += (ssize_t)(h + len);
     }
     close(sv[0]);
+    return 1;
 }
 
 int main(int argc, char **argv) {
@@ -155,7 +165,10 @@ int main(int argc, char **argv) {
             case 3: if (at + 1 < n) d[at + 1] = 0xff; break; // a huge length
             }
         }
-        run(d, n);
+        if (!run(d, n)) {
+            if (!runs) { fprintf(stderr, "no port left\n"); abort(); }
+            break;
+        }
     }
     free(d); free(pay);
     printf("fuzz websocket: %ld inputs\n", runs);
