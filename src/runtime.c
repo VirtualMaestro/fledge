@@ -5308,6 +5308,14 @@ static void tn_del_back(void *p, int64_t n) {
     r->used = 1;
     TN_POISON(p, k * 8);
 }
+// p, n bytes that x of the arena of s has outgrown. In a loop that frees what it replaces, new arrays and maps look for
+// memory in the list of the loop, and x goes there too: with its old blocks in the list above, that one only gets longer.
+static void tn_del_outgrown(tn_side *s, void *x, void *p, int64_t n) {
+    if (!s || !s->f || n > TN_SMALL || !tn_young_in(x, s)) { tn_del_back(p, n); return; }
+    char *q = (char *)(((uintptr_t)p + 7) & ~(uintptr_t)7); // (wasm32, as in tn_grow_in)
+    int64_t m = (((char *)p + n - q) + 7) & ~(int64_t)7;
+    if (m > 0) tn_pend(s, q, m);
+}
 static int tn_del_grow(tn_arr *a, int64_t size) {
     if (a->p == TN_DEAD) tn_panic(35, 0, 0, 0);
     int64_t old = a->cap * size, n = old ? old * 2 : 4 * size;
@@ -5323,7 +5331,7 @@ static int tn_del_grow(tn_arr *a, int64_t size) {
         if (old) memcpy(q, p, (size_t)old);
         a->p = q; a->cap = (int32_t)(n / size);
     }
-    if (old) tn_del_back(p, old);
+    if (old) tn_del_outgrown(s, p == (void *)(a + 1) ? (void *)a : p, p, old);
     if (used) tn_use(used);
     return 1;
 }
@@ -5340,7 +5348,7 @@ static int tn_del_map_grow(void *p, int64_t kind) {
     tn_use(s);
     tn_map_grow_rs(m, cap, s && s->f > TN_FREES_ON ? s : 0, kind, q ? q : TN_NO_ROOM);
     tn_unuse(s);
-    if (old) tn_del_back(e, old);
+    if (old) tn_del_outgrown(s, e, e, old);
     if (used) tn_use(used);
     return 1;
 }
@@ -5430,7 +5438,8 @@ TN_FAR tn_arr *tn_del_arr_fill(int64_t n, const void *x, int64_t size, int64_t k
 }
 TN_FAR tn_map *tn_del_map_new(tn_side *s, int64_t n, int64_t kind) {
     tn_dels *d = tn_dels_now();
-    tn_map *m = tn_del_place(d, tn_del_at(d, s), kind);
+    int64_t i = tn_del_at(d, s);
+    tn_map *m = tn_del_place(d, i, kind);
     int recorded = m && m->zs;
     if (!m) m = tn_alloc_in(s, sizeof *m);
     memset(m, 0, sizeof *m);
@@ -5438,7 +5447,9 @@ TN_FAR tn_map *tn_del_map_new(tn_side *s, int64_t n, int64_t kind) {
     if (n) {
         int64_t cap = TN_MAP_FIRST;
         while (cap < n) cap *= 2;
-        tn_use(s); tn_map_grow_rs(m, cap, 0, 0, TN_NO_ROOM); tn_unuse(s);
+        int64_t b = (int64_t)tn_map_bytes(cap);
+        void *q = b <= TN_SMALL && i >= 0 ? tn_del_block(&d->v[i], b) : 0;
+        tn_use(s); tn_map_grow_rs(m, cap, s && s->f > TN_FREES_ON ? s : 0, 0, q ? q : TN_NO_ROOM); tn_unuse(s);
     }
     return m;
 }
@@ -5844,7 +5855,7 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
         return r;
     }
     case 4: {
-        tn_map *m = p, *r = tn_map_new_in(s);
+        tn_map *m = p, *r = d[i + 4] < 0 ? tn_map_new_in(s) : tn_del_map_new(s, 0, d[i + 4]);
         for (int64_t j = 0; j < m->n; j++) {
             tn_ent *x = tn_map_nth(m, j);
             if (!x) continue;
@@ -5854,7 +5865,7 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
             void *q = tn_map_put_rs(r, k, d[i + 1], s->f > TN_FREES_ON ? s : 0);
             tn_unuse(s);
             if (d[i + 3]) { // the box of a value struct or a 128-bit number
-                *(void **)q = tn_alloc_in(s, d[i + 3]);
+                *(void **)q = d[i + 4] < 0 ? tn_alloc_in(s, d[i + 3]) : tn_del_box(s, d[i + 3]);
                 memcpy(*(void **)q, (void *)x->val, (size_t)d[i + 3]);
                 continue;
             }
