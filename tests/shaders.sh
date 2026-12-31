@@ -1216,8 +1216,8 @@ fields() { # the first field, the second one, the shader, what the message has
 }
 pos='@builtin(position) pos: vec4'
 fs=$'@fragment\nfn fs(o: Out) -> vec4 = o.pos'
-for t in mat4 bool bvec2 str '[int]' 'int?' Kind texture2d; do
-    fields "$pos" "@location(0) n: $t" "$fs" '@location is for numbers and vectors; `n` is neither'
+for t in mat4 bool bvec2 i128 str '[int]' 'int?' Kind texture2d; do
+    fields "$pos" "@location(0) n: $t" "$fs" '@location is for numbers of up to 64 bits and vectors; `n` is neither'
 done
 for t in int i32 uint u8 i16 u32 float double f64 f16 vec3 ivec2 uvec4 half3; do
     fields "$pos" "@location(0) n: $t" "$fs" ok
@@ -1232,8 +1232,11 @@ fields '@location(0) pos: vec4' '@location(0) n: vec4' $'@fragment\nfn fs() -> O
 fields "$pos" '@location(0) n: bool' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: true }' '`n` is neither'
 fields "$pos" '@builtin(front_facing) n: bool' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: true }' '`front_facing` is no output'
 fields "$pos" '@builtin(frag_depth) n: float' $'@vertex\nfn vs(@builtin(vertex_index) i: int) -> Out = Out { pos: vec4(1.0), n: 1.0 }' '`frag_depth` is no output'
-fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(o: Out, @location(0) c: vec4) -> vec4 = o.n+c' '`o.n` and `c` have the same @location'
+fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(o: Out, @location(0) c: vec4) -> vec4 = o.n+c' '`o.n` and `c` both have @location(0)'
 fields "$pos" '@location(0) n: vec4' $'@vertex\nfn vs(@location(3) a: vec4, @location(3) b: vec4) -> vec4 = a+b' '`a` and `b` both have @location(3)'
+fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(o: Out, q: Out) -> vec4 = o.n+q.n' '`o.pos` and `q.pos` both have @builtin(position)'
+fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(o: Out, @location(1) b: vec4, @location(2) c: vec4) -> vec4 = o.n+b+c' ok
+fields "$pos" '@location(0) n: vec4' $'@fragment\nfn fs(@builtin(position) a: vec4, @builtin(position) b: vec4) -> vec4 = a+b' '`a` and `b` both have @builtin(position)'
 fields "$pos" '@location(0) n: vec4' $'@compute(1)\nfn cs(out: [int]) {\n\tlet m = Made { n: 1 }\n\tout[0] = 1\n}' 'the field `n` of type `int?`'
 # an enum and a struct of one name in two files: only the struct goes to the GPU
 printf 'enum Mode {\n\tA\n\tB\n}\n' >"$dir/kinds.fdg"

@@ -152,6 +152,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             Stage::Mesh => "mesh",
         };
         let mut params = vec![];
+        let mut places: Vec<(PKind, String)> = vec![];
         let (mut binding, mut bufs, mut texs, mut smps, mut tables) = (0, 0, 0, 0, 0);
         let mut bad = None;
         for (k, (name, sp, t)) in f.params.iter().enumerate() {
@@ -271,10 +272,6 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                         bad = Some(e15(*sp, "@location is for numbers and vectors that a vertex or fragment shader gets".into()));
                         break;
                     }
-                    if let Some(x) = params.iter().find(|x: &&Param| x.kind == PKind::Location(n)) {
-                        bad = Some(e15(*sp, format!("`{}` and `{name}` both have @location({n}); give each of them a number of its own", x.name)));
-                        break;
-                    }
                     PKind::Location(n)
                 }
                 _ => match &g {
@@ -352,14 +349,18 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 bad = Some(e15(slot.map_or(*sp, |a| a.sp), format!("`{}` and `{name}` both have the number {m}; give each of them a @slot of its own", x.name)));
                 break;
             }
-            params.push(Param { name: name.clone(), g, kind, binding: b, metal: m, slot: n, fmt });
-        }
-        // a @location parameter next to the struct of the input
-        if let (None, Some((s, x))) = (&bad, params.iter().find_map(|x| if let (PKind::StageIn, G::St(n)) = (&x.kind, &x.g) { Some((n, x)) } else { None })) {
-            let same = (0..structs[s].len()).find_map(|k| params.iter().find(|y| field_io(p, s, k).as_ref() == Some(&y.kind)).map(|y| (k, y)));
-            if let Some((k, y)) = same {
-                bad = Some(e15(f.sp, format!("`{}.{}` and `{}` have the same @location or @builtin; give each of them a place of its own", x.name, structs[s][k].0, y.name)));
+            // what comes in at a place comes in once, also in the fields of a struct
+            let here: Vec<(PKind, String)> = match (&kind, &g) {
+                (PKind::StageIn, G::St(s)) => structs[s].iter().enumerate().filter_map(|(k, x)| Some((field_io(p, s, k)?, format!("{name}.{}", x.0)))).collect(),
+                (PKind::Location(_) | PKind::Builtin(_), _) => vec![(kind.clone(), name.clone())],
+                _ => vec![],
+            };
+            if let Some((x, y)) = here.iter().find_map(|y| places.iter().find(|x| x.0 == y.0).map(|x| (x, y))) {
+                bad = Some(e15(*sp, format!("`{}` and `{}` both have {}; give each of them a place of its own", x.1, y.1, io_text(&x.0))));
+                break;
             }
+            places.extend(here);
+            params.push(Param { name: name.clone(), g, kind, binding: b, metal: m, slot: n, fmt });
         }
         if let Some(b) = bad {
             push(&mut out, b);
@@ -411,6 +412,14 @@ fn push(out: &mut Vec<Result<Entry, Diag>>, e: Result<Entry, Diag>) {
     }
     out.push(e);
 }
+/// How the place of an input or output is written.
+fn io_text(io: &PKind) -> String {
+    match io {
+        PKind::Location(l) => format!("@location({l})"),
+        PKind::Builtin(b) => format!("@builtin({b})"),
+        _ => String::new(),
+    }
+}
 /// Is the field `k` of the struct `s` of a number type that `G` has no name for: a synonym, or a small integer, which is an
 /// i32 or u32 on the GPU? Also true for a name that no type has: the checker says that.
 fn number(p: &Prog, s: &str, k: usize) -> bool {
@@ -433,13 +442,9 @@ fn stage_fields(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G, fr
     let mut seen: Vec<(PKind, &str)> = vec![];
     for (k, (name, g)) in structs[n].iter().enumerate() {
         let (Some(io), Some(sp)) = (field_io(p, n, k), field_span(p, n, k)) else { continue };
-        let attr = match &io {
-            PKind::Location(l) => format!("@location({l})"),
-            PKind::Builtin(b) => format!("@builtin({b})"),
-            _ => continue,
-        };
+        let attr = io_text(&io);
         let m = match &io {
-            PKind::Location(_) if !matches!(g, G::V(k, _) if *k != S::B) && !number(p, n, k) => format!("@location is for numbers and vectors; `{name}` is neither{}", if let G::M(_) = g { ": give each column a field of its own" } else { "" }),
+            PKind::Location(_) if !matches!(g, G::V(k, _) if *k != S::B) && !number(p, n, k) => format!("@location is for numbers of up to 64 bits and vectors; `{name}` is neither{}", if let G::M(_) = g { ": give each column a field of its own" } else { "" }),
             // frag_depth: checked with the result of the fragment shader
             PKind::Builtin(b) if b == "position" && *g != G::V(S::F, 4) => "builtin `position` is a vec4".into(),
             PKind::Builtin(b) if b == "front_facing" && input && *g != B1 => "builtin `front_facing` is a bool".into(),
