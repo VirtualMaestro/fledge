@@ -717,43 +717,22 @@ impl Links {
             // stands between the two
             let types: Vec<&Ty> = made.keys().copied().collect();
             let place: HashMap<&Ty, usize> = types.iter().enumerate().map(|(k, t)| (*t, n + k)).collect();
-            let next = |g: usize| -> Vec<usize> {
-                if g >= n {
-                    return made[types[g - n]].clone();
-                }
-                all[g].iter().chain(&calls[g]).copied().chain(called[g].iter().filter_map(|t| place.get(t).copied())).collect()
-            };
+            let mut next: Vec<Vec<usize>> = (0..n).map(|g| all[g].iter().chain(&calls[g]).copied().chain(called[g].iter().filter_map(|t| place.get(t).copied())).collect()).collect();
+            next.extend(types.iter().map(|t| made[*t].clone()));
             // a function that calls itself, also through others, may be deep: its arrays stay out of the stack
-            for i in 0..n {
-                if !funcs[i].as_ref().is_some_and(|c| !c.fixed.is_empty()) {
-                    continue;
-                }
-                let mut seen = vec![false; n + types.len()];
-                let mut todo = vec![i];
-                while let Some(g) = todo.pop() {
-                    for g in next(g) {
-                        if !std::mem::replace(&mut seen[g], true) {
-                            todo.push(g);
-                        }
-                    }
-                }
-                if seen[i] {
-                    funcs[i].as_mut().unwrap().fixed.clear();
-                }
+            let again = cycles(&next);
+            for (c, _) in funcs.iter_mut().zip(&again).filter(|x| *x.1) {
+                c.iter_mut().for_each(|c| c.fixed.clear());
             }
-            // without the functions that nothing calls, again and again, those are left that such a function reaches
-            let mut left = vec![0; n + types.len()];
-            (0..left.len()).for_each(|g| next(g).iter().for_each(|x| left[*x] += 1));
-            let mut todo: Vec<usize> = (0..left.len()).filter(|g| left[*g] == 0).collect();
+            let mut todo: Vec<usize> = (0..next.len()).filter(|g| again[*g]).collect();
+            deep = again;
             while let Some(g) = todo.pop() {
-                for x in next(g) {
-                    left[x] -= 1;
-                    if left[x] == 0 {
-                        todo.push(x);
+                for x in &next[g] {
+                    if !std::mem::replace(&mut deep[*x], true) {
+                        todo.push(*x);
                     }
                 }
             }
-            deep = left[..n].iter().map(|k| *k > 0).collect();
         }
         Links { sums, calls: all, funcs: funcs.into_iter().map(|c| c.unwrap_or_else(none)).collect(), loops, on, deep }
     }
@@ -791,6 +770,52 @@ impl Links {
     pub fn young_in(&self, body: Loop, e: &Expr) -> bool {
         self.loops.get(&body).is_some_and(|i| self.around(*i, e).is_some_and(|mut a| a.any(|l| l == body)))
     }
+}
+
+/// The nodes of a graph that lead back to themselves: one pass (Tarjan), so that a program of many functions costs little
+fn cycles(next: &[Vec<usize>]) -> Vec<bool> {
+    let n = next.len();
+    let mut back = vec![false; n];
+    // the turn in which a node came, from 1 on, and the first turn that it leads back to; n+1 when its group is done
+    let (mut turn, mut low, mut count) = (vec![0; n], vec![0; n], 0);
+    let mut open = vec![];
+    let mut path: Vec<(usize, usize)> = vec![];
+    for start in 0..n {
+        if turn[start] == 0 {
+            path.push((start, 0));
+        }
+        while let Some((g, k)) = path.last_mut() {
+            let g = *g;
+            if *k == 0 {
+                count += 1;
+                (turn[g], low[g]) = (count, count);
+                open.push(g);
+            }
+            if let Some(x) = next[g].get(*k) {
+                *k += 1;
+                back[g] |= *x == g;
+                if turn[*x] == 0 {
+                    path.push((*x, 0));
+                } else {
+                    low[g] = low[g].min(low[*x]);
+                }
+                continue;
+            }
+            path.pop();
+            if let Some((up, _)) = path.last() {
+                low[*up] = low[*up].min(low[g]);
+            }
+            if low[g] == turn[g] {
+                let at = open.iter().rposition(|x| *x == g).unwrap();
+                let many = open.len() - at > 1;
+                for x in open.drain(at..) {
+                    back[x] |= many;
+                    low[x] = n + 1;
+                }
+            }
+        }
+    }
+    back
 }
 
 /// The functions that the program makes function values, by type; and for each function the types of the function values
