@@ -26,9 +26,9 @@ Peak memory in MB, Linux, 4 threads:
 
 | program | before | here | `FLEDGE_THREADS=1` |
 |---|---|---|---|
-| the one above, 5 rounds | 104 | 43 | 33 |
-| 20 rounds | 418 | 46 | 33 |
-| 80 rounds | 1,548 | 47 | 33 |
+| the one above, 5 rounds | 104 | 43–51 | 33 |
+| 20 rounds | 418 | 46–57 | 33 |
+| 80 rounds | 1,548 | 47–66 | 33 |
 | 5,000 rounds | | 47 | |
 | `map` to structs with a text and an array, 40 rounds | 723 | 78 | 71 |
 | `t.rows = map(..)` in each round, 40 rounds | 577 | 141 | 134 |
@@ -54,6 +54,6 @@ The loan of a helper starts with 512 bytes and then grows, because a `map` of a 
 
 If a part fails, nothing changes: the caller runs the loop itself, and the loans stay as they are, because a helper may still write into the items.
 
-**Tests.** `tests/ok/parallel_map.fdg` has the `delete`, the rows with maps, and long texts and large arrays in items. `tests/memory/parallel_map.fdg`: 660 MB before, 50 MB now, with 1 to 16 threads. Because memory is freed now that was never freed before, I also looked for reads of freed memory. I changed the emitted C so that every such loop runs on the helpers only, however short it is, and ran it under ASan and UBSan: 92 files of `tests/ok` (561 loops), the same with each test in a loop, and 220 random programs that store, replace, share and return such rows (2,322 loops). All gave the output of the plain build. The new tests are clean under ThreadSanitizer too, and `tests/memory.sh` and `tests/threads.sh` pass.
+**Tests.** `tests/ok/parallel_map.fdg` has the `delete`, the rows with maps, and long texts and large arrays in items. `tests/memory/parallel_map.fdg`: 660 MB before, about 55 MB now, with 1 to 16 threads. `tests/ok/parallel_small.fdg` is a mistake that I made on the way: a small chunk that such a loan gave back was taken for a text of 40 KB. A spare chunk is asked for its room now, and with ASan the runtime checks it, because `TN_UNPOISON` hid it. Because memory is freed now that was never freed before, I also looked for reads of freed memory. I changed the emitted C so that every such loop runs on the helpers only, however short it is, and ran it under ASan and UBSan: 92 files of `tests/ok` (561 loops), the same with each test in a loop, and 320 random programs that store, replace, share and return such rows. All gave the output of the plain build. The new tests are clean under ThreadSanitizer too, and `tests/memory.sh` and `tests/threads.sh` pass.
 
 Cheers
