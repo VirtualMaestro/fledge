@@ -31,11 +31,12 @@ Peak memory, `build --release`:
 | `m["log"] += ..` in a function, 30,000 times | 433 MB | 5 MB |
 | `o.text = base+str(i)`, 100 KB, 3,000 times | 288 MB | 2.5 MB |
 | `tests/memory/field_append.fdg` with one global variable | 527 MB | 3 MB |
+| `tests/memory/long_texts_call.fdg`, first part: a function replaces texts of 20 KB in a loop, and is called 400 times | 941 MB | 4 MB |
 
 What stays: each `+=` there still copies the text, so the time grows with the square of the length. Functions that call themselves and `run --interpret` keep the old copies. spec/memory.md says so now.
 
-It changes what the runtime frees, so take it after 1.0 if you prefer. It contains the commit of #NUMBER_OF_LOOP_ERRORS, because a loop that ends with an error would lose more memory without it; please take that one first.
+For functions that are called in a loop: a text that the function's own loop made is freed at the next round of that loop. A text from before the call may still be held by the caller, so it waits for the caller's next round. The same record is used again for the next text, so its address does not tell the age of the text. So a loop with the leave of its caller has a number, and the table of long texts keeps it.
 
-Tests: `tests/memory/long_texts.fdg`, with sizes around 4 KB and 64 KB. About 1,000 random programs that keep, share, grow and replace texts of 1 byte to 200 KB gave the same in all modes, also under AddressSanitizer.
+Tests: `tests/memory/long_texts.fdg`, with sizes around 4 KB and 64 KB, and `tests/memory/long_texts_call.fdg` for such functions. `tests/memory.sh --short` passes, with AddressSanitizer. About 1,000 random programs that keep, share, grow and replace texts of 1 byte to 200 KB gave the same in all modes, also under AddressSanitizer.
 
 Cheers
