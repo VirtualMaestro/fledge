@@ -2,5 +2,5 @@
 fn main() {
 	let c: chan[int] = channel(2)
 	spawn send(c, 3)
-	print(receive(c) ?? 0)
+	print(receive(c)??0)
 }
