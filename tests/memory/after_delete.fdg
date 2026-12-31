@@ -51,7 +51,7 @@ fn main() {
 	// the long loop is the inner one
 	for level in 0..2 {
 		w.tags = ["x"]
-		for i in 0..300000 {
+		for i in 0..1000000 {
 			delete w.list
 			w.list = []
 			for k in 0..12 { push(w.list, i) }

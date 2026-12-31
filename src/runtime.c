@@ -5311,11 +5311,12 @@ static void tn_del_back(void *p, int64_t n) {
 }
 // The items of a new array in the arena of s, a loop that frees what it replaces: from the blocks that this loop freed, else
 // from those that were outgrown or deleted. Growth puts them there (tn_del_back), so a loop that only makes arrays with
-// items must look there too.
+// items must look there too. But only this run of the loop frees them again: it takes no block that is older (tn_young_in).
 static void *tn_del_room(tn_side *s, int64_t n) {
     void *p = tn_reuse(s, (n + 7) & ~(int64_t)7);
-    int64_t i = p || !tn_ar.dels ? -1 : tn_del_at(tn_ar.dels, s);
-    if (i >= 0) p = tn_del_block(&tn_ar.dels->v[i], n);
+    int64_t i = p || !tn_ar.dels ? -1 : tn_del_at(tn_ar.dels, s), k = (n + 7) / 8;
+    tn_dregion *r = i < 0 ? 0 : &tn_ar.dels->v[i];
+    if (r && k < r->nblocks && r->block[k].n && tn_young_in(r->block[k].v[r->block[k].n - 1], s)) p = tn_del_block(r, n);
     return p ? p : tn_alloc_in(s, n);
 }
 static int tn_del_grow(tn_arr *a, int64_t size) {
