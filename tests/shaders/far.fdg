@@ -94,6 +94,10 @@ fn far(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], qs: [int]
 	fs[at+1] = float(-3000000000)
 	fs[at+2] = float(PART)+float(k)
 	fs[at+3] = float(PART*PART)
+	// numbers beyond 32 bits next to an int: the value counts here, not its low bits
+	fs[at+4] = float(k+PART*2)
+	fs[at+5] = float(int((PART*2+k)/1000))
+	fs[at+6] = float(u32(PART*2+k<i)+u32(-LAST-k<0)*2)
 }
 
 fn main() {
@@ -113,6 +117,7 @@ fn main() {
 		let g = gb*(1<<int(u%4))
 		assert sums[at+30]==q+g+1&&sums[at+31]==g/2&&sums[at+32]==q-gb*k-1&&sums[at+33]==q+min(gb*k, long(5))
 		assert sums[at+34]==(u/256%256+4294967291)%4294967296
+		assert fs[at+4]==float(k+6000000000)&&fs[at+5]==float((k+6000000000)/1000)&&fs[at+6]==2.0
 	}
 	for x in out { print(x) }
 	for x in sums { print(x) }
