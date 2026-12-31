@@ -97,3 +97,7 @@ test "in a function, and in one that gives the value" {
 	}
 	assert u.last=="name 49 6"&&n==10*8+40*9
 }
+
+fn main() {
+	print("ok")
+}
