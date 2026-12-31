@@ -453,6 +453,8 @@ fn words(t: &str) -> impl Iterator<Item = &str> {
     t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| !w.is_empty())
 }
 
+/// Before a function with large arrays on the stack.
+const NOT_INLINE: &str = "__attribute__((noinline)) ";
 /// Marks where a function definition begins; becomes `static ` when no other unit calls it.
 pub const DEF: char = '\u{1}';
 
@@ -765,7 +767,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 let i = i.parse::<usize>().unwrap();
                 if !open(i) {
                     u.push_str("static ");
-                    if dbg.is_none() && !trace && (lib.is_none() && enum_reader(p, &p.funcs[i], sizes[at[i]]) || leaf(rest)) {
+                    if dbg.is_none() && !trace && (lib.is_none() && enum_reader(p, &p.funcs[i], sizes[at[i]]) || leaf(rest)) && !rest.starts_with(NOT_INLINE) {
                         u.push_str("inline ");
                     }
                 }
@@ -1534,8 +1536,10 @@ impl<'a> C<'a> {
             self.keep = own::plan(self.p, &self.facts, f, i);
             let mut stack: Vec<_> = self.keep.stack.iter().map(|(v, n)| (*v, *n)).collect();
             stack.sort();
+            let mut large = 0;
             for (v, n) in stack {
                 let Ty::Arr(t) = &f.locals[v] else { unreachable!() };
+                large += n * self.p.item_size(t) as usize;
                 let t = self.item_ty(t);
                 let _ = writeln!(self.o, "struct {{ tn_arr a; {t} d[{n}]; }} at{v};");
             }
@@ -1579,6 +1583,12 @@ impl<'a> C<'a> {
             self.o.push_str("}\n");
             if k == 0 && self.wide.get(i) == Some(&true) {
                 self.widen(i, f, from);
+            }
+            if large > 1 << 10 {
+                // a recursive function that it became a part of would have these arrays in each of its calls
+                let def = format!("{DEF}{i}{DEF}");
+                let at = self.o.rfind(&def).unwrap() + def.len();
+                self.o.insert_str(at, NOT_INLINE);
             }
         }
     }
