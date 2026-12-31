@@ -139,3 +139,7 @@ test "a map with gaps" {
 		assert len(a.list[0])==21&&a.list[0][u64(98*4096)]==98+r
 	}
 }
+
+fn main() {
+	print("ok")
+}
