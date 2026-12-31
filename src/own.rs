@@ -1233,12 +1233,18 @@ impl Giving<'_> {
             self.there = true;
             return self.from(e);
         }
-        if !matches!(e.ty, Ty::Enum(..)) {
+        let gone: Vec<*const Stmt> = self.at.iter().filter(|r| var(r.1) == Some(v) || shallow_copy(r.1).is_some_and(|x| var(x.0) == Some(v))).map(|r| r.0 as *const Stmt).collect();
+        if matches!(e.ty, Ty::Enum(..)) {
+            // an enum never changes, but a new part of it does: `var e = Hit(Blow { .. })`, `w.last = e`, then a write to that Blow
+            let was = std::mem::take(&mut self.deep);
+            let good = of.iter().all(|(e, _)| self.gives(e)) && (!self.deep || only_used(&self.f.body, v, &gone, self.values, false));
+            self.deep |= was;
+            return good;
+        } else {
             // no other name has it, and what goes into it later was there before too
             let mut sites = vec![];
             collect(&self.f.body, &mut sites);
             let into = |s: &&Store| root(s.1) == Some(v) && !s.2;
-            let gone: Vec<*const Stmt> = self.at.iter().filter(|r| var(r.1) == Some(v) || shallow_copy(r.1).is_some_and(|x| var(x.0) == Some(v))).map(|r| r.0 as *const Stmt).collect();
             if !matches!(e.ty, Ty::Arr(_) | Ty::Struct(_)) || !only_used(&self.f.body, v, &gone, self.values, false) || !sites.iter().filter(into).all(|s| var(s.1) == Some(v) && self.part(s.3)) {
                 return false;
             }
@@ -1433,6 +1439,14 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
     }
     if want.is_empty() {
         return;
+    }
+    // a str variable leaves its buffer in the same lists (`tn_untext`), and `let old = v` or a `for x in v` still has it
+    for site in &w.sites {
+        if let (Some((l, _)), Some(Target::Loop(t) | Target::OuterOr(t))) = (site.place, k.stores.get(&site.stmt)) {
+            if matches!(l.k, EK::Var(..)) && *p.place(l) == Ty::Str {
+                frees.entry(*t).or_default().insert(format!("{:?}", Ty::Str));
+            }
+        }
     }
     fn walk<'a>(b: &'a [Stmt], f: &'a Func, at: &mut Vec<Holder<'a>>, see: &mut dyn FnMut(*const Stmt, &[Holder])) {
         let n = at.len();

@@ -222,6 +222,51 @@ test "states and a search in a tree" {
 	if let t = c.all[3].target { assert t.name=="u3" } else { assert false }
 }
 
+// a function stores an enum with a new part and changes that part: the place has it too
+struct Blow { by: int }
+enum Event {
+	Struck(Blow)
+	Seen(Unit)
+	Path([int])
+}
+struct Log { units: [Unit], last: Event }
+fn strike(g: Log, i: int, more: int) {
+	for u in g.units { if u.id==more { return } }
+	var e = Struck(Blow { by: i })
+	if i==900 { e = Seen(g.units[0]) }
+	g.last = e
+	match e {
+		Struck(b) => b.by += 100
+		_ => {}
+	}
+}
+fn walk(g: Log, i: int) {
+	for u in g.units { if u.id==i { return } }
+	var e = Path([i])
+	if i==900 { e = Seen(g.units[0]) }
+	g.last = e
+	match e {
+		Path(p) => push(p, 7)
+		_ => {}
+	}
+}
+fn told(e: Event) -> int = match e {
+	Struck(b) => b.by
+	Seen(u) => u.id
+	Path(p) => len(p)*1000+p[0]
+}
+
+test "a stored enum and the variable have one new part" {
+	let g = Log { units: [unit(5000)], last: Path([]) }
+	for i in 0..40 {
+		let rows = map(range(0, 9), k => [k, i])
+		strike(g, i, 1)
+		assert told(g.last)==100+i&&rows[1][0]==1
+		walk(g, i)
+		assert told(g.last)==2000+i
+	}
+}
+
 fn main() {
 	print("ok")
 }
