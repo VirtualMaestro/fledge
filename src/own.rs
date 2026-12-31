@@ -2759,7 +2759,7 @@ impl<'a> Walk<'a> {
             let before = self.outer.len();
             for &(v, s, at) in &lets {
                 let Some(site) = self.sites.iter().find(|s| std::ptr::eq(s.stmt, at)) else { continue };
-                if self.outer.contains(&v) || site.call.is_some() || site.boxed || site.key.is_some_and(|k| !scalar(&k.ty)) || self.target(site, &[], own, true) != Some(Target::Outer) {
+                if self.outer.contains(&v) || site.call.is_some() || site.boxed || self.target(site, &[], own, true) != Some(Target::Outer) {
                     continue;
                 }
                 let SK::Let(.., e, _) = &s.k else { continue };
@@ -3314,8 +3314,7 @@ fn born_let<'a>(p: &Prog, values: &Vals, f: &Func, s: &Stmt, rest: &'a [Stmt]) -
         SK::Expr(e) => pushed(e)?,
         _ => return None,
     };
-    let keyed = matches!(&place.k, EK::Index(x, k) if matches!(x.ty, Ty::Map(..)) && !scalar(&k.ty));
-    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &uses, values) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
+    (stores_once(value, *v, values) && !matches!(place.k, EK::Var(..)) && only_used(&f.body, *v, &uses, values) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
 }
 /// How often each variable is named in an expression, also in the blocks in it: `map` or `count` of a stream is a match
 /// with a loop.
