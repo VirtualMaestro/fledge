@@ -1093,6 +1093,14 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
     if want.is_empty() {
         return;
     }
+    // a str variable leaves its buffer in the same lists (`tn_untext`), and `let old = v` or a `for x in v` still has it
+    for site in &w.sites {
+        if let (Some((l, _)), Some(Target::Loop(t) | Target::OuterOr(t))) = (site.place, k.stores.get(&site.stmt)) {
+            if matches!(l.k, EK::Var(..)) && *p.place(l) == Ty::Str {
+                frees.entry(*t).or_default().insert(format!("{:?}", Ty::Str));
+            }
+        }
+    }
     fn walk<'a>(b: &'a [Stmt], f: &'a Func, at: &mut Vec<Holder<'a>>, see: &mut dyn FnMut(*const Stmt, &[Holder])) {
         let n = at.len();
         for s in b {
@@ -2139,6 +2147,10 @@ impl Shape<'_> {
             Ty::Map(k, x) => {
                 let boxed = x.is_128() || self.p.is_value(x);
                 self.v.extend([MAP, (**k == Ty::Str) as i32, 0, if boxed { box_size(self.p, x) as i32 } else { 0 }]);
+                // the text keys go too: `str` is one of the types that are freed, so what holds a text (`keys(m)`) counts
+                if **k == Ty::Str && self.node(k) == 0 && !self.moves {
+                    self.v[i as usize + 1] = 0;
+                }
                 if !boxed {
                     let c = self.node(x);
                     self.v[i as usize + 2] = c;

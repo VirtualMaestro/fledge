@@ -1,0 +1,49 @@
+// a vector, or a part of it, that goes into its own lanes: all lanes are read before the first is written
+value struct Body {
+	pos: vec3
+	turn: vec2
+}
+
+fn show(v: vec3) {
+	print($"{v.x} {v.y} {v.z}")
+}
+
+fn turned(v: vec3) -> vec3 {
+	var a = v
+	a.zxy = a
+	return a
+}
+
+fn main() {
+	var a = vec2(1.0, 2.0)
+	a.yx = a
+	print($"{a.x} {a.y}")
+	var b = vec3(1.0, 2.0, 3.0)
+	b.zxy = b
+	show(b)
+	b.yx = b.xy
+	show(b)
+	b.yz = b.xy
+	show(b)
+	b.yx += b.xy
+	show(b)
+	show(turned(vec3(4.0, 5.0, 6.0)))
+	let xs = [vec3(1.0, 2.0, 3.0), vec3(7.0, 8.0, 9.0)]
+	xs[1].zxy = xs[1]
+	xs[0].yzx = xs[1]
+	show(xs[0])
+	show(xs[1])
+	let body = Body { pos: vec3(1.0, 2.0, 3.0), turn: vec2(4.0, 5.0) }
+	var c = body
+	c.pos.yzx = c.pos
+	c.turn.yx = c.turn
+	show(c.pos)
+	print($"{c.turn.x} {c.turn.y}")
+	var k = ivec3(1, 2, 3)
+	k.yzx = k
+	print($"{k.x} {k.y} {k.z}")
+	for i in 0..3 {
+		a.yx = a
+	}
+	print($"{a.x} {a.y}")
+}

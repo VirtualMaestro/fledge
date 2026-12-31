@@ -26,8 +26,9 @@ fn numbers(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: 
 	out[at+11] = select(q, 1, k<3000000000)
 	out[at+12] = select(q, 1, (-4611686018427387904>>109)>(-4611686018427387904))
 	out[at+13] = long(min(9000000000, k))
-	// a u32: the bits of -100 and -5
-	out[at+14] = long(-100/(u|1))
+	// a u32: the bits of a negative number. Metal divides a constant that has no exact float wrong (4294967196u/u, also
+	// without Fledge), so this one has one
+	out[at+14] = long(-1294967296/(u|1))
 	out[at+15] = long(max(u, -5))
 	out[at+16] = select(q, 1, u<-5)
 	out[at+17] = long(u*2654435761+(-7))
