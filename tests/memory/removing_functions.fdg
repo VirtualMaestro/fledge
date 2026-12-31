@@ -21,6 +21,11 @@ fn forget(w: World, id: int) {
 	if has(w.all, id) { remove(w.all, id) }
 }
 
+fn next(shots: [Unit]) -> Unit? {
+	if len(shots)<4 { return none }
+	return remove(shots, 0)
+}
+
 fn main() {
 	let w = World { units: [], shots: [], all: {} }
 	var n = 0
@@ -29,6 +34,8 @@ fn main() {
 		push(w.shots, Unit { id: frame, name: $"shot {frame}", path: [] })
 		w.all[frame] = Unit { id: frame, name: "", path: [frame] }
 		n = (n+step(w, frame))%1000003
+		if let u = next(w.shots) { n = (n+len(u.name))%1000003 }
+		push(w.shots, Unit { id: frame, name: "new", path: [] })
 		cut(w.shots)
 		forget(w, frame-2)
 	}
