@@ -341,7 +341,7 @@ pub struct Lower<'a> {
     /// by file and name
     consts: HashMap<(usize, String), G>,
     /// constants without a type that no int holds
-    wide_consts: HashMap<(usize, String), i128>,
+    large: HashMap<(usize, String), i128>,
     scopes: Vec<HashMap<String, G>>,
     params: HashSet<String>,
     gpu: bool,
@@ -415,10 +415,6 @@ fn items<'a>(vars: impl Iterator<Item = (&'a String, &'a G)>) -> HashMap<String,
 fn item_mark(n: &str) -> String {
     format!("{n} ") // no name has a space
 }
-/// The mark of a name that is a long on the CPU: `let z = 3000000000`. Its type holds the value, or nothing for a var.
-fn wide_mark(n: &str) -> String {
-    format!("{n} =")
-}
 /// Is this `[texture2d]`, the type of a table of textures without its length?
 pub fn is_table(t: &TyEx) -> bool {
     matches!(t, TyEx::Arr(t) if matches!(&**t, TyEx::Name(n, _) if n == "texture2d"))
@@ -483,7 +479,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         fun_value: G::Other,
         mapped: None,
         consts: HashMap::new(),
-        wide_consts: HashMap::new(),
+        large: HashMap::new(),
         scopes: vec![],
         params: HashSet::new(),
         gpu: false,
@@ -566,7 +562,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         l.consts.insert((file_of(c.sp.s), c.name.clone()), g);
         if let (None, EK::Int(v)) = (&c.ty, &c.val.k) {
             if i32::try_from(*v).is_err() {
-                l.wide_consts.insert((file_of(c.sp.s), c.name.clone()), *v);
+                l.large.insert((file_of(c.sp.s), c.name.clone()), *v);
             }
         }
     }
@@ -778,94 +774,9 @@ impl Lower<'_> {
         };
         self.scopes.iter().rev().find(|s| s.contains_key(n)).is_some_and(|s| s.contains_key(&item_mark(n)))
     }
-    /// A number without a type that is beyond an int, is a long on the CPU and has the bits of a u32 on the GPU. The same for
-    /// what is made of it. This says so of an int expression, and gives the value if that is known here.
-    fn wide(&self, e: &Expr) -> Option<Option<i128>> {
-        let int = |v: i128| i32::try_from(v).is_ok();
-        match &e.k {
-            EK::Int(v) => (!int(*v)).then_some(Some(*v)),
-            EK::Var(n, _) => match self.scopes.iter().rev().find(|s| s.contains_key(n))?.get(&wide_mark(n))? {
-                G::St(v) => Some(v.parse().ok()),
-                _ => None,
-            },
-            EK::Bin(op, a, b) if !op.is_cmp() && !matches!(op, Op::And | Op::Or) => {
-                let (wa, wb) = (self.wide(a), self.wide(b));
-                let w = if matches!(op, Op::Shl | Op::Shr) { wa.is_some() } else { wa.is_some() || wb.is_some() };
-                let val = |w: Option<Option<i128>>, e: &Expr| match (w, &e.k) {
-                    (Some(v), _) => v,
-                    (None, EK::Int(v)) => Some(*v),
-                    _ => None,
-                };
-                w.then(|| {
-                    let (a, b) = (val(wa, a)?, val(wb, b)?);
-                    let v = match op {
-                        Op::Add => a + b,
-                        Op::Sub => a - b,
-                        Op::Mul => a.checked_mul(b)?,
-                        Op::Div => a.checked_div(b)?,
-                        Op::Rem => a.checked_rem(b)?,
-                        Op::BitAnd => a & b,
-                        Op::BitOr => a | b,
-                        Op::BitXor => a ^ b,
-                        Op::Shr if (0..32).contains(&b) => a >> b,
-                        Op::Shl if (0..32).contains(&b) => a << b,
-                        _ => return None,
-                    };
-                    i64::try_from(v).ok().map(i128::from)
-                })
-            }
-            EK::Neg(x) => self.wide(x).map(|v| v.map(|v| -v)),
-            EK::Inv(x) => self.wide(x).map(|v| v.map(|v| !v)),
-            EK::Call(n, _, a, _) if matches!(n.as_str(), "abs" | "min" | "max") => a.iter().any(|x| self.wide(x).is_some()).then(|| {
-                let mut v = a.iter().map(|x| if let EK::Int(v) = x.k { Some(v) } else { self.wide(x)? });
-                match (n.as_str(), v.next()??, v.next()) {
-                    ("abs", a, None) => Some(a.abs()),
-                    ("min", a, Some(b)) => Some(a.min(b?)),
-                    ("max", a, Some(b)) => Some(a.max(b?)),
-                    _ => None,
-                }
-            }),
-            EK::Match(m) => m.arms.iter().any(|a| a.value.as_ref().is_some_and(|v| self.wide(v).is_some())).then_some(None),
-            _ => None,
-        }
-    }
-    /// The ints in an expression that `wide` finds get the bits of a u32, as the GPU has them there: `3000000000/k`. False
-    /// where that is not done.
-    fn bits(&mut self, e: &mut Expr) -> bool {
-        if self.wide(e).is_none() {
-            if !matches!(e.k, EK::Int(v) if v >= 0) {
-                let x = take(e);
-                *e = self.call("shader_cvt_u32_int".into(), x.sp, vec![x]);
-            }
-            return true;
-        }
-        match &mut e.k {
-            EK::Bin(Op::Shl | Op::Shr, a, _) => self.bits(a),
-            EK::Bin(_, a, b) => self.bits(a) && self.bits(b),
-            EK::Neg(x) | EK::Inv(x) => self.bits(x),
-            EK::Call(n, _, a, _) if matches!(n.as_str(), "min" | "max") => a.iter_mut().all(|x| self.bits(x)),
-            EK::Int(_) | EK::Var(..) => true,
-            _ => false,
-        }
-    }
-    /// Such an expression with a value of 32 bits becomes that number.
-    fn fold(&self, e: &mut Expr) {
-        self.number(e, false);
-    }
-    /// The same with a larger value, which makes it a long: `k>-LIMIT`.
-    fn number(&self, e: &mut Expr, any: bool) {
-        if let Some(Some(v)) = self.wide(e).filter(|_| self.gpu) {
-            if any || fits_32(v) {
-                e.k = EK::Int(v);
-            }
-        }
-    }
     /// `e` goes into a variable, a parameter or a result of type u32: on the CPU that is a long kept below 2^32. An int may be
     /// negative (a GPU keeps its bits), and the value of CPU code any long, such as a sum with a u32 field.
     fn keep_u32(&mut self, e: &mut Expr, have: &G, want: &G) {
-        if *want == U1 && *have == I1 {
-            self.fold(e);
-        }
         // an i64 of GPU code is an i128 on the CPU: an int expression that becomes one wraps too, and a u32 one is done
         // before it does
         if self.gpu && *want == G::V(S::L, 1) && !is_int(e) && !matches!(e.k, EK::Var(..)) {
@@ -883,7 +794,6 @@ impl Lower<'_> {
             return;
         }
         let helper = match have {
-            G::V(S::I, 1) if self.gpu && self.wide(e).is_some() && (!by_sign(e) || self.bits(e)) => "shader_u32",
             G::V(S::I, 1) => "shader_cvt_u32_int",
             G::V(S::L, 1) | G::Other if !self.gpu => "shader_u32",
             _ => return,
@@ -1315,7 +1225,7 @@ impl Lower<'_> {
             }
         }
         match &mut s.k {
-            SK::Let(name, _, _, muts, t, v, _) => {
+            SK::Let(name, _, _, _, t, v, _) => {
                 let mut tv = self.ex(v);
                 let g = match t {
                     Some(t) => {
@@ -1332,12 +1242,6 @@ impl Lower<'_> {
                         if self.gpu && tv == F1 {
                             *t = Some(TyEx::Name("f32".into(), v.sp));
                         }
-                        // `let far = 9000000000` is a long
-                        if self.gpu && tv == I1 && matches!(self.wide(v), Some(Some(x)) if !fits_32(x)) {
-                            self.number(v, true);
-                            self.long_lit(v);
-                            tv = G::V(S::L, 1);
-                        }
                         if self.is_item(v) { G::Other } else { tv }
                     }
                 };
@@ -1352,10 +1256,6 @@ impl Lower<'_> {
                 }
                 self.copy(v, &g);
                 let n = name.clone();
-                if let Some(w) = self.wide(v).filter(|_| self.gpu && g == I1) {
-                    let v = w.filter(|_| !*muts).map_or(String::new(), |v| v.to_string());
-                    self.scopes.last_mut().unwrap().insert(wide_mark(&n), G::St(v));
-                }
                 self.scopes.last_mut().unwrap().insert(n, g);
             }
             SK::Assign(place, op, val) => {
@@ -1482,11 +1382,7 @@ impl Lower<'_> {
                     self.keep_u32(a, &ta, &t);
                     self.keep_u32(b, &tb, &t);
                 }
-                let wide = self.gpu && t == I1 && (self.wide(a).is_some() || self.wide(b).is_some());
                 self.scopes.push(HashMap::from([(n.clone(), t)]));
-                if wide {
-                    self.scopes.last_mut().unwrap().insert(wide_mark(n), G::St(String::new()));
-                }
                 self.block(body);
                 self.scopes.pop();
             }
@@ -1668,48 +1564,31 @@ impl Lower<'_> {
             }
             _ => (ta, tb),
         };
-        // a name for a number beyond an int, and a sum of such numbers, count as the number: `u^z` with `let z = 3000000000`
-        if self.gpu && ta == I1 && tb == I1 && !op.is_cmp() && !matches!(op, Op::And | Op::Or) {
-            let mut e = mk(EK::Bin(op, Box::new(a), Box::new(b)), sp);
-            self.fold(&mut e);
-            match e.k {
-                EK::Bin(_, x, y) => (a, b) = (*x, *y),
-                _ => return (e, I1),
-            }
-        }
-        let cut = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::BitAnd);
-        for (e, t, other) in [(&mut a, &ta, &tb), (&mut b, &tb, &ta)] {
-            if *t == I1 && !lit(e) && other.kind().is_some_and(|k| !k.float()) {
-                if !cut || by_sign(e) {
-                    self.fold(e);
-                }
-                // a u32 needs the low bits only
-                if !(cut && *other == U1) && matches!(self.wide(e), Some(Some(v)) if !fits_32(v)) {
-                    self.number(e, true);
-                }
-            }
-        }
-        // GPU code: 9000000000 is a long, and next to an int so is the result. Up to 2^32 it can be the bits of an int
-        // (`k*2654435761` of a hash), but not where its value counts: `k<3000000000`
         let shift = matches!(op, Op::Shl | Op::Shr);
-        let long = |l: &mut Self, e: &mut Expr, t: G, other: &G| {
-            let out = |v: i128| match other {
-                G::V(S::U, 1) => !(i32::MIN as i128..=u32::MAX as i128).contains(&v),
-                G::V(S::I | S::L, 1) => v < i32::MIN as i128 || v > if op.is_cmp() { i32::MAX as i128 } else { u32::MAX as i128 },
-                _ => false,
-            };
-            if !l.gpu || t != I1 || !lit(e) || chosen(e, &|e| matches!(e.k, EK::Int(v) if !out(v))) {
-                return t;
+        let (ta0, tb0) = (ta.clone(), tb.clone());
+        let (mut ta, mut tb) = (ta, tb);
+        let u64 = |t: &G| *t == G::V(S::Q, 1);
+        for (e, t, other) in [(&mut a, &mut ta, u64(&tb0)), (&mut b, &mut tb, u64(&ta0))] {
+            if let Some(v) = number(e).filter(|_| other) {
+                (e.k, *t) = (EK::Int(v), I1);
             }
-            l.long_lit(e);
-            G::V(S::L, 1)
+        }
+        // a number from 2^31 on next to a long is a long, and where its value counts: `k<3000000000`
+        let ty = |e: &Expr, t: G, other: &G| {
+            let int = op.is_cmp() && self.gpu && *other == I1;
+            if t == U1 && lit(e) && (int || matches!(other, G::V(S::L | S::Q, _))) { if int { G::V(S::L, 1) } else { I1 } } else { t }
         };
-        let ta = long(self, &mut a, ta, if shift { &I1 } else { &tb });
-        let tb = if shift { tb } else { long(self, &mut b, tb, &ta) };
+        let (ta, tb) = (ty(&a, ta.clone(), &tb), ty(&b, tb, &ta));
+        for (e, t) in [(&mut a, &ta), (&mut b, &tb)] {
+            if self.gpu && lit(e) && *t == G::V(S::L, 1) {
+                self.long_lit(e);
+            }
+        }
         // -1>>u is the shift of an int
         let minus = shift && lit(&a) && !chosen(&a, &|e| matches!(e.k, EK::Int(v) if v >= 0));
         // an int next to a u32 is one, so the bits of a negative int count: not in + - * &, where the result is cut. The
         // whole int expression is done before it is one: in `u+(k>>1)` the shift is that of an int
+        let cut = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::BitAnd);
         if self.gpu && !shift {
             for (e, t, other) in [(&mut a, &ta, &tb), (&mut b, &tb, &ta)] {
                 if (t, other) == (&I1, &U1) {
@@ -1836,6 +1715,13 @@ impl Lower<'_> {
     pub fn ex(&mut self, e: &mut Expr) -> G {
         let sp = e.sp;
         match &mut e.k {
+            // a number from 2^31 on is a long on the CPU, as a u32 is, and has the bits of one on the GPU
+            EK::Int(v) if self.gpu && u32_only(*v) => U1,
+            // a larger one is a long
+            EK::Int(v) if self.gpu && i32::try_from(*v).is_err() && i64::try_from(*v).is_ok() => {
+                self.long_lit(e);
+                G::V(S::L, 1)
+            }
             EK::Int(_) | EK::Huge(_) => I1,
             EK::Float(_) => F1,
             EK::Bool(_) => B1,
@@ -1845,15 +1731,15 @@ impl Lower<'_> {
             }
             EK::Var(n, _) => {
                 let g = self.look(n);
-                // a constant beyond an int is a number here: the shader has it in place of the name anyway
+                // the shader has the number in place of the name
                 if self.gpu && g == I1 && !self.scopes.iter().any(|s| s.contains_key(n)) {
                     let at = match n.split_once('.') {
                         Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x)),
                         None => Some((self.file, n.as_str())),
                     };
-                    if let Some(v) = at.and_then(|(f, x)| self.wide_consts.get(&(f, x.to_string()))) {
+                    if let Some(v) = at.and_then(|(f, x)| self.large.get(&(f, x.to_string()))) {
                         e.k = EK::Int(*v);
-                        return g;
+                        return self.ex(e);
                     }
                 }
                 if self.gpu && g == G::Other {
@@ -1874,6 +1760,11 @@ impl Lower<'_> {
             }
             EK::Neg(a) => {
                 let t = self.ex(a);
+                // -LIMIT of a constant is the number too
+                if let Some(v) = number(a).filter(|v| self.gpu && *v > i32::MAX as i128) {
+                    e.k = EK::Int(-v);
+                    return self.ex(e);
+                }
                 if matches!(t, G::St(_)) {
                     return self.op_ty("-", &[t]);
                 }
@@ -2169,7 +2060,7 @@ impl Lower<'_> {
         }
         self.mapped = made;
         let lit = |e: &Expr| matches!(e.k, EK::Int(_));
-        let mut args = std::mem::take(args);
+        let args = std::mem::take(args);
         let mut rewrite = |l: &mut Self, helper: String, args: Vec<Expr>| {
             *e = l.call(helper, sp, args);
         };
@@ -2287,19 +2178,6 @@ impl Lower<'_> {
             || (half_arg && matches!(name.as_str(), "int" | "float" | "f32" | "long" | "i64" | "u64"))
             || (self.gpu && name == "int" && bits_arg)
             || (self.gpu && (matches!(name.as_str(), "long" | "i64" | "u64") || (wide_arg && matches!(name.as_str(), "int" | "float"))));
-        // float(9000000000): 32 bits do not hold it on the way
-        if self.gpu {
-            for (t, a) in ts.iter_mut().zip(args.iter_mut()).filter(|_| matches!(G::builtin(&name), Some(G::V(S::F | S::H, _) | G::M(_)))) {
-                if let Some(Some(v)) = self.wide(a).filter(|_| *t == I1).filter(|v| v.is_some_and(|v| !fits_32(v))) {
-                    if name == "float" || name == "f32" {
-                        *e = mk(EK::Float(v as f64), sp);
-                        return F1;
-                    }
-                    a.k = EK::Float(v as f64);
-                    *t = F1;
-                }
-            }
-        }
         if let Some(g) = G::builtin(&name).filter(|g| !g.is_scalar() || conv) {
             match &g {
                 // f16(x): the nearest f16; float(h), int(h) of an f16
@@ -2324,6 +2202,11 @@ impl Lower<'_> {
                 // int(x) and float(x) of a 64-bit integer: the low 32 bits, or the nearest float; int(x) of a u32
                 G::V(S::I | S::F, 1) if wide_arg || bits_arg => {
                     let g = g.clone();
+                    // float(9000000000) needs no long of the GPU
+                    if let Some(v) = number(&args[0]).filter(|_| g == F1) {
+                        *e = mk(EK::Float(v as f64), sp);
+                        return g;
+                    }
                     rewrite(self, format!("shader_cvt_{}_{}", g.name(), ts[0].name()), args);
                     return g;
                 }
@@ -2334,6 +2217,10 @@ impl Lower<'_> {
                     }
                     let g = g.clone();
                     // a literal beyond an int is an i64 here
+                    let mut args = args;
+                    if let Some(v) = number(&args[0]) {
+                        args[0].k = EK::Int(v);
+                    }
                     let from = match args[0].k {
                         EK::Int(v) if v > i32::MAX as i128 || v < i32::MIN as i128 => G::V(S::L, 1),
                         _ => ts[0].clone(),
@@ -2386,14 +2273,6 @@ impl Lower<'_> {
                     if ts[0] == G::Other {
                         rewrite(self, "shader_u32".into(), args);
                         return U1;
-                    }
-                    let mut args = args;
-                    if self.gpu && ts[0] == I1 && self.wide(&args[0]).is_some() {
-                        self.keep_u32(&mut args[0], &I1, &U1);
-                        if !lit(&args[0]) {
-                            *e = args.remove(0);
-                            return U1;
-                        }
                     }
                     // a literal beyond an int (u32(3000000000)) is a long on the CPU, as a u32 is
                     let t = match args[0].k {
@@ -2510,15 +2389,10 @@ impl Lower<'_> {
         if let Some(&(_, n, k)) = FUNCS.iter().find(|f| f.0 == name) {
             let mut args = args;
             if self.gpu && matches!(name.as_str(), "min" | "max") && ts.iter().all(|t| matches!(t, G::V(S::I | S::U | S::L, 1))) {
-                for (a, t) in args.iter_mut().zip(&ts) {
-                    if *t == I1 && ts.iter().any(|t| *t != I1) || !is_int(a) && self.wide(a).is_some() {
-                        self.number(a, true);
-                    }
-                }
-                // up to 2^32 it is the bits of a u32 next to one. Next to an int its value counts, as in `k<3000000000`
-                let most = if args.iter().zip(&ts).any(|(a, t)| *t == I1 && !is_int(a) && self.wide(a).is_none()) { i32::MAX as i128 } else { u32::MAX as i128 };
+                // next to an int the value of a number counts, as in `k<3000000000`
+                let int = args.iter().zip(&ts).any(|(a, t)| *t == I1 && !is_int(a));
                 for (a, t) in args.iter_mut().zip(ts.iter_mut()) {
-                    if *t == I1 && is_int(a) && !chosen(a, &|e| matches!(e.k, EK::Int(v) if (i32::MIN as i128..=most).contains(&v))) {
+                    if *t == U1 && is_int(a) && int {
                         self.long_lit(a);
                         *t = G::V(S::L, 1);
                     }
@@ -2778,7 +2652,9 @@ impl Lower<'_> {
     fn func_ty(&mut self, name: &str, k: Fk, ts: &mut [G], args: &[Expr], sp: Span) -> Option<G> {
         let wide = ts.iter().max_by_key(|t| t.lanes()).cloned().unwrap();
         // that of the first argument that is not a literal: min(0.1, h) as min(h, 0.1)
-        let kind = ts.iter().zip(args).find(|(_, a)| !is_int(a) && !is_float(a)).or_else(|| ts.iter().zip(args).find(|(_, a)| is_float(a))).and_then(|(t, _)| t.kind()).unwrap_or(S::I);
+        let kind = ts.iter().zip(args).find(|(_, a)| !is_int(a) && !is_float(a)).or_else(|| ts.iter().zip(args).find(|(_, a)| is_float(a))).and_then(|(t, _)| t.kind());
+        // or that of all literals: max(3000000000, 5) is a u32
+        let kind = kind.unwrap_or(if ts.contains(&U1) { S::U } else { S::I });
         let fail = |l: &mut Self, m: String| {
             l.err("FDG0006", sp, m);
             None
@@ -2896,9 +2772,17 @@ fn by_sign(e: &Expr) -> bool {
         _ => false,
     }
 }
-/// Has this number the bits of an int or a u32?
-fn fits_32(v: i128) -> bool {
-    (i32::MIN as i128..=u32::MAX as i128).contains(&v)
+/// Is this a number that a u32 holds and an int does not?
+fn u32_only(v: i128) -> bool {
+    v > i32::MAX as i128 && v <= u32::MAX as i128
+}
+/// The number that `e` is, also as a long of GPU code
+fn number(e: &Expr) -> Option<i128> {
+    match &e.k {
+        EK::Int(v) => Some(*v),
+        EK::Call(n, _, a, _) if n == "shader_cvt_i64_i64" => number(&a[0]),
+        _ => None,
+    }
 }
 fn is_int(e: &Expr) -> bool {
     chosen(e, &|e| matches!(e.k, EK::Int(_)))

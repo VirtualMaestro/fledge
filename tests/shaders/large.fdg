@@ -44,7 +44,7 @@ fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u
 	out[at+17] = u+(PRIME^k)
 	out[at+18] = u+PRIME/(k|1)
 	out[at+19] = u^(PRIME%((k>>1)|1))
-	out[at+20] = u+max(PRIME, 5)
+	out[at+20] = u+max(PRIME, 5)+clamp(PRIME, 1, NONE)-min(u, PRIME)
 	let v = uvec2(NONE, u)
 	out[at+21] = v.x-v.y
 	let h = k*PRIME
