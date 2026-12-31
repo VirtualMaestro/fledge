@@ -49,8 +49,8 @@ fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u
 	out[at+21] = v.x-v.y
 	let h = k*PRIME
 	out[at+22] = u^h
-	out[at+24] = NONE+1
-	out[at+25] = (NONE*2)^(NONE<<4)
+	out[at+24] = (u&~PRIME)+(NONE-1)
+	out[at+25] = u32(NONE>5)+u32(PRIME==NONE)
 	out[at+26] = (k&NONE)+(k^PRIME)+~NONE
 	out[at+27] = select(0, NONE, u>PRIME)+select(u, 7, k<0)
 	out[at+28] = u>>4294967295

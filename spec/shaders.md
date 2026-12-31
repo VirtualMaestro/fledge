@@ -75,7 +75,7 @@ On a cache miss the graphics driver still has to prepare the pipeline.
 
 | Type | Meaning |
 |---|---|
-| `float`, `int`, `u32`, `bool` | 32 bits; `float` is f32 on the GPU and the CPU; on the CPU a u32 is a long kept below 2^32; outside of GPU code a u32 item or field is read as a plain long, so `p.n*2` does not wrap until it goes into a u32. In GPU code a number from 2^31 on is a u32, also next to an int (`k*2654435761`), and a larger one a long; compared with an int it is a long. `x << n` and `x >> n` have the type of x, n is an int or u32, and only its low 5 bits count (6 for a `long` or `u64`) |
+| `float`, `int`, `u32`, `bool` | 32 bits; `float` is f32 on the GPU and the CPU; on the CPU a u32 is a long kept below 2^32; outside of GPU code a u32 item or field is read as a plain long, so `p.n*2` does not wrap until it goes into a u32. In GPU code a number from 2^31 on is a u32, also next to an int (`k*2654435761`), and a larger one a long; compared with an int, or in a sum that goes into a long, it is a long too. Numbers alone are computed exactly: `NONE>5`. `x << n` and `x >> n` have the type of x, n is an int or u32, and only its low 5 bits count (6 for a `long` or `u64`) |
 | `vec2`, `vec3`, `vec4` | float vectors; `ivec2..4` of int, `uvec2..4` of u32, `bvec2..4` of bool |
 | `mat2`, `mat3`, `mat4` | float matrices, column by column; `m[0]` is the first column |
 | `texture2d`, `image2d`, `sampler` | a texture to read, an rgba32float image to write, a sampler |
