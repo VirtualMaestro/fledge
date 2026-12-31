@@ -2910,14 +2910,16 @@ impl<'a> Walk<'a> {
         }
         // `let near = around(w, u)`, `u.near = near`: nothing else has the array
         if let Some(v) = self.last.get(&(e as *const Expr)) {
-            let found = self.names.iter().find(|(x, _)| x == v).and_then(|(_, e)| self.around(e, l, 0))?;
+            let made = self.names.iter().find(|(x, _)| x == v)?.1;
+            let found = self.around(made, l, 0)?;
             let mut older = found.older.clone();
             for s in self.sites.iter().filter(|s| s.into.and_then(root) == Some(*v) && !s.whole) {
                 if s.into.and_then(var) != Some(*v) || !self.keeps_as_is(s.value, l) {
                     return None;
                 }
-                // a literal that goes into an array of the round is of the round too, and has to move with it
-                if self.round(s, l) && !matches!(s.value.k, EK::Variant(_, _, ref v) if v.is_empty()) && !self.old(s.value, l) {
+                // the array of `let c = filter(a, f)` is of the round, so a literal that goes into it is too, and would have to move
+                // with it. (What a call gives counts as older: a literal goes into the arena of the loop.)
+                if gathered(made).is_some() && !matches!(s.value.k, EK::Variant(_, _, ref v) if v.is_empty()) && !self.old(s.value, l) {
                     return None;
                 }
                 aliases(s.value, &HashSet::new(), &mut older);

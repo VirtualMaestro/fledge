@@ -100,6 +100,19 @@ test "a new row in a copy of rows" {
 	assert join(map(w.rows, r => join(map(r, x => str(x)), " ")), "; ")+$" and {w.row[0]}"=="295 2; 270 2; 280 2; 290 2 and 295"
 }
 
+test "new rows in a copy that is stored only at times" {
+	let w = world()
+	for i in 0..60 {
+		waste(w, i)
+		let rows = filter(w.rows, r => r[0]%4!=1)
+		if len(rows)<5 { push(rows, [i, i*2]) }
+		if i%3==0 { w.rows = rows }
+		for r in w.rows { w.sum += r[1] }
+		waste(w, i)
+	}
+	assert join(map(w.rows, r => str(r[1])), " ")+$" {w.sum}"=="4 0 6 12 24 7584"
+}
+
 fn main() {
 	print("ok")
 }
