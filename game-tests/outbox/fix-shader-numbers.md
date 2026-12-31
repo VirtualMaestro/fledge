@@ -34,6 +34,6 @@ This also gives messages in place of internal errors: a range beyond 32 bits, an
 
 There are two sentences on it in spec/shaders.md.
 
-**Tests.** `tests/shaders/large.fdg` and `far.fdg` have these forms now, and CPU and Vulkan give the same. The shaders of all other samples stay as they are, but for `numbers`, where comparisons of two constants are `true` now.
+**Tests.** `tests/shaders/large.fdg` and `far.fdg` have these forms now, and CPU and Vulkan give the same. The shaders of all other samples stay as they are, but for `numbers`, where comparisons of two constants are `true` now, and `widens`, where the text differs and the values do not.
 
 Cheers

@@ -35,8 +35,7 @@ let last = pop(h)
 if len(h) > 0 { h[0] = last }
 ```
 
-What `pop` or `remove` takes out has no place, and the one store gives it one. So that store makes no type shared either. One store in each branch of an `if` or `match` is fine; with a second store on the same way, or one in a loop, it is as before.
- If the x of a swap is stored once more after it, that store makes the type shared, as it does now.
+What `pop` or `remove` takes out has no place, and the one store gives it one. So that store makes no type shared either. One store in each branch of an `if` or `match` is fine; with a second store on the same way, or one in a loop, it is as before. If the x of a swap is stored once more after it, that store makes the type shared, as it does now.
 
 Peak memory of tests/memory/swaps.fdg, 1,000,000 frames with a heap, the `pop` form and two buffers:
 
@@ -51,6 +50,8 @@ and of tests/memory/taken_items.fdg, with a heap and a pool:
 |---|---|---|
 | `build --release` | 66 MB | 2 MB |
 | `fledge run` | 81 MB | 18 MB |
+
+One form keeps a little more than before: a function that pops an item, stores it once and also gives it back (`let x = pop(w.us)`, `w.cur = x`, `return x`). It keeps about 40 bytes more per call, exactly what the same function without the store keeps on main. #203 frees both.
 
 In src/own.rs it conflicts by text with #203 and #206; I will bring them together when one of them is in.
 
