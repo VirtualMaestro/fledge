@@ -12,7 +12,7 @@ The fuzzer opens a TCP connection for each input, because Windows has no socketp
 I can not prove that the two failures were this one, as the log says nothing. So the change does two things:
 
 - When no port is left, the fuzzer ends there with the inputs that it did: "fuzz websocket: 30646 inputs (no port left)". If there is none for the first input, it is a failure as before.
-- All its messages begin with "FAIL " now, because `run.sh` shows only such lines, and a failed connection gives the number of the error. If it was something else, the next log will say it.
+- All its messages begin with "FAIL " now, because `run.sh` shows only such lines, and a failed connection or write gives the number of the error. If it was something else, the next log will say more.
 
 Linux and macOS do the same as before.
 
