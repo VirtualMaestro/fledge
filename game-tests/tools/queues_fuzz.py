@@ -83,7 +83,7 @@ class P:
 
     def new(s, t):
         k = s.r.choice(['i', 'i+1', 'i*5'])
-        return {'E': s.r.choice([f'me({k})', f'Say($"s{{{k}}}")', f'Got(mu({k}))', f'Path([{k}])', 'Non']), 'U': f'mu({k})', 'U?': s.r.choice([f'mu({k})', f'mu({k})', 'none']), '[int]': f'[{k}, 2]'}[t]
+        return {'E': s.r.choice([f'me({k})', f'Say($"s{{{k}}}")', f'Got(mu({k}))', f'Path([{k}])', 'Non']), 'U': s.r.choice([f'mu({k})', f'U {{ id: {k}, name: $"n{{{k}}}", tags: [{k}] }}']), 'U?': s.r.choice([f'mu({k})', f'mu({k})', 'none']), '[int]': f'[{k}, 2]'}[t]
 
     def cond(s, t, x):
         return {'E': f'he({x})%{s.r.randint(2, 5)} > 0', 'U': f'{x}.id%{s.r.randint(2, 5)} > 0', 'U?': f'ho({x})%{s.r.randint(2, 5)} > 0', '[int]': f'{x}[0]%{s.r.randint(2, 5)} > 0'}[t]
@@ -108,7 +108,7 @@ class P:
         if t == 'E' and r.random() < .1: m = 'map(w.hist, q => len(q) > 0 ? q[0] : Non)'
         out = [f'{ind}let {c} = {m}']
         for _ in range(r.choice([0, 1, 1, 2])):
-            out.append(ind + r.choice([f'sort_by({c}, x => {s.key(t, "x")})', f'sort_by({c}, x => {s.key(t, "x")})', f'reverse({c})', f'push({c}, {T[t][1]})' if t != 'U?' or 1 else '', f'if len({c}) > 1 {{ {r.choice(["pop", "pop"])}({c}) }}', f'push({c}, {s.new(t)})' if r.random() < .4 else f'reverse({c})', f'if len({c}) > 1 {{ {c}[0] = {r.choice(arr)[:0] or T[t][1]} }}' if r.random() < .5 else f'reverse({c})']))
+            out.append(ind + r.choice([f'sort_by({c}, x => {s.key(t, "x")})', f'sort_by({c}, x => {s.key(t, "x")})', f'reverse({c})', f'push({c}, {T[t][1]})' if t != 'U?' or 1 else '', f'if len({c}) > 1 {{ {r.choice(["pop", "pop"])}({c}) }}', f'push({c}, {s.new(t)})', f'if len({c}) < 7 {{ push({c}, {s.new(t)}) }}', f'if len({c}) > 1 {{ {c}[0] = {r.choice(arr)[:0] or T[t][1]} }}' if r.random() < .5 else f'reverse({c})']))
         return out
 
     def copies(s, t, arr, one, ind):
@@ -122,7 +122,8 @@ class P:
                 [f'{b} = map({c}, x => x)'], [f'{b} = map(range(0, len({c})), k => {c}[k])'], [f'if len({a}) > 0 {{ {a}[0] = {new} }}', f'if len({c}) > 0 {{ {s.use(t, c+"[0]")} }}'], [f'for x in {c} {{ {one} = x }}'], [f'for x in {c} {{ {s.use(t, "x")} }}'],
                 [f'if len({a}) > 1 {{ pop({a}) }}', f'for x in {c} {{ {s.use(t, "x")} }}']])
             if out[-1][:1] != ind[:1]: out = [o if o[:1] == '\t' else ind + o for o in out]
-        return out
+        # some stores stand in a branch
+        return [f'{o[:len(ind)]}if i%{r.randint(2, 4)} == 0 {{ {o[len(ind):]} }}' if '= '+c in o and o.startswith(ind+'w.') and r.random() < .7 else o for o in out]
 
     def func(s):
         """a function that gives a sorted, cut or mapped copy"""
