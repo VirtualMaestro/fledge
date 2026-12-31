@@ -2901,6 +2901,15 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
         count(e, &mut n);
         !n.contains_key(&v)
     }
+    fn numbers(e: &Expr, v: usize, values: &Vals) -> bool {
+        match &e.k {
+            _ if none(e, v) => true,
+            EK::Field(x, ..) => var(x) == Some(v) && scalar(&e.ty) && !e.ty.counted() || numbers(x, v, values),
+            EK::Index(x, i) if !matches!(x.ty, Ty::Map(..)) => numbers(x, v, values) && numbers(i, v, values),
+            EK::Bin(_, a, b) => numbers(a, v, values) && numbers(b, v, values),
+            _ => false,
+        }
+    }
     fn uses(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals) -> bool {
         let mine = |e: &Expr| root(e) == Some(v);
         match &e.k {
@@ -2923,8 +2932,8 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals) -> bool {
     let here = |s: &Stmt| at.iter().any(|x| std::ptr::eq(s, *x));
     b.iter().all(|s| {
         let good = match &s.k {
-            // the store itself, whose value holds v once: its place must not
-            SK::Assign(l, ..) if here(s) => none(l, v),
+            // the store itself, whose value holds v once: its place may only read a number of v, as `w.units[u.id] = u` does
+            SK::Assign(l, ..) if here(s) => root(l) != Some(v) && numbers(l, v, values),
             SK::Expr(e) if here(s) => match &e.k {
                 EK::Call(_, _, _, Callee::User(_)) => true, // `gives_away` asks the same of it
                 EK::Call(_, _, a, Callee::Builtin(B::Push)) => none(&a[0], v),
@@ -3014,7 +3023,7 @@ pub(crate) fn gives_away(p: &Prog, values: &Vals, f: &Func, s: &Stmt, e: &Expr) 
     if !movable(p, values, &e.ty) {
         return false;
     }
-    let Some(v) = var(e) else { return !named(e) && (strict(e, values) || new_value(p, values, e, 0)) };
+    let Some(v) = var(e) else { return strict(e, values) || new_value(p, values, e, 0) };
     let mut n = HashMap::new();
     exprs(s).into_iter().for_each(|(e, _)| count(e, &mut n));
     v >= f.nparams && n.get(&v) == Some(&1)
