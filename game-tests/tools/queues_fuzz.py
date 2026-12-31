@@ -73,7 +73,8 @@ class P:
     def __init__(s, seed):
         s.r = random.Random(seed)
         s.n = 0
-        s.share = s.r.random() < .4  # items get second places
+        s.fns = []
+        s.share = s.r.random() < .75  # items get second places
         s.types = s.r.sample(list(T), s.r.choice([1, 1, 2]))
 
     def v(s):
@@ -94,10 +95,52 @@ class P:
     def use(s, t, x):
         return 'w.n = (w.n+' + {'E': f'he({x})', 'U': f'hu({x})', 'U?': f'ho({x})', '[int]': f'hr({x})'}[t] + ')%1000003'
 
+    def key(s, t, x):
+        return {'E': f'he({x})', 'U': r'hu(%s)' % x, 'U?': f'ho({x})', '[int]': f'hr({x})'}[t] + f'%{s.r.randint(3, 17)}'
+
+    def gather(s, t, arr, c, ind):
+        """`let c` = an array of items that were there, and changes of it"""
+        r = s.r
+        a = r.choice(arr)
+        fs = [f for f in s.fns if f[1] == t]
+        m = r.choice([f'(len({a}) > 1 ? {s.cut(t, a)} : {a}[..])' if r.random() < .15 else f'{a}[..]', f'filter({a}, x => {s.cond(t, "x")})', f'{a}[len({a})/2..]', f'copy({a})', f'map({a}, x => x)', f'map(range(0, len({a})), k => {a}[k])', f'map(filter({a}, x => {s.cond(t, "x")}), x => x)'] + [f'{f[0]}(w, i)' for f in fs]*2)
+        if t == 'U' and r.random() < .1: m = 'map(range(0, 2), k => w.cur)'
+        if t == 'E' and r.random() < .1: m = 'map(w.hist, q => len(q) > 0 ? q[0] : Non)'
+        out = [f'{ind}let {c} = {m}']
+        for _ in range(r.choice([0, 1, 1, 2])):
+            out.append(ind + r.choice([f'sort_by({c}, x => {s.key(t, "x")})', f'sort_by({c}, x => {s.key(t, "x")})', f'reverse({c})', f'push({c}, {T[t][1]})' if t != 'U?' or 1 else '', f'if len({c}) > 1 {{ {r.choice(["pop", "pop"])}({c}) }}', f'push({c}, {s.new(t)})' if r.random() < .4 else f'reverse({c})', f'if len({c}) > 1 {{ {c}[0] = {r.choice(arr)[:0] or T[t][1]} }}' if r.random() < .5 else f'reverse({c})']))
+        return out
+
+    def copies(s, t, arr, one, ind):
+        r = s.r
+        c = s.v()
+        out = s.gather(t, arr, c, ind)
+        for _ in range(r.choice([1, 1, 1, 2])):
+            a, b = r.choice(arr), r.choice(arr)
+            new = s.new(t)
+            out += r.choice([[f'{b} = {c}'], [f'{b} = {c}'], [f'if len({c}) > 2 {{ {b} = {c}[..2] }}'], [f'if len({c}) > 0 {{ {one} = {c}[0] }}'], [f'if len({c}) > 0 {{ {one} = {c}[0] }}'], [f'if len({c}) > 0 {{ push({b}, {c}[len({c})-1]) }}'],
+                [f'{b} = map({c}, x => x)'], [f'{b} = map(range(0, len({c})), k => {c}[k])'], [f'if len({a}) > 0 {{ {a}[0] = {new} }}', f'if len({c}) > 0 {{ {s.use(t, c+"[0]")} }}'], [f'for x in {c} {{ {one} = x }}'], [f'for x in {c} {{ {s.use(t, "x")} }}'],
+                [f'if len({a}) > 1 {{ pop({a}) }}', f'for x in {c} {{ {s.use(t, "x")} }}']])
+            if out[-1][:1] != ind[:1]: out = [o if o[:1] == '\t' else ind + o for o in out]
+        return out
+
+    def func(s):
+        """a function that gives a sorted, cut or mapped copy"""
+        r = s.r
+        t = r.choice(s.types)
+        c = s.v()
+        body = s.gather(t, T[t][0], c, '\t')
+        end = r.choice([f'return {c}', f'return {c}', f'if len({c}) < 2 {{ return {c} }}\n\treturn {c}[..2]', f'return map({c}, x => x)', f'return {r.choice(T[t][0])}' if r.random() < .3 else f'return {c}'])
+        name = f'g{s.n}'
+        text = f'fn {name}(w: W, i: int) -> [{t}] {{\n' + '\n'.join(body) + '\n\t' + end + '\n}\n'
+        s.fns.append((name, t))
+        return text
+
     def stmt(s, ind):
         r = s.r
         t = r.choice(s.types)
         arr, one = T[t]
+        if s.share and r.random() < .4: return s.copies(t, arr, one, ind)
         a, x = r.choice(arr), r.random()
         full = f'len({a}) > {r.randint(2, 4)}'
         if x < .3: return [f'{ind}push({a}, {s.new(t)})']
@@ -121,9 +164,11 @@ class P:
         r = s.r
         I = '\t\t'
         body, fn = [], ''
+        if s.share:
+            for _ in range(r.randint(0, 2)): fn += s.func()
         for _ in range(r.randint(2, 5)): body += s.stmt(I)
         if r.random() < .4:
-            fn = 'fn act(w: W, i: int) {\n' + '\n'.join(sum((s.stmt('\t') for _ in range(r.randint(1, 3))), [])) + '\n}\n'
+            fn += 'fn act(w: W, i: int) {\n' + '\n'.join(sum((s.stmt('\t') for _ in range(r.randint(1, 3))), [])) + '\n}\n'
             body.insert(r.choice([0, len(body)]), I + r.choice(['act(w, i)', 'for k in 0..3 { act(w, i+k) }']))
         if r.random() < .2: body = [I + 'for k in 0..3 {'] + body + [I + '}']
         # the arrays stay short
