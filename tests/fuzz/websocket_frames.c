@@ -63,13 +63,16 @@ static int socketpair(int domain, int type, int proto, int sv[2]) {
     sv[0] = (int)a; sv[1] = (int)b;
     return 0;
 }
-// Each input takes a connection, whose port Windows keeps for two minutes after its end: a fast machine uses all of them up
-static int no_ports(void) { return WSAGetLastError() == WSAEADDRINUSE || WSAGetLastError() == WSAENOBUFS; }
+// Each input takes a connection, and Windows keeps the port of about every second one for two minutes: a fast machine, or a
+// second run at once, uses all 16384 of them up
+static int no_pair(void) { return WSAGetLastError(); }
+static int no_ports(int err) { return err == WSAEADDRINUSE || err == WSAENOBUFS; }
 #define write(fd, p, n) nc_send((fd), (p), (n))
 #define read(fd, p, n) nc_recv((fd), (p), (n))
 #define close(fd) nc_close(fd)
 #else
-static int no_ports(void) { return 0; }
+static int no_pair(void) { return errno; }
+static int no_ports(int err) { (void)err; return 0; }
 #endif
 
 static uint64_t rng = 88172645463325252ull;
@@ -93,8 +96,9 @@ static size_t frame(unsigned char *o, int fin, int op, const unsigned char *p, s
 static int run(const unsigned char *d, size_t n) {
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) {
-        if (no_ports()) return 0;
-        fprintf(stderr, "no pair of sockets\n");
+        int err = no_pair();
+        if (no_ports(err)) return 0;
+        fprintf(stderr, "FAIL no pair of sockets: error %d\n", err);
         abort();
     }
     int big = 1 << 22;
@@ -124,7 +128,7 @@ static int run(const unsigned char *d, size_t n) {
     unsigned char back[65536];
     ssize_t k = read(sv[0], back, sizeof back);
     for (ssize_t at = 0; k > 0 && at < k;) {
-        if (k - at < 2 || (back[at + 1] & 0x80)) { fprintf(stderr, "bad frame back\n"); abort(); }
+        if (k - at < 2 || (back[at + 1] & 0x80)) { fprintf(stderr, "FAIL bad frame back\n"); abort(); }
         size_t len = back[at + 1] & 127, h = 2;
         if (len == 126) { len = (size_t)back[at + 2] << 8 | back[at + 3]; h = 4; }
         else if (len == 127) break; // pongs are at most 125 bytes; nothing larger comes back
@@ -141,6 +145,7 @@ int main(int argc, char **argv) {
     unsigned char *d = malloc(CAP), *pay = malloc(70000);
     for (int i = 0; i < 70000; i++) pay[i] = (unsigned char)rnd();
     int64_t t0 = tn_monotonic();
+    int ports = 1;
     long runs = 0;
     for (;; runs++) {
         if ((runs & 63) == 0 && (double)(tn_monotonic() - t0) / 1e9 > seconds) break;
@@ -166,11 +171,12 @@ int main(int argc, char **argv) {
             }
         }
         if (!run(d, n)) {
-            if (!runs) { fprintf(stderr, "no port left\n"); abort(); }
+            if (!runs) { fprintf(stderr, "FAIL no port left for the first input\n"); abort(); }
+            ports = 0;
             break;
         }
     }
     free(d); free(pay);
-    printf("fuzz websocket: %ld inputs\n", runs);
+    printf("fuzz websocket: %ld inputs%s\n", runs, ports ? "" : " (no port left)");
     return 0;
 }
