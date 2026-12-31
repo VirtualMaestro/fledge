@@ -28,18 +28,23 @@ Also `let o: vec3? = v` gave "this is a vec3, not a ?", and an inline function w
 
 What the branch does:
 
-- The lowering notes the places whose type it does not know. The checker, which knows all types, says which of them are vectors, matrices, structs or numbers, and the program is made once more with that, until nothing new comes. A program where nothing is missing is made once, as before.
-- It does this for a right program too, if a vector was not seen: a copy or the rounding of a `u32` depended on it. `u+q.n` for a `u32` u gave 4500000000 when `q` came from `if let`, and 205032704 when it was a parameter; now it is the second one in both.
+- The lowering notes the places whose type it does not know. The checker, which knows all types, says which of them are vectors, matrices, structs or numbers, and the program is made once more with that, until nothing new comes.
+- It does this for a program with type errors, and for a right one where a result depends on it: a `u32` or `f16` beside a number of unknown type, a struct with an `f16` field, a lane that is written. `u+q.n` for a `u32` u gave 4500000000 when `q` came from `if let`, and 205032704 when it was a parameter; now it is the second one in both. Other programs are made as often as before.
 - The lowering now also visits generic functions, `impl` functions, interface defaults and the values of module-level variables. The rules of ordinary functions hold there now: a lane of a parameter cannot be assigned (FDG0007), which these places did not check.
-- A function of the program that has the name of a built-in one comes first, as plain functions do today: generic ones, those of interfaces, and variables that are functions. For vectors that it does not take, the built-in one stays: `sign(v)` works beside `fn sign[T: num](x: T)`.
+- A function of the program that has the name of a built-in one comes first, as plain functions do today: generic ones, those of interfaces, and variables that are functions. For arguments that it does not take, the built-in one stays: `sign(v)` works beside `fn sign[T: num](x: T)`, and `step(0.5, 0.75)` beside a `step` of an interface. In a shader the built-in one is always meant, since generic functions cannot run there.
+- A module-level variable that is read in a shader is FDG0013 now. Before, `let up = 2.0` gave Metal code without a definition of `up`.
+- `fledge shader` does not look for races any more. The vector functions have no bodies there, so with vectors as ordinary types a `parallel for` beside the shader could get a wrong FDG0011.
 
-One program changes its result by that: with `impl Len for vec3 { fn length(x: vec3) -> f32 = 42.0 }`, `length(v)` is 42.0 now. Before, the built-in one was called silently.
+Some programs change their result by that:
 
-The second round costs a parse and a check: 0.19 s in all for a file of 227 KB that needs it.
+- With `impl Len for vec3 { fn length(x: vec3) -> f32 = 42.0 }`, `length(v)` is 42.0 now, and `sign(5)` beside `fn sign[T: num](x: T) -> T = x*x` is 25. Before, the built-in one was called silently.
+- `q.hs[0]*3.0`, `q.h==0.1` for `f16` and `q.uv.x*2` for a `uvec2` give after `if let q = ..` what they give for a parameter `q`: rounded to `f16`, and the low 32 bits.
+
+Time: `check` of all 1,274 files of the repository takes the same as on main. A file with such an error or such a place takes one more parse and check. A chain `let b = id(a*1.5)`, `let c = id(b*1.5)` through a generic function needs one for each step: 200 steps take 0.2 s.
 
 If you would rather have the types in the lowering itself, or vector operators in the checker, this is easy to take out again.
 
-All `.fdg` files of the repository and our game tests give the same as on main. A generator of vector expressions, plain and with each part sent through options, maps, arrays, generic functions and function values, gives the same for both forms in 300 programs. I changed one test in `tests/shaders.sh`: the inline function with a written type works now, so the refusal is checked with one that has none.
+All `.fdg` files of the repository give the same as on main, with `check` and with `shader` for eight targets. A generator of vector expressions, plain and with each part sent through options, maps, arrays, generic functions and function values, gives the same for both forms in 400 programs. I changed one test in `tests/shaders.sh`: the inline function with a written type works now, so the refusal is checked with one that has none. Three more checks are new there, for generic functions, module-level variables and parallel code beside a shader.
 
 The other test is `tests/ok/vector_types.fdg`.
 
