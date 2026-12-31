@@ -22,7 +22,7 @@ The instances are checked in the order in which they were made, so all 2^40 of t
 
 Now, when there are more than 2,000 instances, the one made last is checked first, so depth 40 comes after 40 more steps: the program above gets its error in 0.1 s. After the first such error the other instances are not checked. Types whose names have more than 1,000,000 letters count as "ever larger" too. Long type names in these messages are cut at 200 letters.
 
-The limit of 40 is as before, and so is the order for all programs with fewer instances. `check` of all `.fdg` files of the repository gives the same as main.
+The limit of 40 is as before. In the new order a program that ends can get there too, by a longer way through the same functions, so there it is an error only when the type names are longer than those of the first 2,000 instances. With fewer instances nothing changes. `check` of all `.fdg` files of the repository gives the same as main.
 
 **2. A value struct that holds itself.** `check` takes it, and the program runs as long as the struct is not used. Then `run` and `build` panic ("entered unreachable code"), and `--interpret` overflows the stack:
 
