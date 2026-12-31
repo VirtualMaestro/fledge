@@ -94,6 +94,70 @@ pub fn splice(p: &mut Prog) {
     }
 }
 
+/// `give(bag, item(i))`, where `give` stores its argument as it is, but not always (`if len(bag.items)>=bag.cap { return }`), so its
+/// body does not stand in the loop: the value is of the round, and the loop could free nothing. When every value that the
+/// function stores so is new here and has no other use, the call goes to a copy of the function that may move it
+/// (`has::GIVEN`, `own::moves_out`).
+pub fn give(p: &mut Prog) {
+    if !p.funcs.iter().any(|f| f.ext.is_none() && loops(&f.body)) {
+        return;
+    }
+    let std = crate::inline::in_std(p);
+    let could: Vec<bool> = p.funcs.iter().zip(&std).map(|(f, std)| !std && fits(p, f)).collect();
+    if !could.iter().any(|c| *c) || crate::cgen::has_private_region(p) {
+        return;
+    }
+    let facts = Facts::new(p);
+    // the parameters that each function stores, when a copy of it could move them
+    let takes: Vec<bool> = (0..p.funcs.len()).map(|i| {
+        let lent = &facts.lent[i].params;
+        could[i] && facts.pkeep[i] && !lent.is_empty() && size(&p.funcs[i].body) <= ONCE && {
+            let copy = Func { has: p.funcs[i].has | has::GIVEN, ..p.funcs[i].clone() };
+            crate::own::takes_over(p, facts.values(), &copy, lent)
+        }
+    }).collect();
+    if !takes.contains(&true) {
+        return;
+    }
+    let mut calls: Vec<HashSet<*const Expr>> = vec![HashSet::new(); p.funcs.len()];
+    for (f, calls) in p.funcs.iter().zip(&mut calls).filter(|(f, _)| f.ext.is_none() && !f.name.contains(" parallel ")) {
+        user_calls(&f.body, &mut |s, e, g, a| {
+            if takes[g] && facts.lent[g].params.iter().all(|k| crate::own::gives_away(p, facts.values(), f, s, &a[*k])) {
+                calls.insert(e);
+            }
+        });
+    }
+    let mut copies: Vec<Option<usize>> = vec![None; p.funcs.len()];
+    let mut n = p.funcs.len();
+    for (f, calls) in p.funcs.iter_mut().zip(&calls).filter(|(_, c)| !c.is_empty()) {
+        crate::lift::each_expr(&mut f.body, &mut |e| {
+            let at: *const Expr = e;
+            if let (true, EK::Call(_, _, _, Callee::User(g))) = (calls.contains(&at), &mut e.k) {
+                *g = *copies[*g].get_or_insert_with(|| {
+                    n += 1;
+                    n - 1
+                });
+            }
+        });
+    }
+    let mut new: Vec<(usize, Func)> = copies.iter().enumerate().filter_map(|(g, c)| Some(((*c)?, Func { has: p.funcs[g].has | has::GIVEN, ..p.funcs[g].clone() }))).collect();
+    new.sort_by_key(|x| x.0);
+    p.funcs.extend(new.into_iter().map(|x| x.1));
+}
+/// Each call of a function of the program in a body: its statement, itself, the function and the arguments
+fn user_calls<'a>(b: &'a [Stmt], f: &mut dyn FnMut(&'a Stmt, &'a Expr, usize, &'a [Expr])) {
+    fn expr<'a>(s: &'a Stmt, e: &'a Expr, f: &mut dyn FnMut(&'a Stmt, &'a Expr, usize, &'a [Expr])) {
+        if let EK::Call(_, _, a, Callee::User(g)) = &e.k {
+            f(s, e, *g, a);
+        }
+        parts(e, &mut |x| expr(s, x, f));
+    }
+    for s in b {
+        exprs(s).into_iter().for_each(|(e, _)| expr(s, e, f));
+        blocks(s).into_iter().for_each(|b| user_calls(b, f));
+    }
+}
+
 struct From {
     body: Option<Vec<Stmt>>,
     /// its variables that an assignment sets, also a field or an item of them

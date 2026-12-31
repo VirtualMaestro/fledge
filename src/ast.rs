@@ -454,6 +454,8 @@ pub mod has {
     pub const STORE: u8 = 32;
     /// something its caller can see may be another after a call (values.rs, `changes`); set after all other passes
     pub const CHANGES: u8 = 64;
+    /// what it stores of its parameters as it is, its callers made new and do not use again (splice.rs, `give`)
+    pub const GIVEN: u8 = 128;
 }
 impl Func {
     /// May its body have one of these (`has`)?

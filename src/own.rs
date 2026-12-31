@@ -3384,6 +3384,15 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals, older: boo
         count(e, &mut n);
         !n.contains_key(&v)
     }
+    fn numbers(e: &Expr, v: usize, values: &Vals) -> bool {
+        match &e.k {
+            _ if none(e, v) => true,
+            EK::Field(x, ..) => var(x) == Some(v) && scalar(&e.ty) && !e.ty.counted() || numbers(x, v, values),
+            EK::Index(x, i) if !matches!(x.ty, Ty::Map(..)) => numbers(x, v, values) && numbers(i, v, values),
+            EK::Bin(_, a, b) => numbers(a, v, values) && numbers(b, v, values),
+            _ => false,
+        }
+    }
     fn uses(e: &Expr, v: usize, at: &[*const Stmt], values: &Vals, older: bool) -> bool {
         let mine = |e: &Expr| root(e) == Some(v);
         match &e.k {
@@ -3410,9 +3419,10 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals, older: boo
     let here = |s: &Stmt| at.iter().any(|x| std::ptr::eq(s, *x));
     b.iter().all(|s| {
         let good = match &s.k {
-            // the store itself, whose value holds v once: its place must not
-            SK::Assign(l, ..) if here(s) => none(l, v),
+            // the store itself, whose value holds v once: its place may only read a number of v, as `w.units[u.id] = u` does
+            SK::Assign(l, ..) if here(s) => root(l) != Some(v) && numbers(l, v, values),
             SK::Expr(e) if here(s) => match &e.k {
+                EK::Call(_, _, _, Callee::User(_)) => true, // `gives_away` asks the same of it
                 EK::Call(_, _, a, Callee::Builtin(B::Push)) => none(&a[0], v),
                 EK::Call(_, _, a, Callee::Builtin(B::Insert)) => none(&a[0], v) && none(&a[1], v),
                 _ => false,
@@ -3423,6 +3433,7 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals, older: boo
                 _ => true,
             },
             SK::Let(..) if here(s) => true, // `moves_out` and `born` ask the same of it
+            SK::If(..) if here(s) => true, // `gives_away`
             _ if here(s) => false,
             // `remove(b, k)`: what goes out has no name
             SK::Expr(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Pop | B::Remove)), .. }) if root(&a[0]) == Some(v) => {
@@ -3473,6 +3484,12 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
         }
     }
+    if given(f, v) {
+        // nothing is stored into it: that would go to the arena of the caller, before the value does
+        let mut stores = vec![];
+        collect(&f.body, &mut stores);
+        return movable(p, values, &f.locals[v]) && only_used(&f.body, v, at, values, false) && stores.iter().all(|(_, place, ..)| root(place) != Some(v));
+    }
     let new = |e: &Expr| strict(e, values) || new_value(p, values, e, depth + 1);
     let mut made = vec![];
     lets(&f.body, v, &mut made);
@@ -3485,6 +3502,37 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
     let mut stores = vec![];
     collect(&f.body, &mut stores);
     stores.iter().filter(|(_, place, whole, ..)| !*whole && root(place) == Some(v)).all(|(.., value, _, _)| new(value))
+}
+/// Is v a parameter that this function stores as it is, of a copy of the function whose callers give it new values (`give`)?
+fn given(f: &Func, v: usize) -> bool {
+    v < f.nparams && f.has & has::GIVEN != 0
+}
+/// Does the block of statement `at` end with a `return`, and does nothing between them use variable v? `b.slots[i] = x`,
+/// `return true` in a loop
+fn leaves_after(b: &[Stmt], v: usize, at: &Stmt) -> bool {
+    match b.iter().position(|s| std::ptr::eq(s, at)) {
+        Some(i) => unused(&b[i + 1..], v) && matches!(b.last(), Some(Stmt { k: SK::Return(_), .. })),
+        None => b.iter().any(|s| blocks(s).into_iter().any(|b| leaves_after(b, v, at))),
+    }
+}
+/// Does a copy of `f` that has `has::GIVEN` give each of these parameters one place, and use none of them after it?
+pub(crate) fn takes_over(p: &Prog, values: &Vals, f: &Func, params: &BTreeSet<usize>) -> bool {
+    params.iter().all(|v| given(f, *v) && moves_out(p, values, f, *v, 0))
+}
+/// Is argument `e` of a call in statement `s` of `f` a new value that nothing uses after the call: `give(bag, item(i))`, or
+/// `give(bag, x)` as the last use of x?
+pub(crate) fn gives_away(p: &Prog, values: &Vals, f: &Func, s: &Stmt, e: &Expr) -> bool {
+    if !movable(p, values, &e.ty) {
+        return false;
+    }
+    let Some(v) = var(e) else { return strict(e, values) || new_value(p, values, e, 0) };
+    let mut n = HashMap::new();
+    exprs(s).into_iter().for_each(|(e, _)| count(e, &mut n));
+    v >= f.nparams && n.get(&v) == Some(&1)
+        && matches!(&s.k, SK::Expr(_) | SK::Let(..) | SK::If(..))
+        && blocks(s).into_iter().all(|b| unused(b, v))
+        && after(&f.body, v, s, false) == Some(true)
+        && alone(p, values, f, v, &[s], 0)
 }
 /// Is every statement that stores, returns or names the value of variable `v` of `f` the last one to use it (each in a
 /// branch of its own if there are more), and is v `alone` up to there? Then its value moves.
@@ -3502,7 +3550,8 @@ fn moves_out(p: &Prog, values: &Vals, f: &Func, v: usize, depth: usize) -> bool 
     }
     let mut sites = vec![];
     find(&f.body, v, &mut sites);
-    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, false) == Some(true);
+    let own = given(f, v);
+    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, own) == Some(true) || own && leaves_after(&f.body, v, s);
     let at: Vec<*const Stmt> = sites.iter().map(|(s, _)| *s as *const Stmt).collect();
     depth <= 20 && !sites.is_empty() && sites.iter().all(|(s, e)| stores_once(e, v, values) && last(s)) && alone(p, values, f, v, &at, depth)
 }
