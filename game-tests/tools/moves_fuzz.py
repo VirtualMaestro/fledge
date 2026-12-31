@@ -391,7 +391,7 @@ class P:
         if r.random() < FEW:
             fns, body = [], []
             for n in range(r.randint(1, 2)):
-                if r.random() < .5: body.append('\n'.join(s.back(I)))
+                if r.random() < .5: body.append('\n'.join(r.choice([s.back, s.swap, s.move, s.rem])(I)).replace('return@', 'break'))
                 else:
                     u = r.random() < .7
                     ty, two = ('Tu', '[mu(i), mu(i+1)]') if u else ('Tg', '[[i], [i, 5]]')
