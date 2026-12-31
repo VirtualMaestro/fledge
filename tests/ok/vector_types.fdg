@@ -200,6 +200,37 @@ test "names, copies and numbers" {
 	assert (id(p.at.x)*id(id(p.at)*p.at)).z==9.0
 }
 
+// functions of the program with the names of built-in ones: they come first for what they take
+fn sign[T: num](x: T) -> int = 7
+
+fn clamp[T](x: T, n: int) -> int = n
+
+interface Surface {
+	fn reflect(x: Self) -> f32
+}
+
+struct Rope {
+	n: f32
+}
+
+impl Surface for Rope {
+	fn reflect(x: Rope) -> f32 = x.n
+}
+
+fn apart(a: vec3, b: vec3) -> f32 = a.x-b.x
+
+test "names of built-in functions" {
+	let v = vec2(-2.0, 3.0)
+	assert sign(5)==7&&sign(v).x==-1.0&&sign(v).y==1.0
+	assert clamp(v, 3)==3&&clamp(9, 4)==4
+	assert reflect(Rope { n: 0.5 })==0.5
+	assert reflect(vec2(1.0, -1.0), vec2(0.0, 1.0)).y==1.0
+	let o: vec3? = vec3(1.0)
+	let distance = apart
+	assert distance(vec3(1.0), vec3(5.0))==-4.0
+	if let w = o { assert distance(w, vec3(5.0))==-4.0 }
+}
+
 fn main() {
 	print("ok")
 }
