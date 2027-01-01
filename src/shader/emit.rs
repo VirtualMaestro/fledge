@@ -2227,7 +2227,9 @@ impl E<'_> {
                 if matches!(e.ty, Ty::Long) {
                     // the bits of a negative number: WGSL has no `-1u`
                     // (32 bits do not hold a larger one: naga refuses it, and nothing cuts it in silence)
-                    format!("{}u", if m || *v > u32::MAX as i128 || *v < i32::MIN as i128 { *v } else { *v as u32 as i128 })
+                    // MSL takes a larger one for a number of 64 bits, so `NONE*2>>1` would keep the bits above: cut here
+                    let far = *v > u32::MAX as i128 || *v < i32::MIN as i128;
+                    format!("{}u", if m == far { *v as u32 as i128 } else { *v })
                 } else if matches!(e.ty, Ty::U64) {
                     format!("{}{}", if m { *v } else { *v as u64 as i128 }, if m { "UL" } else { "lu" })
                 } else if matches!(e.ty, Ty::I128) {
@@ -2657,6 +2659,8 @@ impl E<'_> {
     fn neg(&self, g: &G, x: &str) -> String {
         match g {
             G::V(S::U | S::Q, _) if !self.msl() => format!("({}() - {x})", self.g(g)),
+            // `--21u` is no expression of MSL
+            _ if x.starts_with('-') => format!("(-({x}))"),
             _ => format!("(-{x})"),
         }
     }

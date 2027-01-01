@@ -2,6 +2,7 @@
 const NONE = 4294967295
 const PRIME = 3000000019
 const SIZE = 8*8
+const LOW = -7*3
 const MASK = ~0xFF000000
 
 // of an int: all steps are those of a u32
@@ -15,7 +16,7 @@ fn hash(x: int) -> u32 {
 @compute(1)
 fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u32]) {
 	let i = int(id.x)
-	let at = i*40
+	let at = i*45
 	let k = xs[i]
 	let u = us[i]
 	if u==NONE {
@@ -75,6 +76,12 @@ fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u
 	out[at+37] = NONE<<k
 	out[at+38] = k*3266489917+xs[(i+3)%8]*668265263
 	out[at+39] = min(u, SIZE)+max(SIZE-1, u)*3+(u&MASK)
+	// beyond 32 bits only the low ones count, also before a shift and in min
+	out[at+40] = (NONE<<4)+(k&u)>>15
+	out[at+41] = u*(NONE<<15)>>3
+	out[at+42] = min(u, (NONE<<(k&15))+(PRIME+NONE))
+	out[at+43] = max((k>>1)^u%255, k|u|3000000000*-5)
+	out[at+44] = ~u+-LOW
 	if i>=0 {
 		let big = 7
 		out[at+23] = u^big
@@ -84,7 +91,7 @@ fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u
 fn main() {
 	let xs = [7, -7, 0, -1, -1000, 268435455, -268435455, 65536]
 	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967294, 3000000019, 9]
-	let out: [u32] = array(320, 0)
+	let out: [u32] = array(360, 0)
 	for i in 0..8 { large(uvec3(u32(i), 0, 0), xs, us, out) }
 	for x in out { print(x) }
 }
