@@ -846,6 +846,7 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
     let mut lent = Lent::default();
     // `let b = [..]` for the one store that takes it: made in the caller's arena (`Walk::born_outer`)
     let within = within(p, f);
+    let swaps = Swaps::new(&f.body);
     let tops: HashSet<usize> = born_lets(p, values, f).into_iter().map(|(v, ..)| v).collect();
     // `let x = pop(a)` for the one store that takes it: the value moves, as in `a[k] = pop(a)`
     let moved: HashSet<usize> = taken_lets(p, values, f).into_values().map(|t| t.1).chain(tops.iter().copied()).collect();
@@ -861,8 +862,11 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, young: &dyn Fn(&Expr
         if *boxed || !key.is_none_or(|k| strict(k, values)) {
             return false;
         }
+        let swapped = swaps.stores.contains(&(*s as *const Stmt));
         ok(value) || older.fits(value, values, &mut lent.params) && {
-            aliases(value, &moved, &mut lent.types);
+            if !swapped && !swaps.moved.contains(&(*value as *const Expr)) {
+                aliases(value, &moved, &mut lent.types);
+            }
             true
         }
     });
@@ -1426,7 +1430,8 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
     k.kdrops.extend(types);
     k.kinto.extend(into);
     let mut drops = vec![];
-    for site in w.sites.iter().filter(|s| outer(s) && s.push.is_none()) {
+    let swaps = Swaps::new(&p.funcs[w.me].body);
+    for site in w.sites.iter().filter(|s| outer(s) && s.push.is_none() && !swaps.keep.contains(&s.stmt)) {
         let Some((l, op)) = site.place else { continue };
         if op.is_some() && l.ty != Ty::Str {
             continue;
@@ -1454,7 +1459,7 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
     k.drops.extend(drops);
     // what `pop` and `remove` take out of an array there, when it is not stored again (`moves`), and what a
     // `remove(m, k)` of its own statement takes out of a map, with its text key
-    let mut moved = HashSet::new();
+    let mut moved = swaps.pops;
     w.sites.iter().filter(|s| s.call.is_none()).for_each(|s| moves(s.value, &mut moved));
     for site in &w.takes {
         // `let x = pop(a)`, then `if k<len(a) { a[k] = x }`: the value goes only when the store does not run
@@ -1591,6 +1596,7 @@ struct Puts {
     may: Vec<usize>,
     /// it has a function value that may come from C or JavaScript
     any: bool,
+    swaps: Swaps,
 }
 /// `Puts` of the whole program (`Facts::seconds`)
 #[derive(Default)]
@@ -1636,7 +1642,7 @@ impl Seconds {
         let mut refills: Vec<Vec<(String, String)>> = vec![];
         let mut foreign: Vec<Ty> = vec![];
         for (i, f) in p.funcs.iter().enumerate() {
-            let mut puts = Puts::default();
+            let mut puts = Puts { swaps: Swaps::new(&f.body), ..Puts::default() };
             puts.block(p, values, &f.body);
             if f.ext.is_some() {
                 puts.unknown.push(f.ret_ty.clone());
@@ -1660,7 +1666,7 @@ impl Seconds {
             }
             foreign.extend(puts.foreign);
             let (mut rows, mut again) = (vec![], vec![]);
-            for (s, row) in within(p, f) {
+            for (s, row) in within(p, f).into_iter().filter(|(s, _)| !puts.swaps.stores.contains(s)) {
                 match &unsafe { &*s }.k {
                     SK::Assign(l, op, r) if refilled(l, *op, r).is_some() => again.push((format!("{:?}", l.ty), row)),
                     _ => rows.push(row),
@@ -1769,7 +1775,7 @@ impl Seconds {
 impl Puts {
     fn block(&mut self, p: &Prog, values: &Vals, b: &[Stmt]) {
         for s in b {
-            if let SK::Assign(Expr { k: EK::Field(x, ..) | EK::Index(x, _), .. }, _, r) = &s.k {
+            if let (SK::Assign(Expr { k: EK::Field(x, ..) | EK::Index(x, _), .. }, _, r), false) = (&s.k, self.swaps.stores.contains(&(s as *const Stmt))) {
                 self.put(p, values, &x.ty, r);
                 if let (Ty::Map(..), SK::Assign(Expr { k: EK::Index(_, key), .. }, ..)) = (&x.ty, &s.k) {
                     self.put(p, values, &x.ty, key);
@@ -1781,6 +1787,9 @@ impl Puts {
     }
     /// `e` goes into a `c`
     fn put(&mut self, p: &Prog, values: &Vals, c: &Ty, e: &Expr) {
+        if self.swaps.moved.contains(&(e as *const Expr)) && var(e).is_some() {
+            return;
+        }
         let new = match &e.k {
             _ if scalar(&e.ty) => true,
             // the parts of a literal are looked at where it stands
@@ -1979,6 +1988,7 @@ fn refill_shapes(p: &Prog, t: &Ty, row: &Ty, shared: &HashSet<String>) -> (Vec<i
 fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> HashSet<String> {
     let mut shared = HashSet::new();
     let once: HashSet<usize> = k.born.iter().copied().chain(w.taken.values().map(|t| t.1)).collect();
+    let swaps = Swaps::new(&p.funcs[w.me].body);
     // what a function that is called here gives a second place
     if w.sites.iter().any(|s| s.call.is_some()) {
         let all = w.facts.seconds.get_or_init(|| Seconds::new(p, w.facts));
@@ -1990,6 +2000,9 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
     for site in w.sites.iter().filter(|s| k.stores.contains_key(&s.stmt) || s.push.is_some_and(|e| k.pushes.contains_key(&e))) {
         // what a call made for this store, and a variable born for it, has no other place
         if !k.made.contains_key(&(site.value as *const Expr)) {
+            if site.push.is_none() && swaps.stores.contains(&site.stmt) || swaps.moved.contains(&(site.value as *const Expr)) {
+                continue;
+            }
             aliases(site.value, &once, &mut shared);
         } else if let Some((_, row)) = shallow_copy(site.value).filter(|_| refill(p, w.facts, site).is_none()) {
             // A row can now be reached from two grids. Neither an outer
@@ -2012,7 +2025,7 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
     for site in &w.sites {
         // only in a loop of this function
         let Some(&(Target::Loop(t) | Target::OuterOr(t))) = k.stores.get(&site.stmt) else { continue };
-        if site.push.is_some() || site.text || site.once_in(&k.loops, t) {
+        if site.push.is_some() || site.text || site.once_in(&k.loops, t) || swaps.keep.contains(&site.stmt) {
             continue;
         }
         let Some((l, op)) = site.place else { continue };
@@ -2049,7 +2062,7 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
     // What `pop` and `remove` take out has no place any more, so it is like a replaced value; a store of it into
     // other data made its type a shared one above.
     // But what moves to one other place, directly or through a variable (`born`), still has one, and is not freed here.
-    let mut moved = HashSet::new();
+    let mut moved = swaps.pops;
     for site in &w.sites {
         if site.call.is_none() && w.target(site, keep, own, k.takes).is_some() {
             moves(site.value, &mut moved);
@@ -2181,6 +2194,134 @@ fn same_place(a: &Expr, b: &Expr) -> bool {
             _ => var(i).is_some() && var(i) == var(j),
         },
         _ => false,
+    }
+}
+/// Statements that only change the order of values, so that each has one place after them as before:
+/// `let x = a[i]`, `a[i] = a[j]`, `a[j] = x`, and `a[k] = a[len(a)-1]`, `pop(a)`. And those that move one:
+/// `let x = pop(a)`, `if len(a)>0 { a[0] = x }`.
+#[derive(Default)]
+struct Swaps {
+    /// the stores: none of them gives a value a second place
+    stores: HashSet<*const Stmt>,
+    /// those of the first kind: what they replace is not gone
+    keep: HashSet<*const Stmt>,
+    /// the `pop`s: what they take out is not gone
+    pops: HashSet<*const Expr>,
+    /// what a store puts into the one new place of a value that a `pop` or `remove` took out
+    moved: HashSet<*const Expr>,
+}
+impl Swaps {
+    fn new(b: &[Stmt]) -> Self {
+        fn walk(b: &[Stmt], set: &HashSet<usize>, out: &mut Swaps) {
+            out.block(b);
+            out.takes(b, set);
+            b.iter().for_each(|s| blocks(s).into_iter().for_each(|b| walk(b, set, out)));
+        }
+        fn sets(b: &[Stmt], set: &mut HashSet<usize>) {
+            for s in b {
+                if let SK::Assign(Expr { k: EK::Var(_, v), .. }, ..) = &s.k {
+                    set.insert(*v);
+                }
+                blocks(s).into_iter().for_each(|b| sets(b, set));
+            }
+        }
+        let (mut out, mut set) = (Swaps::default(), HashSet::new());
+        sets(b, &mut set);
+        walk(b, &set, &mut out);
+        out
+    }
+    /// `let x = pop(a)`, and the first store of x on each way through the rest of the block. It is not in a loop there, so x has
+    /// one place then. A way without a store leaves it where it is.
+    fn takes(&mut self, b: &[Stmt], set: &HashSet<usize>) {
+        fn first(b: &[Stmt], v: usize, out: &mut HashSet<*const Expr>) -> bool {
+            let mine = |e: &Expr| match &e.k {
+                EK::Variant(_, _, a) => a.len() == 1 && var(&a[0]) == Some(v),
+                _ => var(e) == Some(v),
+            };
+            for s in b {
+                let found = match &s.k {
+                    SK::Assign(l, None, r) if !matches!(l.k, EK::Var(..)) && mine(r) => {
+                        out.insert(r);
+                        true
+                    }
+                    SK::Expr(e) if pushed(e).is_some_and(|(_, x)| mine(x)) => {
+                        out.insert(pushed(e).unwrap().1);
+                        true
+                    }
+                    SK::If(_, x, y) => first(x, v, out) | first(y, v, out),
+                    SK::Match(m) => m.arms.iter().fold(false, |n, a| first(&a.body, v, out) | n),
+                    _ => false,
+                };
+                if found {
+                    return true;
+                }
+            }
+            false
+        }
+        for (i, s) in b.iter().enumerate() {
+            let SK::Let(.., e, v) = &s.k else { continue };
+            if takes(e) && !scalar(&e.ty) && !set.contains(v) && first(&b[i + 1..], *v, &mut self.moved) {
+                self.pops.insert(e);
+            }
+        }
+    }
+    /// Those of a block, without the blocks in it
+    fn block(&mut self, b: &[Stmt]) {
+        /// Nothing in the way to a place may have the type of what is stored: then a store leaves it the same place.
+        fn way(e: &Expr, t: &Ty) -> bool {
+            match &e.k {
+                EK::Var(..) | EK::Int(_) => e.ty != *t,
+                EK::Field(x, ..) => e.ty != *t && way(x, t),
+                EK::Index(x, i) => matches!(x.ty, Ty::Arr(_)) && e.ty != *t && way(x, t) && way(i, t),
+                EK::Bin(_, x, y) => scalar(&e.ty) && way(x, t) && way(y, t),
+                EK::Call(_, _, a, Callee::Builtin(B::Len)) => way(&a[0], t),
+                _ => false,
+            }
+        }
+        fn same(a: &Expr, b: &Expr) -> bool {
+            a.ty == b.ty
+                && match (&a.k, &b.k) {
+                    (EK::Var(_, x), EK::Var(_, y)) => x == y,
+                    (EK::Int(x), EK::Int(y)) => x == y,
+                    (EK::Field(x, _, _, i), EK::Field(y, _, _, j)) => i == j && same(x, y),
+                    (EK::Index(x, i), EK::Index(y, j)) => same(x, y) && same(i, j),
+                    (EK::Bin(o, x, i), EK::Bin(q, y, j)) => o == q && same(x, y) && same(i, j),
+                    (EK::Call(_, _, x, Callee::Builtin(B::Len)), EK::Call(_, _, y, Callee::Builtin(B::Len))) => same(&x[0], &y[0]),
+                    _ => false,
+                }
+        }
+        let place = |e: &Expr| match &e.k {
+            EK::Field(x, ..) => way(x, &e.ty),
+            EK::Index(x, i) => matches!(x.ty, Ty::Arr(_)) && way(x, &e.ty) && way(i, &e.ty),
+            _ => false,
+        } && matches!(e.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0));
+        let last = |e: &Expr, a: &Expr| match &e.k {
+            EK::Bin(Op::Sub, n, one) => matches!(one.k, EK::Int(1)) && matches!(&n.k, EK::Call(_, _, x, Callee::Builtin(B::Len)) if same(&x[0], a)),
+            _ => false,
+        };
+        for (i, s) in b.iter().enumerate() {
+            let (SK::Assign(l, None, r), Some(next)) = (&s.k, b.get(i + 1)) else { continue };
+            if !place(l) || !place(r) || l.ty != r.ty {
+                continue;
+            }
+            let before = i.checked_sub(1).map(|i| &b[i].k);
+            match (&next.k, &r.k, before) {
+                (SK::Assign(r2, None, x), _, Some(SK::Let(.., l2, v))) if var(x) == Some(*v) && same(l, l2) && same(r, r2) => {
+                    self.stores.extend([s as *const Stmt, next]);
+                    self.keep.extend([s as *const Stmt, next]);
+                }
+                (SK::Expr(e), EK::Index(a, k), _) => {
+                    let EK::Call(_, _, x, Callee::Builtin(B::Pop)) = &e.k else { continue };
+                    // also `let end = len(a)-1` just before
+                    let end = last(k, a) || matches!(before, Some(SK::Let(.., n, v)) if var(k) == Some(*v) && last(n, a));
+                    if end && same(&x[0], a) && matches!(&l.k, EK::Index(b, _) if same(a, b)) {
+                        self.stores.insert(s);
+                        self.pops.insert(e);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 /// The stores of a function that put items of an array into the same array: `w.items = filter(w.items, f)`,
