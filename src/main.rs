@@ -505,7 +505,7 @@ fn main() {
         fledge::cgen::WIDE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     if native && !release {
-        die("--native works only with --release".into());
+        die("--native works only with build --release".into());
     }
     if emit_c.is_some() && !release && !debug && target.is_none() {
         die("--emit-c works only with --release, -g or --target".into());
@@ -513,9 +513,9 @@ fn main() {
     if debug && args.first().is_some_and(|a| a != "build") {
         die("-g works only with build: `fledge build -g FILE` (see `fledge spec debugging`)".into());
     }
-    // run and test make no release build, and would only leave out the `ensures` and `invariant` of one
-    if let Some(a) = args.first().filter(|a| release && (*a == "run" || *a == "test")) {
-        die(format!("--release works only with build: `fledge build --release FILE`; {a} makes its code in memory, and --no-contracts leaves out the contracts"));
+    // the others make no release build, and would only leave out the `ensures` and `invariant` of one
+    if release && !help && args.first().is_some_and(|a| a != "build") {
+        die("--release works only with build: `fledge build --release FILE`; run and test make their code in memory".into());
     }
     if no_contracts && all_contracts {
         die("--no-contracts and --contracts=all do not go together".into());

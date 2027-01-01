@@ -2203,11 +2203,15 @@ impl<'a> Checker<'a> {
         }
         match (&e.ty, want) {
             (Ty::Arr(a), Ty::Arr(b)) if d.fix.is_none() => {
-                let number = |t: &Ty| t.small() || matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32);
+                let number = |t: &Ty| t.small() || matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32);
+                let v = a.val();
+                // what `same` converts by itself: a wider number, a `T?`, an interface
+                let fits = |t: &Ty| v == *t || v.widens(t) || self.iface_variant(t, &v).is_some();
                 let item = match (&**a, &**b) {
+                    (_, b) if fits(b) || self.wrap_of(b).is_some_and(|(_, w)| w.val != Ty::Void && fits(&w.val)) => "x".into(),
                     (a, Ty::Str) if number(a) || *a == Ty::Bool => "str(x)".to_string(),
                     // what fits in an int is converted where it is stored
-                    (a, b) if a.widens(b) || *a == Ty::Int && b.small() => "x".into(),
+                    (_, b) if v == Ty::Int && b.small() => "x".into(),
                     (a, b) if number(a) && b.small() => "int(x)".into(),
                     (a, b) if number(a) && number(b) => format!("{}(x)", self.name(b)),
                     _ => String::new(),
