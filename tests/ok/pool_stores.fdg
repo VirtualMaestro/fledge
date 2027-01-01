@@ -149,7 +149,7 @@ test "one value in several places" {
 		let n = fill(w, unit(i))
 		w.us[0].name += str(n)
 	}
-	print(text(w))
+	assert text(w)=="8:unit 84:2 8:unit 84:2 8:unit 84:2 8:unit 84:2 "
 	for i in 0..5 {
 		let u = unit(i+10)
 		for k in 0..3 {
@@ -161,7 +161,7 @@ test "one value in several places" {
 		}
 		w.us[0].name += "!"
 	}
-	print(text(w))
+	assert text(w)=="14:unit 14!:2 14:unit 14!:2 8:unit 84:2 8:unit 84:2 "
 }
 
 test "the flag is not set in every way out" {
@@ -181,7 +181,7 @@ test "the flag is not set in every way out" {
 		w.us[0].name += "!"
 		if i==3 { assert w.us[3].name==w.us[0].name }
 	}
-	print(text(w))
+	assert text(w)=="25:unit 25!:1 1:first 1:1 2:first 2:0 23:unit 23!:2 "
 }
 
 struct Part { hp: int }
@@ -235,7 +235,9 @@ test "a place in a grid" {
 		n += seat(rows, u)
 		if i%5==0 { rows[0][1].name += "." }
 	}
-	print(n, text(W { us: rows[0], old: [], best: none, n: 0 }), text(W { us: rows[1], old: [], best: none, n: 0 }))
+	assert n==8
+	assert text(W { us: rows[0], old: [], best: none, n: 0 })=="49:unit 49:1 46:unit 46:1 "
+	assert text(W { us: rows[1], old: [], best: none, n: 0 })=="47:unit 47:2 3:unit 3:0 "
 }
 
 fn main() {
