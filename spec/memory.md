@@ -133,7 +133,9 @@ Memory is given back by regions, never one value at a time:
   checks what it gives to such a parameter: only data from before the round (`aim(u, g.units[k])`, not `aim(u, make(i))`, for
   which the loop frees nothing). This is for the calls that stay: where the body can stand in place of the call, it does (see
   below). As for a store in the loop, the value then has two places, so nothing frees values of its
-  type there, except one that `pop` or `remove` takes out for the store: it moves. See tests/ok/lent_values.fdg and
+  type there, except one that `pop` or `remove` takes out of an array for the store: it moves, also through a variable
+  (`let u = pop(g.units)`, then `push(g.pool, u)` in the same block, or `if k<len(g.units) { g.units[k] = u }` right
+  after it; tests/memory/taken_in_functions.fdg). See tests/ok/lent_values.fdg and
   tests/memory/lent_values.fdg.
   `let b = [..]`, stored once after that in the same block (`all.cur = b`), and otherwise only read, changed or filled
   with new values, is made in the loop's arena at once, so it counts like a value that a call made. Nothing in it may come
