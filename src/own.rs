@@ -347,8 +347,8 @@ pub struct Keep {
     pub kdrops: HashSet<String>,
     /// and those of the items only of the arrays (`lists`, `rest`)
     krest: HashSet<String>,
-    /// the stores of `drops` there that replace an array of texts, arrays, maps, structs or enums: its items are freed only when the
-    /// caller lets that too (`tn_drop_list`)
+    /// the stores of `drops` there that replace an array of texts, arrays, maps, structs or enums: its items are freed only
+    /// when the caller lets that too (`tn_drop_list`)
     lists: HashSet<*const Stmt>,
     /// and the types of the structs, arrays and maps that those values are in
     kinto: Vec<Ty>,
@@ -1760,8 +1760,8 @@ pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> Drops {
     let k = plan_in(p, facts, &p.funcs[g], g, false);
     Drops { types: k.kdrops, rest: k.krest, into: k.kinto }
 }
-/// May a call with the arguments `a` let its function free these in its arena? None: no. Some(false): not the items that its
-/// refills leave out.
+/// May a call with the arguments `a` let its function free these in its arena? None: no. Some(false): not the items of the
+/// arrays that it replaces.
 fn leave(p: &Prog, from: &Origins, d: &Drops, shared: &HashSet<String>, a: &[Expr], before: &dyn Fn(usize) -> bool) -> Option<bool> {
     let may = |types: &HashSet<String>| {
         let only = |x: &Expr| from.old(x, before, 0) || d.into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
