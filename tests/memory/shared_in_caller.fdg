@@ -1,44 +1,54 @@
-// Three functions take the dead out of a list each or empty it, and the loop that calls them keeps one of each in a log now and
-// then. So none of them is freed (that is some 60 MB), but the arrays that the functions replace are.
+// Functions move the items of a list, and the loop that calls them keeps one of each in a log now and then. No such item is freed
+// then, but all else that the functions replace is.
 struct Unit { id: int, name: str }
 struct Spark { id: int, name: str }
 struct Drop { id: int, name: str }
-struct World { units: [Unit], sparks: [Spark], drops: [Drop], log: [Unit], lights: [Spark], wet: [Drop], n: int }
+struct Mark { id: int, at: [int] }
+struct World { units: [Unit], later: [Spark], now: [Spark], drops: [Drop], old: [Drop], last: Spark, log: [Unit], lights: [Spark], wet: [Drop], marks: [Mark], path: [int], lines: [str], n: int }
 
 fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}" }
 fn spark(i: int) -> Spark = Spark { id: i, name: $"spark {i}" }
 fn drop(i: int) -> Drop = Drop { id: i, name: $"drop {i}" }
 
 fn age(w: World, frame: int) {
-	w.units = filter(w.units, u => u.id+9>frame)
-}
-fn burn(w: World, frame: int) {
-	let left: [Spark] = []
-	for s in w.sparks {
-		if s.id+9>frame { push(left, s) }
+	let left: [Unit] = []
+	for u in w.units {
+		if u.id+9>frame { push(left, u) }
 	}
-	w.sparks = left
+	w.units = left
+	w.marks = [Mark { id: frame, at: range(frame, frame+40) }]
 }
-fn dry(w: World) {
-	w.n += len(w.drops)
-	if len(w.drops)>9 { w.drops = [] }
+fn join_in(w: World, frame: int) {
+	for s in w.later { push(w.now, s) }
+	w.later = []
+	w.last = spark(frame)
+	w.path = range(frame, frame+40)
+}
+fn turn(w: World, frame: int) {
+	w.old = w.drops
+	w.drops = []
+	push(w.drops, drop(frame))
+	w.lines = [$"line {frame} of the log of this game, which is somewhat longer", $"at {frame}"]
 }
 
 fn main() {
-	let w = World { units: [], sparks: [], drops: [], log: [], lights: [], wet: [], n: 0 }
-	for frame in 0..600000 {
+	let w = World { units: [], later: [], now: [], drops: [], old: [], last: spark(0), log: [], lights: [], wet: [], marks: [], path: [], lines: [], n: 0 }
+	for frame in 0..300000 {
 		push(w.units, unit(frame))
-		push(w.sparks, spark(frame))
-		push(w.drops, drop(frame))
+		push(w.later, spark(frame))
 		if frame%1000==0 {
 			push(w.log, w.units[0])
-			push(w.lights, w.sparks[0])
-			push(w.wet, w.drops[0])
+			push(w.lights, w.later[0])
+			if len(w.drops)>0 { push(w.wet, w.drops[0]) }
 		}
 		age(w, frame)
-		burn(w, frame)
-		dry(w)
-		w.n = (w.n+len(w.units)+len(w.sparks))%1000003
+		join_in(w, frame)
+		turn(w, frame)
+		if len(w.now)>9 { w.now = [] }
+		w.n = (w.n+len(w.units)+len(w.now)+len(w.old)+w.path[3]%7+w.marks[0].at[5]%3+len(w.lines[0]))%1000003
 	}
+	for u in w.log { w.n = (w.n*31+u.id+len(u.name))%1000003 }
+	for s in w.lights { w.n = (w.n*31+s.id+len(s.name))%1000003 }
+	for d in w.wet { w.n = (w.n*31+d.id+len(d.name))%1000003 }
 	print(w.n, len(w.log), len(w.lights), len(w.wet))
 }

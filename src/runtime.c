@@ -1785,7 +1785,7 @@ TN_TLS(tn_side *, tn_sides, )
 TN_TLS(tn_side *, tn_ks, )
 #define tn_ks TN_TL(tn_ks)
 // Set with tn_ks when the keep loop lets the function free what its stores replace in that arena (own::Keep::dcalls):
-// nothing in the loop can hold such a value any more. Taken with tn_ks. 2: also the items of an array (tn_drop_list, tn_drop_rest).
+// nothing in the loop can hold such a value any more. Taken with tn_ks.
 TN_TLS(int64_t, tn_ksd, )
 #define tn_ksd TN_TL(tn_ksd)
 // Texts in blocks of their own (records with a size below 0) that this thread made since its outermost keep loop began:
@@ -1902,9 +1902,9 @@ static void tn_sides_back(void *s) {
 TN tn_side *tn_ks_take(void) { tn_side *s = tn_ks; tn_ks = 0; return s; }
 TN int64_t tn_ksd_take(void) { int64_t d = tn_ksd; tn_ksd = 0; return d; }
 TN void tn_ks_set(tn_side *s) { if (s) TN_LENT(s, "at a call"); tn_ks = s; tn_ksd = 0; }
-TN void tn_ks_set_d(tn_side *s) { tn_ks_set(s); tn_ksd = s ? 2 : 0; }
-// the same with the leave ksd
-TN void tn_ks_pass(tn_side *s, int64_t ksd) { tn_ks_set(s); tn_ksd = s ? ksd : 0; }
+TN void tn_ks_set_d(tn_side *s) { tn_ks_set(s); tn_ksd = s != 0; }
+// the same when the function that calls may let it do so or not
+TN void tn_ks_pass(tn_side *s, int64_t ksd) { tn_ks_set(s); tn_ksd = s && ksd; }
 TN void tn_side_enter(tn_side *s) {
     if (!tn_sides && tn_ar.text_lo) tn_text_none();
     tn_chunk *c = tn_spare; // first of all: without memory for it the loop did not begin
@@ -5710,11 +5710,6 @@ TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
 }
 // a store in a function that took the arena ks of its caller replaces p there: freed when the caller let it (tn_ksd)
 TN void tn_drop_ks(tn_side *ks, int64_t ksd, void *p, const int32_t *d) { if (ksd && ks) tn_drop_in(ks, p, d); }
-// the same for an array of texts, arrays, maps, structs or enums: its items only with the leave 2
-TN void tn_drop_list(tn_side *ks, int64_t ksd, void *p, const int32_t *d) {
-    static const int32_t alone[] = { 0, 2, sizeof(void *), 0, -1 };
-    tn_drop_ks(ks, ksd, p, ksd < 2 ? alone : d);
-}
 // `x.items = filter(x.items, f)`: the items of a that b leaves out have no place any more. b has the others in the same order;
 // when it does not, f changed x.items meanwhile, and all stay. With d[0] b is a list that a loop over x.items filled (own.rs,
 // `Swaps::survivors`): nothing changed a then, and what else is in b is new.
@@ -5723,7 +5718,7 @@ static int tn_by_place(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 TN_FAR void tn_drop_rest(tn_side *s, int64_t leave, tn_arr *a, tn_arr *b, const int32_t *d) {
-    if (!s || leave < 2 || (a->len == b->len && !d[0])) return;
+    if (!s || !leave || (a->len == b->len && !d[0])) return;
     void **x = a->p, **y = b->p;
     int64_t n = a->len, m = b->len, k = 0;
     for (int64_t i = 0; i < n && k < m; i++) k += x[i] == y[k];

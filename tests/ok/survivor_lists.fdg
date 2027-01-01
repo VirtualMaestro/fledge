@@ -3,7 +3,7 @@
 // Each has units of a type of its own (`T`): nothing of a type is freed when any function of the program gives it a second place.
 struct Unit[T] { id: int, name: str, tags: [int], marks: [T] }
 struct Room[T] { list: [Unit[T]], n: int }
-struct World[T] { a: [Unit[T]], b: [Unit[T]], rows: [[Unit[T]]], at: int, room: Room[T], cur: Unit[T], h: int }
+struct World[T] { a: [Unit[T]], b: [Unit[T]], rows: [[Unit[T]]], by: {str: [Unit[T]]}, at: int, room: Room[T], cur: Unit[T], h: int }
 
 fn unit[T](i: int) -> Unit[T] = Unit[T] { id: i, name: $"unit {i}", tags: [i, i*3], marks: [] }
 fn hash[T](u: Unit[T]) -> int = (u.id*31+len(u.name)*7+u.tags[1])%1000003
@@ -137,6 +137,13 @@ fn other_buffer[T](w: World[T], i: int) -> int {
 	churn(w, i)
 	return sum_of(w.b)*3+sum_of(w.rows[0])+sum_of(w.rows[1])
 }
+// the loop that calls these keeps an item of what they replace, in `b`
+fn new_lists[T](w: World[T], i: int) {
+	for k in 0..3 { w.room.list = [unit[T](i*3+k), unit[T](i+k+1)] }
+}
+fn new_in_map[T](w: World[T], i: int) {
+	w.by["new"] = [unit[T](i), unit[T](i+1)]
+}
 
 fn fill[T](w: World[T], i: int) {
 	for k in 0..4 { push(w.a, unit[T](i*2+k)) }
@@ -146,7 +153,7 @@ fn done[T](w: World[T], i: int, n: int) {
 	churn(w, i)
 	w.h = (w.h*31+n+sum_of(w.a)*3+sum_of(w.b))%1000003
 }
-fn world[T]() -> World[T] = World[T] { a: [], b: [], rows: [[], []], at: 0, room: Room[T] { list: [], n: 0 }, cur: unit[T](0), h: 0 }
+fn world[T]() -> World[T] = World[T] { a: [], b: [], rows: [[], []], by: {}, at: 0, room: Room[T] { list: [], n: 0 }, cur: unit[T](0), h: 0 }
 
 fn main() {
 	let a = world[int]()
@@ -265,4 +272,20 @@ fn main() {
 		done(v, i, n)
 	}
 	print("other_buffer", v.h)
+	let x = world[u8]()
+	new_lists(x, 0)
+	for i in 0..60 {
+		if i%5==0 { push(x.b, x.room.list[0]) }
+		new_lists(x, i)
+		done(x, i, sum_of(x.b))
+	}
+	print("new_lists", x.h)
+	let y = world[u16]()
+	new_in_map(y, 0)
+	for i in 0..60 {
+		if i%5==0 { push(y.b, y.by["new"][0]) }
+		new_in_map(y, i)
+		done(y, i, sum_of(y.b))
+	}
+	print("new_in_map", y.h)
 }
