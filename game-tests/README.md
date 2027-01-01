@@ -293,6 +293,12 @@ place, so memory must stay flat; any growth is a find. It leaves out the limits 
 branches 702 programs were run: two grew, both by such a limit (an older value that moves to another place).
 Measure peaks with `tools/peak.c`, not from a Python program: a child never shows less than its parent used.
 
+`tools/pool_fuzz.py COMPILER FROM TO [asan]` writes search loops that store a new value and then end (`break`, `return`, a flag), in place
+and in functions. It finds the error when a rule of `after` in own.rs is broken on purpose.
+
+`tools/fixed_fuzz.py` compares `std/fixed` with exact fractions (40,000 cases, no difference), and `tools/collections_fuzz.py` all of
+`collections` with a model in Python (900 programs in three modes, no difference).
+
 `tools/alias_fuzz.py COMPILER FROM TO [--release]` writes programs that hold a node in a variable while it is cut out under another name.
 
 ## embed: Fledge as the script language of an engine

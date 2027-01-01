@@ -9,7 +9,7 @@ a `Set[str]`, `Counter` or `LRU` that lives for the whole game grows with every 
 
 The reason is one line in `rehash`: `let vs = t.keys_only ? ovs : map(..)`. For the compiler this may be the old array or a new one, and such a value keeps the loop from freeing anything (spec/memory.md says so for `c ? a : b`). Now a set gets an empty array there, as it has no values anyway.
 
-This needs "What a loop stores after functions have read or filled it is freed when it is replaced" (fix-made-by-calls), so the branch stands on that one and has its commit too. Only the last commit is new.
+This needs "A list that a function read or filled before the loop stores it is freed when it is replaced" (branch fix-made-by-calls), so the branch stands on that one and has its commits too. New are only the line in std/collections/internal/core.fdg and tests/memory/hash_tables.fdg.
 
 Peak memory of tests/memory/hash_tables.fdg (2,500,000 rounds), Linux:
 

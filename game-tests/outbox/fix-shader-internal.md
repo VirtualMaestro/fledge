@@ -17,6 +17,6 @@ And two things beside them:
 
 A struct with a field of type `int?` that a shader makes is still an internal error here; #190 has the message for it.
 
-Tests are in tests/shaders.sh. This one and #215 change the same lines in lower.rs; I merge the second one when one of them is in.
+Tests are in tests/shaders.sh. This one and #151 change the same lines in lower.rs, and fix-shader-made-names in emit.rs; I merge the second one when one of them is in.
 
 Cheers

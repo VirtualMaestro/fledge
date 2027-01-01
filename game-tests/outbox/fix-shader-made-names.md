@@ -20,6 +20,6 @@ For `i: int` the shader needs the `u32` of the GPU first, and the compiler calls
 
 Now each of them gets `_own` at its end, or the next number, when the program has that name in the same place. The code of all other shaders in tests, examples and packages stays the same, I compared it for six targets.
 
-While I was there: `@builtin(subgroup_invocation_id)` in a `@compute(8, 8)` shader was an internal error as well, since naga takes it only in a workgroup of one dimension. It is FDG0023 now, with what to write instead. Metal takes both as before. I added a sentence on it to spec/shaders.md.
+This touches the same lines in emit.rs as my PRs for the inputs of a stage (fix-stage-in) and for the internal errors (fix-shader-internal). Whichever goes in later I will merge and test again.
 
 Cheers
