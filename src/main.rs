@@ -652,6 +652,7 @@ fn main() {
             if !debug {
                 fledge::splice::last_in_place(&mut prog);
                 fledge::splice::splice(&mut prog);
+                fledge::splice::give(&mut prog);
             }
             fledge::splice::rebox(&mut prog);
             if !debug {
