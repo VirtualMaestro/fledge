@@ -11,7 +11,7 @@
 use crate::ast::*;
 use crate::names::Quickly;
 use crate::fast::{match_of, Ids, blocks, chain, declared, declares, exprs, own_vars, parts, plain, scalar, var, Facts, Vals};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -2989,11 +2989,21 @@ struct Uses<'a> {
     at: &'a [*const Stmt],
     calls: Lends<'a>,
 }
+/// One question of `gives_back` and those that it leads to
+#[derive(Default)]
+struct Seen {
+    /// the parameters that were looked into, as (function, parameter)
+    of: RefCell<HashSet<(usize, usize)>>,
+    /// how many functions deep this is. Past DEEP the answer is no, for the stack of the compiler
+    level: Cell<usize>,
+    /// how often a parameter came up again, which counts as a yes until the first one is done
+    again: Cell<usize>,
+}
+const DEEP: usize = 200;
 #[derive(Clone, Copy)]
 struct Lends<'a> {
     p: &'a Prog,
-    /// the parameters that were looked into, as (function, parameter)
-    seen: &'a RefCell<HashSet<(usize, usize)>>,
+    seen: &'a Seen,
     /// variables that name a part of the data for a while: they must be used so too
     names: &'a RefCell<Vec<usize>>,
     depth: usize,
@@ -3034,9 +3044,17 @@ fn only_used(b: &[Stmt], v: usize, u: Uses) -> bool {
             EK::Call(_, _, _, Callee::Builtin(B::Pop | B::Remove)) if !u.calls.reads && one(e) => taken_out(e, v, u),
             EK::Call(_, _, a, Callee::User(g)) => {
                 // each call in the function that owns the data is a question of its own, so that its answer is known from then on
-                let (own, c) = (RefCell::new(HashSet::new()), u.calls);
+                let (own, c) = (Seen::default(), u.calls);
                 let seen = if u.at.is_empty() { c.seen } else { &own };
-                a.iter().enumerate().all(|(i, x)| if mine(x) && !one(x) { inside(x, v, u) && (gives_back(c.p, u.values, *g, i, (c.depth, c.reads), seen) || c.fills.get(*g) == Some(&true) && gives_back(c.p, u.values, *g, i, (c.depth, false), &Default::default())) } else { uses(x, v, u) })
+                let gives = |i: usize| {
+                    let (how, more) = ((c.depth, c.reads), (c.depth, false));
+                    let how = if gives_back(c.p, u.values, *g, i, how, seen) { how } else if c.fills.get(*g) == Some(&true) && gives_back(c.p, u.values, *g, i, more, &Default::default()) { more } else { return false };
+                    if !u.at.is_empty() {
+                        u.values.6.lock().unwrap().insert((*g, i, how));
+                    }
+                    true
+                };
+                a.iter().enumerate().all(|(i, x)| if mine(x) && !one(x) { inside(x, v, u) && gives(i) } else { uses(x, v, u) })
             }
             _ => {
                 let mut ok = true;
@@ -3090,27 +3108,30 @@ fn only_used(b: &[Stmt], v: usize, u: Uses) -> bool {
 }
 /// Does function `g` only use the data of its parameter `i` as `only_used` says, and put only new values into it? Then the
 /// data has no other name and no part that something else has after the call either.
-fn gives_back(p: &Prog, values: &Vals, g: usize, i: usize, how: (usize, bool), seen: &RefCell<HashSet<(usize, usize)>>) -> bool {
+fn gives_back(p: &Prog, values: &Vals, g: usize, i: usize, how: (usize, bool), seen: &Seen) -> bool {
     if let Some(x) = values.5.lock().unwrap().get(&(g, i, how)) {
         return *x;
     }
-    let first = seen.borrow().is_empty();
+    let (first, again) = (seen.of.borrow().is_empty(), seen.again.get());
     // one that calls itself: the rest of it says
-    if !seen.borrow_mut().insert((g, i)) {
+    if !seen.of.borrow_mut().insert((g, i)) {
+        seen.again.set(again + 1);
         return true;
     }
     let f = &p.funcs[g];
-    let x = f.ext.is_none() && i < f.nparams && !f.name.contains(" parallel ") && used_alone(p, values, f, i, &[], how, seen);
-    if !x {
-        values.5.lock().unwrap().insert((g, i, how), false);
+    seen.level.set(seen.level.get() + 1);
+    let x = seen.level.get() < DEEP && f.ext.is_none() && i < f.nparams && !f.name.contains(" parallel ") && used_alone(p, values, f, i, &[], how, seen);
+    seen.level.set(seen.level.get() - 1);
+    if !x || seen.again.get() == again {
+        values.5.lock().unwrap().insert((g, i, how), x);
     } else if first {
         // each of the others said yes if the others do, so now it is a yes for all
-        values.5.lock().unwrap().extend(seen.borrow().iter().map(|&(g, i)| ((g, i, how), true)));
+        values.5.lock().unwrap().extend(seen.of.borrow().iter().map(|&(g, i)| ((g, i, how), true)));
     }
     x
 }
 /// Do variable `v` of `f` and the names that parts of its data get keep that data `alone`, up to the statements `at`?
-fn used_alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], (depth, reads): (usize, bool), seen: &RefCell<HashSet<(usize, usize)>>) -> bool {
+fn used_alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], (depth, reads): (usize, bool), seen: &Seen) -> bool {
     let names = RefCell::new(vec![v]);
     let mut n = 0;
     while let Some(v) = { let v = names.borrow().get(n).copied(); v } {
@@ -3168,7 +3189,7 @@ fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth:
     if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !parts_new(p, values, f, e, depth + 1) {
         return false;
     }
-    used_alone(p, values, f, v, at, (depth, false), &RefCell::new(HashSet::new()))
+    used_alone(p, values, f, v, at, (depth, false), &Default::default())
 }
 /// Is every statement that stores, returns or names the value of variable `v` of `f` the last one to use it (each in a
 /// branch of its own if there are more), and is v `alone` up to there? Then its value moves.
@@ -3228,18 +3249,31 @@ pub fn once(p: &Prog, facts: &Facts) -> HashSet<String> {
     facts.seconds.get_or_init(|| Seconds::new(p, facts)).once.clone()
 }
 /// What the loops that call function `g` rely on besides `Facts`: the types of the values to which it gives a second place
-/// (`within`, `Lent`), whether it gives back only new values, and the parameters whose data it only uses (`gives_back`), each with
-/// the depth of the question. `--hot` puts no function in its place that differs there (hot.rs).
-pub fn relied_on(p: &Prog, facts: &Facts, g: usize) -> (Vec<String>, bool, BTreeSet<(usize, (usize, bool))>) {
+/// (`within`, `Lent`), and whether it gives back only new values. `--hot` puts no function in its place that differs there
+/// (hot.rs).
+pub fn relied_on(p: &Prog, facts: &Facts, g: usize) -> (Vec<String>, bool) {
     let mut items = facts.seconds.get_or_init(|| Seconds::new(p, facts)).refills(g);
     items.sort();
     items.dedup();
-    let params = (0..p.funcs[g].nparams).filter(|i| !scalar(&p.funcs[g].locals[*i]));
-    let lent = params.flat_map(|i| (0..=20).flat_map(move |d| [(i, (d, false)), (i, (d, true))])).filter(|&(i, how)| gives_back(p, facts.values(), g, i, how, &Default::default())).collect();
-    (items, gives_new(p, facts.values(), g, 0), lent)
+    (items, gives_new(p, facts.values(), g, 0))
 }
+/// A question of `gives_back`: function, parameter, depth and `Lends::reads`
+pub type Ask = (usize, usize, (usize, bool));
+/// What the code of the program relies on about the functions that it calls: these only use the data that they get.
+pub fn asked(p: &Prog) -> HashSet<Ask> {
+    let facts = Facts::new(p).closed_calls(p, false);
+    p.funcs.iter().enumerate().filter(|(_, f)| f.ext.is_none()).for_each(|(i, f)| { plan(p, &facts, f, i); });
+    let asked = facts.values().6.lock().unwrap();
+    asked.clone()
+}
+/// Is the answer still yes in this program?
+pub fn still(p: &Prog, facts: &Facts, (g, i, how): Ask) -> bool {
+    gives_back(p, facts.values(), g, i, how, &Default::default())
+}
+/// The questions of `gives_back` with a yes on which a plan stands
+pub type Asked = Arc<Mutex<HashSet<Ask>>>;
 /// The answers of `gives_back` so far, by function, parameter, depth and `Lends::reads`.
-pub type Backs = Arc<Mutex<HashMap<(usize, usize, (usize, bool)), bool>>>;
+pub type Backs = Arc<Mutex<HashMap<Ask, bool>>>;
 /// The answers of `gives_new` so far, by function and depth: one that calls itself in many places is looked into once.
 pub type Known = Arc<Mutex<HashMap<(usize, usize), bool>>>;
 /// Does every `return` of function `g` give a value that this call made, with no part that something else has?

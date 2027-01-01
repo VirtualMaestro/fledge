@@ -276,7 +276,7 @@ open("e.fdg", "w").write(s.replace("\t" + sys.argv[1] + "\n", "\t" + sys.argv[2]
 PY
     wait $watcher; code=$?
     watcher=
-    [ $code = 75 ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
+    [ $code = ${4:-75} ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
 }
 for flag in "" --interpret; do
     edit 'now stores something into its arguments that was made earlier' 'push(all, Node { name: "node number "+str(i) })' 'push(all, all[0])'
@@ -315,7 +315,7 @@ fn main() {
 	}
 }
 F
-change() { # what the reason must say, the line before, after
+change() { # what the reason must say, the line before, after, and the exit code when it is no restart
     cp base.fdg e.fdg
     "$fledge" run --hot $flag e.fdg > out 2> err &
     watcher=$!
@@ -328,7 +328,7 @@ open("e.fdg", "w").write(s.replace(sys.argv[1], sys.argv[2]))
 PY
     wait $watcher; code=$?
     watcher=
-    [ $code = 75 ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
+    [ $code = ${4:-75} ] && grep -qF "$1" err || fail "run --hot $flag, \`$2\` becomes \`$3\`: exit $code, $(head -c 600 err)"
 }
 for flag in "" --interpret; do
     change 'gives an array a second name or place' 'for s in g.shots { s.left -= 1 }' $'let l = g.shots\n\tfor s in l { s.left -= 1 }'
@@ -347,12 +347,18 @@ fn look(near: [int]) -> int {
 	return near[n-1]
 }
 
+fn frame(g: Game) -> int {
+	let all = [[1, 2], [3]]
+	return len(g.near)+len(all[0])
+}
+
 fn main() {
 	let g = Game { near: [] }
-	for i in 0..2000 {
+	for i in 0..600 {
 		let near = [i, i+1]
 		assert look(near)==i
 		g.near = near
+		assert frame(g)==4
 		time.sleep(5)
 		if i==3 { write_file("running", "") }
 	}
@@ -360,5 +366,7 @@ fn main() {
 F
 for flag in "" --interpret; do
     change 'may keep what it gets' 'let n = 1' $'let n = 1\n\tlet all = [near, near]'
+    # no loop relies on that for the world itself
+    change '"hot":"reloaded"' '[[1, 2], [3]]' '[g.near, [3]]' 0
 done
 exit $bad
