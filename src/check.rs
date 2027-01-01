@@ -2012,6 +2012,13 @@ impl<'a> Checker<'a> {
     }
 
     fn func(&mut self, f: &mut Func) {
+        // the vector functions of the compiler call the built-in functions, not those of the program with their names
+        let (old, prelude) = (self.funcs.prelude, f.sp.e == 0 && f.name.starts_with("shader_"));
+        (self.funcs.prelude, self.gfuncs.prelude, self.imethods.prelude) = (prelude, prelude, prelude);
+        self.func_body(f);
+        (self.funcs.prelude, self.gfuncs.prelude, self.imethods.prelude) = (old, old, old);
+    }
+    fn func_body(&mut self, f: &mut Func) {
         self.locals.clear();
         self.unwrapped.clear();
         self.ranges.clear();
