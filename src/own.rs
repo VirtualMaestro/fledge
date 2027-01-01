@@ -383,11 +383,11 @@ impl Keep {
     /// one, and for every value that moves or is taken out? A special way to compile one of them that forgets to would lose data, so this stops the compiler.
     pub fn check(&self, name: &str) {
         let asked = self.asked.borrow();
-        if asked.len() == self.stores.len() + self.pushes.len() + self.calls.len() + self.made.len() + self.outs.len() {
+        if asked.len() == self.stores.len() + self.pushes.len() + self.calls.len() + self.made.len() + self.outs.len() + self.discard.len() {
             return;
         }
         let all = self.stores.keys().map(|s| *s as usize + STORE).chain(self.pushes.keys().chain(self.calls.keys()).map(|e| *e as usize));
-        let all = all.chain(self.made.keys().map(|e| *e as usize + MADE)).chain(self.outs.keys().map(|e| *e as usize + OUT));
+        let all = all.chain(self.made.keys().map(|e| *e as usize + MADE)).chain(self.outs.keys().map(|e| *e as usize + OUT)).chain(self.discard.keys().map(|s| *s as usize + STORE));
         let n = all.filter(|a| !asked.contains(a)).count();
         panic!("{n} stores of `{name}` were compiled without the arena that src/own.rs planned for them");
     }
@@ -406,6 +406,14 @@ impl Keep {
             self.asked.borrow_mut().insert(e as *const Expr as usize + OUT);
         }
         d.map(|(t, d)| (*t, d.as_slice()))
+    }
+    /// What the false arm of this `if` gives up: the variable, and the arena that frees it
+    pub fn of_skip(&self, s: &Stmt) -> Option<(usize, Target)> {
+        let d = self.discard.get(&(s as *const Stmt));
+        if d.is_some() {
+            self.asked.borrow_mut().insert(s as *const Stmt as usize + STORE);
+        }
+        d.map(|(v, t, _)| (*v, *t))
     }
     /// The keep loops around loop `s` that free replaced values at the start of its rounds too
     pub fn of_round(&self, s: &Stmt) -> &[usize] {
