@@ -2602,6 +2602,7 @@ impl<'a> C<'a> {
                 if let Some(&(v, t, _)) = self.keep.discard.get(&(s as *const Stmt)) {
                     self.line("} else {".into());
                     self.drop_old(s, Some(t), &format!("v{v}"));
+                    self.block(b);
                 } else if !b.is_empty() {
                     self.line("} else {".into());
                     self.block(b);
