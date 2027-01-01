@@ -279,6 +279,10 @@ wrong 'let q: u64 = 340282366920938463463374607431768211456' FDG0001 'this numbe
 wrong 'let q: [u8] = [1, 256]' FDG0006 '256 does not fit in u8, which holds 0 to 255'
 wrong 'let q: [i8] = [-129]' FDG0006 '-129 does not fit in i8, which holds -128 to 127'
 wrong 'let q: [u8] = a' FDG0006 'must be [u8], found [int]; to convert all items, write map(items, x => x)'
+wrong 'let q: [str] = a' FDG0006 'to convert all items, write map(items, x => str(x))'
+wrong 'let q: [int] = copy([x])' FDG0006 'to convert all items, write map(items, x => int(x))'
+wrong 'let q: [u8] = copy([x])' FDG0006 'to convert all items, write map(items, x => int(x))'
+accepted 'let q: [u8] = map(copy([x]), y => int(y))'
 wrong 'let q = u8(5)' FDG0005 'storing an int checks its range'
 wrong 'let q = 0xG1' FDG0001 'invalid hexadecimal number'
 wrong 'let q = 0b12' FDG0001 'invalid binary number'
@@ -486,6 +490,15 @@ bad_file 'fn f[T](x: T) {\n    let y: int = x\n}' FDG0006 '`y` must be int, foun
 bad_file 'fn f[T](x: T) -> T {\n    return x %% x\n}' FDG0006 '`%` works on integers only, and T may be another type'
 bad_file 'fn f[T: num](a: [T]) -> T {\n    return sum(a)\n}' FDG0006 '`sum` of [T] can be another type than T'
 bad_file 'fn f[T](x: T) {\n}\nfn f(x: int) {\n}' FDG0004 'function `f` is already defined'
+# a value in a text that is too long is called that, and not text in braces
+long=$(printf '+a%.0s' $(seq 3500))
+printf 'fn main() {\n    let a = 1\n    print($"{a%s}")\n}\n' "$long" > l.fdg
+got=$("$fledge" check l.fdg); case $got in *'"FDG0002","message":"this expression is too long; split it with a variable"'*) ;; *) echo "FAIL a long value in a text: $(echo "$got" | head -c 200)"; bad=1 ;; esac
+# --release is for build alone
+printf 'fn main() {\n    print(1)\n}\ntest "one" {\n    assert 1 == 1\n}\n' > l.fdg
+for c in run test; do
+    got=$("$fledge" $c --release l.fdg 2>&1); case $got in *'--release works only with build'*) ;; *) echo "FAIL $c --release: $got"; bad=1 ;; esac
+done
 # a runtime error inside an instance is the same in all modes
 printf 'fn at[T](a: [T], i: int) -> T {\n    return a[i]\n}\nfn main() {\n    print(at(["a"], 0))\n    print(at([1, 2], len(args()) + 2))\n}\n' > r.fdg
 want='{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 2 is out of range for length 2","at":"2"}}'
