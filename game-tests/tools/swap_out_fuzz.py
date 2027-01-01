@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """swap_out_fuzz.py COMPILER FROM TO [asan]: items that `pop` and `remove` take out and a branch stores (`let x = pop(a)`, then
 `if k<len(a) { a[k] = x }`), and the last item put in the place of another one. `run` (or release with ASan) must print what
-`--interpret` prints. SHOW=1 prints program FROM."""
+`--interpret` prints. SHOW=1 prints program FROM. FN=1: most of it stands in functions with loops that call each other, the store
+may be unconditional, and variables hold items over the loops. CALM=1: few second places, so most programs free."""
 import concurrent.futures as cf, os, random, resource, subprocess, sys, tempfile
 C, A, B = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+CALM = bool(os.environ.get("CALM"))
+FN = bool(os.environ.get("FN"))
 MODE = sys.argv[4] if len(sys.argv) > 4 else "run"
 HEAD = '''struct U { id: int, name: str, tags: [int], hp: int }
 struct W { us: [U], old: [U], best: U, sel: U?, rows: [[U]], m: {int: U}, n: int }
@@ -33,7 +36,7 @@ class G:
     def side(s, x=None):
         r = s.r
         o = ["w.n += 1", "w.us[i%len(w.us)].name += \"!\"", "w.best = mk(i+50)", "push(w.us, mk(i+70))", "w.us[0].hp = i%4", "if w.n>90 { w.n = 0 }", "w.us[i%len(w.us)] = mk(i+30)"]
-        if x: o += [f"w.n += {x}.hp", f"{x}.hp = 3", f"{x}.name += \"?\"", f"push({x}.tags, i)", f"w.best = {x}", f"push(w.old, {x})"]
+        if x: o += [f"w.n += {x}.hp", f"{x}.hp = 3", f"{x}.name += \"?\"", f"push({x}.tags, i)"] + ([] if CALM else [f"w.best = {x}", f"push(w.old, {x})"])
         return r.choice(o)
     def leave(s, loop): return s.r.choice([["w.n += 2"], ["if w.n%5==0 { continue }"], ["if w.n%7==0 { break }"]]) if loop else ["w.n += 3"]
     def take(s, loop):
@@ -41,7 +44,7 @@ class G:
         L = [f"if len({a})<3 {{ push({a}, mk(i+9)) }}", f"let {k} = (i*{r.randrange(1, 9)}+{r.randrange(5)})%len({a})"]
         form = r.randrange(6)
         if form == 0: # the last in the place of k
-            last = s.new(); w = r.randrange(4)
+            last = s.new(); w = r.randrange(3 if CALM else 4)
             if w == 0: L += [f"{a}[{k}] = {a}[len({a})-1]"]
             elif w == 1: L += [f"let {last} = len({a})-1", f"{a}[{k}] = {a}[{last}]"]
             elif w == 2: L += [f"if {k}<len({a})-1 {{ {a}[{k}] = {a}[len({a})-1] }}"]
@@ -51,17 +54,36 @@ class G:
         L += [f"let {x} = " + r.choice([f"pop({a})", f"pop({a})", f"remove({a}, {k})"])]
         if r.random() < .12: L += [s.side(x)]
         b = r.choice([a, a, a, s.arr()])
+        if FN and r.random() < .4:
+            L += [r.choice([f"push({b}, {x})", f"push({b}, {x})", f"{b}[{k}%len({b})] = {x}", f"w.best = {x}", f"w.sel = {x}", f"insert({b}, 0, {x})", f"w.m[{k}] = {x}"])]
+            if r.random() < .25: L += [r.choice([f"w.n += {x}.hp", f"{x}.hp = 3", f"push({x}.tags, i)", s.side(x)])]
+            return L
         put = r.choice([f"{b}[{k}] = {x}"] * 4 + [f"push({b}, {x})", f"w.best = {x}", f"w.sel = {x}", f"insert({b}, 0, {x})", f"w.m[{k}] = {x}"])
         yes = ([s.side()] if r.random() < .25 else []) + (s.leave(loop) if r.random() < .15 else []) + [put] + ([s.side(x if r.random() < .3 else None)] if r.random() < .25 else []) + (s.leave(loop) if r.random() < .1 else [])
         no = [] if r.random() < .6 else [s.side(x if r.random() < .25 else None)] + (s.leave(loop) if r.random() < .2 else [])
         L += [f"if {s.cond(b, k)} {{"] + [t + y for y in yes] + (["} else {"] + [t + y for y in no] if no else []) + ["}"]
         if r.random() < .1: L += [s.side(x)]
         return L
+    def func(s, depth):
+        r = s.r; k = len(s.fns); s.fns.append(None); body = []
+        for _ in range(r.randint(1, 2)):
+            j = s.new(); q = r.random(); hold = s.new() if r.random() < .3 else None
+            if hold: body += [f"let {hold} = " + r.choice(["w.us[i%len(w.us)]", "w.best", "w.old[len(w.old)-1]", "a[0]", "mk(i)"])]
+            inner = s.block(2, r.randint(1, 2), True)
+            if depth < 2 and r.random() < .4: inner += s.func(depth + 1)
+            if q < .45: body += [f"for {j} in 0..{r.randrange(1, 5)} {{"] + ["\t" + x for x in inner] + ["}"]
+            elif q < .6: body += [f"var {j} = 0", f"while {j}<{r.randrange(1, 5)} {{", f"\t{j} += 1"] + ["\t" + x for x in inner] + ["}"]
+            elif q < .7: body += [f"for {j} in w.rows {{"] + ["\t" + x for x in inner] + ["}"]
+            else: body += s.block(2, 1, False)
+            if hold: body += [f"w.n += len({hold}.name)+{hold}.tags[0]"]
+        s.fns[k] = f"fn f{k}(w: W, a: [U], i: int) {{\n\t" + "\n\t".join(body) + "\n}\n"
+        return [f"f{k}(w, a, i)"]
     def block(s, d, n, loop):
         r = s.r; out = []
         for _ in range(n):
             q = r.random()
-            if q < .6 or d > 2: out += s.take(loop)
+            if FN and d == 0 and r.random() < .8: out += s.func(0)
+            elif q < .6 or d > 2: out += s.take(loop)
             elif q < .7:
                 j = s.new(); out += [f"for {j} in 0..{r.randrange(1, 4)} {{"] + ["\t" + x for x in s.block(d + 1, r.randint(1, 2), True)] + ["}"]
             elif q < .8:
