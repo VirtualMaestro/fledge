@@ -660,6 +660,11 @@ for x in '1.0/0.0' 'sqrt(-1.0)' '1e38*10.0' 'float(int(id.x)/NONE)'; do
     case $out in *'"FDG0023","message":"`k`: a constant in `k_out[0] = '*) ;; *) fail "wgsl of $x: $out" ;; esac
     "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of $x"
 done
+# names of the program that are like made-up ones: in Metal, which only macOS compiles
+"$fledge" shader "$here/made_names.fdg" --target msl >"$dir/made.metal"
+for x in 'struct vs_in_own {' 'float(i), 1.0f), vs_in(q)' 'uint i_in_own \[\[vertex_id\]\]' 'float4(vs3_in.x, vs3_in.y' 'i < i_end2;'; do
+    grep -q "$x" "$dir/made.metal" || fail "msl of made_names.fdg: no $x"
+done
 # subgroup_invocation_id in a workgroup of two dimensions: only Metal
 printf '@compute(8, 8)\nfn two(@builtin(subgroup_invocation_id) s: int, out: [int]) {\n\tout[s] = s\n}\n' >"$dir/two.fdg"
 for t in wgsl spirv hlsl; do

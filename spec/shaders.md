@@ -183,7 +183,7 @@ Apple GPUs): `@builtin(subgroup_invocation_id)`, `@builtin(subgroup_size)`, and 
 invocation, `subgroup_shuffle(x, lane)` and `subgroup_broadcast(x, lane)` (x of that lane). On the CPU an
 invocation runs alone: a test passes the array of a `@workgroup` parameter, `barrier()` does nothing, and a
 subgroup is that one invocation; so check such shaders on the GPU against a plain loop (tests/shaders/workgroup.fdg).
-`subgroup_invocation_id` needs a workgroup of one dimension, `@compute(64)` and not `@compute(8, 8)`; only Metal takes both.
+`subgroup_invocation_id` needs a workgroup of one dimension, `@compute(64)` and not `@compute(8, 8)`, in every target but Metal.
 
 ## Entry points
 

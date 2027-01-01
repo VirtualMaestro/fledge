@@ -1122,19 +1122,28 @@ impl E<'_> {
     }
     /// A name that the compiler makes up in an entry point: the program has none like it there.
     fn own(&mut self, mut n: String) -> String {
+        // naga takes a `_` at the end off
         while self.taken(&n) || self.names.contains(&n) {
-            n.push('_');
+            n.push_str("_own");
         }
         self.names.insert(n.clone());
         n
     }
-    /// The same for a struct or a module variable.
-    fn own_global(&mut self, mut n: String) -> String {
-        while self.taken(&n) {
-            n.push('_');
+    /// A name with the next number that makes it one of its own.
+    fn numbered(&mut self, name: impl Fn(usize) -> String) -> String {
+        loop {
+            self.tmp += 1;
+            let n = name(self.tmp);
+            if !self.taken(&n) && !self.names.contains(&n) {
+                return n;
+            }
         }
-        self.globs.insert(n.clone());
-        n
+    }
+    /// The names of the parameters and locals of `f`, in the program and in the target.
+    fn names_of(&self, f: &Func) -> HashSet<String> {
+        let mut out = names_in(f);
+        out.extend(out.iter().map(|n| self.id(n)).collect::<Vec<_>>());
+        out
     }
     fn id(&self, n: &str) -> String {
         if let Some(r) = self.rename.get(n) {
@@ -1319,7 +1328,7 @@ impl E<'_> {
         let f = &self.p.funcs[fi];
         self.locals = f.locals.clone();
         self.written = written(&f.body);
-        self.names = names_in(f);
+        self.names = self.names_of(f);
         self.ret = f.ret_ty.clone();
         if self.msl() {
             // as SPIRV-Cross does: Metal's compiler keeps a big helper called four times as calls otherwise
@@ -1388,7 +1397,7 @@ impl E<'_> {
         self.bindings = plan.entry.clone();
         self.locals = self.p.funcs[en.func].locals.clone();
         self.written = written(&self.p.funcs[en.func].body);
-        self.names = names_in(&self.p.funcs[en.func]);
+        self.names = self.names_of(&self.p.funcs[en.func]);
         self.ret = self.p.funcs[en.func].ret_ty.clone();
     }
 
@@ -1449,13 +1458,9 @@ impl E<'_> {
         let f = &p.funcs[en.func];
         self.locals = f.locals.clone();
         self.written = written(&f.body);
-        self.names = names_in(f);
         self.ret = f.ret_ty.clone();
         self.rename.clear();
         let name = self.fnames[&en.func].clone() + if self.direct { "_direct" } else { "" };
-        if !self.msl() && en.stage == Stage::Mesh {
-            self.mesh_out = self.own_global(format!("{name}_mesh"));
-        }
         let m = self.msl();
         let mut ps = vec![];
         let mut pre = vec![];
@@ -1496,6 +1501,23 @@ impl E<'_> {
                 let flat = if !matches!(g.kind(), Some(S::F | S::H)) { "@interpolate(flat) " } else { "" };
                 ps.push(format!("@location({n}) {flat}fledge_not_taken_{n}: {}", self.g(&g)));
             }
+        }
+        // the names outside of the function first, so that those in it can keep away from them
+        let mut outer = HashMap::new();
+        for x in en.params.iter().filter(|_| !m) {
+            if !matches!(x.kind, PKind::Builtin(_) | PKind::Location(_) | PKind::StageIn | PKind::MeshVerts(_) | PKind::MeshTris(_)) {
+                outer.insert(&x.name, self.global(&name, &x.name));
+            }
+        }
+        self.names = self.names_of(f);
+        let (mut prim, mut out) = (String::new(), String::new());
+        if !m && en.stage == Stage::Mesh {
+            for (n, to) in [("prim", &mut prim), ("out", &mut out)] {
+                *to = self.own(format!("{name}_{n}"));
+                self.globs.insert(to.clone());
+            }
+            self.mesh_out = self.own(format!("{name}_mesh"));
+            self.globs.insert(self.mesh_out.clone());
         }
         for (i, x) in en.params.iter().enumerate() {
             let t = &f.locals[i];
@@ -1551,7 +1573,7 @@ impl E<'_> {
                         if m {
                             ps.push(format!("mesh<{vt}, void, {nv}, {np}, topology::triangle> fledge_mesh"));
                         } else {
-                            let (prim, out, mesh) = (self.own_global(format!("{name}_prim")), self.own_global(format!("{name}_out")), &self.mesh_out);
+                            let (prim, out, mesh) = (&prim, &out, &self.mesh_out);
                             let _ = writeln!(self.out, "struct {prim} {{\n    @builtin(triangle_indices) idx: vec3<u32>,\n}}\n\nstruct {out} {{\n    @builtin(vertices) vertices: array<{vt}, {nv}>,\n    @builtin(primitives) primitives: array<{prim}, {np}>,\n    @builtin(vertex_count) vertex_count: u32,\n    @builtin(primitive_count) primitive_count: u32,\n}}\n\nvar<workgroup> {mesh}: {out};");
                         }
                     }
@@ -1562,13 +1584,13 @@ impl E<'_> {
                     if m {
                         pre.push(format!("threadgroup {el} {id}[{n}];"));
                     } else {
-                        let glob = self.global(&name, &x.name);
+                        let glob = outer[&x.name].clone();
                         self.rename.insert(x.name.clone(), glob.clone());
                         let _ = writeln!(self.out, "var<workgroup> {glob}: array<{el}, {n}>;");
                     }
                 }
                 k => {
-                    let glob = if m { id.clone() } else { self.global(&name, &x.name) };
+                    let glob = if m { id.clone() } else { outer[&x.name].clone() };
                     self.rename.insert(x.name.clone(), glob.clone());
                     // the texts for GLSL ES and FXC are made from WGSL too, but number each kind apart: naga_out.rs
                     let (b, mi) = (if matches!(self.t, Target::Wgsl | Target::Spirv | Target::Hlsl) { x.slot.unwrap_or(x.binding) } else { x.binding }, x.metal);
@@ -1651,7 +1673,7 @@ impl E<'_> {
             self.rename.insert(x.name.clone(), each);
         }
         if m && !inputs.is_empty() {
-            let t = self.own_global(format!("{name}_in"));
+            let t = self.own(format!("{name}_in"));
             let _ = writeln!(self.out, "struct {t} {{\n{}\n}};\n", inputs.join("\n"));
             ps.insert(0, format!("{t} in_ [[stage_in]]"));
         }
@@ -1805,8 +1827,7 @@ impl E<'_> {
                 let EK::Int(k) = a[0].k else { unreachable!() };
                 let x = self.ex(&a[1]);
                 let (i, el) = (self.id(n), self.ty(&el));
-                self.tmp += 1;
-                let j = format!("i_{}", self.tmp);
+                let j = self.numbered(|k| format!("i_{k}"));
                 self.ind(d);
                 if m {
                     let _ = writeln!(self.out, "{el} {i}[{k}];");
@@ -1940,9 +1961,8 @@ impl E<'_> {
             SK::For(n, _, a, b, body, id) => {
                 let t = self.locals[*id].clone();
                 let (a, b) = (self.ex(a), self.ex(b));
-                self.tmp += 1;
-                let end = format!("{}_end{}", self.id(n), self.tmp);
                 let i = self.id(n);
+                let end = self.numbered(|k| format!("{i}_end{k}"));
                 self.ind(d);
                 if m {
                     let _ = writeln!(self.out, "for ({} {i} = {a}, {end} = {b}; {i} < {end}; {i}++) {{", self.ty(&t));
@@ -2009,8 +2029,7 @@ impl E<'_> {
                 if self.msl() {
                     format!("{pad}{base}.{} = {};\n", parts[2], strip(&v))
                 } else {
-                    self.tmp += 1;
-                    let t = format!("swz{}", self.tmp);
+                    let t = self.numbered(|k| format!("swz{k}"));
                     let mut s = format!("{pad}let {t} = {};\n", strip(&v));
                     for (i, c) in parts[2].chars().enumerate() {
                         let _ = writeln!(s, "{pad}{base}.{c} = {t}.{};", ["x", "y", "z", "w"][i]);
@@ -2185,8 +2204,8 @@ impl E<'_> {
             (true, false) => format!("{pad}{mesh}.vertices[{i}] = {v};\n"),
             (false, false) => format!("{pad}{mesh}.primitives[{i}].idx = {v};\n"),
             (false, true) => {
-                self.tmp += 1;
-                let (t, j) = (format!("t_{}", self.tmp), format!("i_{}", self.tmp));
+                let t = self.numbered(|k| format!("t_{k}"));
+                let j = self.own(format!("i_{}", self.tmp));
                 let mut s = format!("{pad}uint3 {t} = {v};\n{pad}uint {j} = 3u * uint({i});\n");
                 for (k, l) in ["x", "y", "z"].iter().enumerate() {
                     let _ = writeln!(s, "{pad}fledge_mesh.set_index({j} + {k}u, {t}.{l});");
