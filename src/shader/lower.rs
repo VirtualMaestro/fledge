@@ -462,6 +462,8 @@ pub struct Lower<'a> {
     closures: HashSet<String>,
     /// what generic functions and those of interfaces take, by file and name: see `takes`
     open: HashMap<(usize, String), Vec<Vec<Take>>>,
+    /// the generic functions, by file and name
+    generic: HashSet<(usize, String)>,
     /// functions of `funcs` that shaders cannot call: generic ones, and those of interfaces and impls
     no_shader: HashSet<(usize, String)>,
     /// the arguments of the call lowered last, if it may give an error
@@ -615,6 +617,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         hidden: vec![],
         closures: HashSet::new(),
         open: HashMap::new(),
+        generic: HashSet::new(),
         no_shader: HashSet::new(),
         kept: vec![],
         cpu_names: cpu_names(p, file_of, uses),
@@ -726,6 +729,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         }).collect();
         if !tps.is_empty() {
             l.open.entry((l.file, f.name.clone())).or_default().push(takes);
+            l.generic.insert((l.file, f.name.clone()));
         }
         let key = (l.file, f.name.clone());
         if !l.funcs.contains_key(&key) {
@@ -2792,9 +2796,9 @@ impl Lower<'_> {
             return r;
         }
         self.mapped = made;
-        // also beside a generic `min` of the program, which cannot run in a shader
-        if self.gpu && self.no_shader.contains(&(self.file, name.clone())) && GPU_BUILTINS.contains(&name.as_str()) {
-            *callee = crate::ast::BUILTINS.iter().find(|b| b.0 == name).map_or(Callee::Unresolved, |b| Callee::Builtin(b.1));
+        // also beside a generic `min` of the program, which a shader does not call
+        if self.gpu && self.generic.contains(&(self.file, name.clone())) && GPU_BUILTINS.contains(&name.as_str()) {
+            *callee = Callee::Plain;
         }
         if !self.gpu && ts.contains(&G::Other) {
             // min, max and the like of numbers are the checker's

@@ -3797,7 +3797,7 @@ impl<'a> Checker<'a> {
                     let m = m.to_string();
                     return self.formats(&m, sp, args);
                 }
-                if let Some(&t) = self.gfuncs.get(n.as_str()) {
+                if let Some(&t) = self.gfuncs.get(n.as_str()).filter(|_| !matches!(callee, Callee::Plain)) {
                     let (n, nsp) = (n.clone(), *nsp);
                     let (i, ty) = self.generic_call(t, &n, nsp, args, explicit, sp, hint);
                     if let Some(i) = i {
