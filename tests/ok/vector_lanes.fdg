@@ -23,21 +23,8 @@ fn half(o: half2?) -> bool {
 
 fn third(q: half2) -> str = str(q.x*3.0)
 
-fn put(o: vec3?) -> float {
-	if let q = o {
-		q = vec3(1.0)
-		return q.x
-	}
-	return 0.0
-}
-
 test "lanes of an optional vector are as those of a parameter" {
 	assert whole(uvec2(4000000000, 1))[0]==3705032704
 	assert join(map(whole(uvec2(4000000000, 1)), x => str(x)), " ")==join(map(known(uvec2(4000000000, 1)), x => str(x)), " ")
 	assert half(half2(0.1))
-}
-
-test "a vector of a pattern is a value of its own" {
-	let v = vec3(5.0)
-	assert put(v)==1.0&&v.x==5.0
 }

@@ -275,3 +275,16 @@ test "vectors chosen by a condition or a pattern are copies" {
 }
 
 fn only(v: vec3) -> [vec3] = [v]
+
+fn put(o: vec3?) -> float {
+	if let q = o {
+		q = vec3(1.0)
+		return q.x
+	}
+	return 0.0
+}
+
+test "a vector of a pattern is a value of its own" {
+	let v = vec3(5.0)
+	assert put(v)==1.0&&v.x==5.0
+}
