@@ -1,6 +1,7 @@
 """Programs whose loops make things in each round and give them to small functions; an edit changes what such a function
 stores or gives back. program(seed) gives the versions, a function that makes the model, and rounds between reloads."""
-import random
+import random,os
+TAKE=os.environ.get('TAKE') # takes out of the list whose item a branch stores or gives up
 TYPES='''struct Row {
 	n: int
 	xs: [int]
@@ -78,12 +79,26 @@ def exprs(r):
     def X(): return r.choice(Xnew if r.random()<.5 else Xold)
     return R,T,X
 def stmt(r,row='r'):
+    if TAKE and r.random()<.4: return '\n	'.join(takes(r,'r','i'))
     R,T,X=exprs(r)
     s=r.choice([lambda:f'w.a = {R()}',lambda:f'w.b = {R()}',lambda:f'w.list[i%2] = {R()}',lambda:f'push(w.list, {R()})\n	remove(w.list, 0)',lambda:f'w.t = {T()}',lambda:f'w.xs = {X()}',
       lambda:f'w.names[i%2] = {T()}',lambda:f'w.m["k"] = {R()}',lambda:f'w.o = {R()}',lambda:f'r.xs = {X()}',lambda:f'r.t = {T()}',lambda:f'w.a.xs = {X()}',lambda:f'w.b.t = {T()}',lambda:'push(r.xs, i)',lambda:'push(w.xs, i)\n	remove(w.xs, 0)',
       lambda:'w.n += r.n',lambda:'w.f = x => x+i',lambda:'w.f = x => x+r.n',lambda:'w.f = x => x+1',lambda:f'let q@ = {R()}\n	w.n += rs(q@)',lambda:f'let q@ = {R()}\n	w.a = q@\n	w.b = q@',lambda:f'w.xs = filter(w.xs, x => x != i)\n	push(w.xs, i)',
       lambda:f'let q@ = w.a\n	w.a = {R()}\n	w.n += rs(q@)',lambda:'w.o = none',lambda:'w.n = 0'])()
     return s
+def takes(r,row,i):
+    # the list has two items before and after
+    R=r.choice(Rnew).replace('r.',row+'.').replace('i',i) if row!='r' else r.choice(Rnew)
+    if row!='r': R=r.choice([f'row({i})',f'row({i}+2)'])
+    Q='q@'; c=r.choice([f'{i}%2==0',f'{i}%3==0','w.n%2==0',f'rs({Q})%2==0',f'{Q}.n>3',f'{i}<9'])
+    st=r.choice([f'w.a = {Q}',f'w.b = {Q}',f'w.list[0] = {Q}',f'w.list[{i}%2] = {Q}',f'w.o = {Q}',f'w.m["k"] = {Q}',f'w.list[len(w.list)-1] = {Q}'])
+    el=r.choice(['w.n += 1','w.n = 0',f'w.t = str({i})',f'w.n += {Q}.n',f'w.a = {R}'])
+    L=[f'push(w.list, {R})',f'let {Q} = '+r.choice(['pop(w.list)','remove(w.list, 0)','remove(w.list, 1)'])]
+    if r.random()<.3: L.append(f'{Q}.n = {i}')
+    if r.random()<.3: L.append(f'{Q}.t = "k"+str({i})')
+    L+=r.choice([[f'if {c} {{','	'+st,'}'],[f'if {c} {{','	'+st,'} else {','	'+el,'}'],[f'if {c} {{','	'+el,'} else {','	'+st,'}'],
+       [f'if {c} {{','	'+el,f'}} else if {i}%5!=1 {{','	'+st,'}'],[f'if {c} {{',f'	if {i}%2==1 {{','		'+st,'	}','}'],[st],[f'w.n += rs({Q})']])
+    return L
 def program(seed):
     r=random.Random(seed); c=[0]
     R,T,X=exprs(r)
@@ -121,6 +136,10 @@ def program(seed):
               [f'if let {q} = may{a} {{','	s += rs('+q+')','}'],[f'let {q} = get{a}','swap()',f's += rs({q})'],[f'let {q} = row({i}+1)',f's += put(w, {q}, {i})',f's += rs({q})'],['swap()'],[f's += rs({u})'],
               [f'for x in arr{a} {{','	s += x','	swap()','}'],[f'push(w.list, get{a})','remove(w.list, 0)'],[f'w.xs = filter(w.xs, x => x != {i})',f'push(w.xs, {i})'],
               *([[f'for j in 0..3 {{']+loop(1,'j','z@',0)+['}']]*2 if deep else [])])
+            if TAKE and r.random()<.4:
+                c[0]+=1; x=[y.replace('q@',f'v{c[0]}') for y in takes(r,u,i)]
+                for y in range(r.choice([0,0,1])): x.insert(r.randrange(1,3) if x[-1]!='}' else 2,'swap()')
+                L+=x
             if L[-1].endswith(f'rs({q})') and not L[-1].startswith('	') : use.append(q)
         return [t+x for x in [f'let {row} = '+r.choice([f'row({i})',f'row({i}*3)'])]+L]
     n=r.randrange(1,4)

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """hot_run.py FLEDGE FIRST COUNT: the programs of gen_rounds.py under `fledge run --hot`, as machine code and with
---interpret. The program writes its own next version and waits for it. A version that needs a restart is left out."""
+--interpret. The program writes its own next version and waits for it. A version that needs a restart is left out.
+TAKE=1: also pop and remove, whose item a branch stores or gives up. FAST=1: machine code only.
+J programs at a time (16): they mostly wait."""
 import sys,os,re,subprocess,tempfile,shutil,collections,concurrent.futures as cf
 import gen_rounds
 def main_of(text): return text+'fn main() {\n'+''.join(f'	print($"{n} {{{n}()}}")\n' for n in re.findall(r'^fn (run\d+)\(',text,re.M))+'}\n'
@@ -61,7 +63,7 @@ fn swap() {
 '''
 def one(seed):
     vs,model,every=gen_rounds.program(seed); every=max(every,2); out='same'; taken=0; left=0
-    for mode in ([],['--interpret']):
+    for mode in ([],) if os.environ.get('FAST') else ([],['--interpret']):
         order=list(range(1,len(vs))); d=tempfile.mkdtemp()
         try:
             while 1:

@@ -327,6 +327,8 @@ Found: `fledge_free` kept the machine code of a program (branch `fix-embed-code-
   running loop. The answer must be that of one program which has all versions and picks by number. Bytecode and tree.
   `GEN=graph` takes the programs of `tools/callee_fuzz.py`; that generator sees no error even without the checks of `src/hot.rs`.
 - `hot_run.py FLEDGE FIRST COUNT`: the same under `fledge run --hot`, machine code and `--interpret`.
+  `TAKE=1`: also `pop` and `remove`, whose item a branch stores or gives up; `FAST=1`: machine code only. 1,000 programs with all our
+  memory changes (1 Jan), no difference.
 
 On #94 (29 Dec): 9,400 programs with 65,700 reloads taken in libfledge, 900 programs with 5,400 under `run --hot`: no
 difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or differ, so the test sees such errors.
