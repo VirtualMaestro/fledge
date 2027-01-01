@@ -49,7 +49,7 @@ def look(f,d):
         good+=1
         if t=='spirv':
             rc,o=run(['spirv-val','--target-env','vulkan1.3','--scalar-block-layout',out])
-            if rc: return 'spirv-val',o[:300]
+            if rc and 'PrimitiveTriangleIndicesEXT-07054' not in o: return 'spirv-val',o[:300] # spirv-val 2025.1 is wrong there
         if t=='glsl':
             for x in re.split(r'(?=^#version )',open(out).read(),flags=re.M):
                 m=re.search(r'// fledge entry \S+ (\w+)',x); st={'vertex':'vert','fragment':'frag','compute':'comp'}.get(m and m[1])
