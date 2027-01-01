@@ -36,7 +36,8 @@ Where the work is done:
   #133 and #175 brought more than fifty pull requests into main, each with its own commits, after full CI, all tests on the Mac and random
   programs on both. They are merge commits: if the random tests after the freeze find a fault in one of them, revert that part alone.
 - For 1.1 (the owner, 30 Dec): #149, the package box3d, and #151, vector types found by a second round of checking. With them wait #160
-  (arrays on the stack), #177 (long texts in loops), #180 (memory of box3d) and #182 (a parallel `map`), which change what is freed and when.
+  (arrays on the stack), #177 (long texts in loops), #180 (memory of box3d), #182 (a parallel `map`) and #185 (replacing
+  many maps takes time with the square of their number), which change what is freed, when, or how it is found.
 - Issues 72, 90, 97, 111, 119, 127, 147 and 169 are limits or small wishes for 1.1; the docs name the limits.
 
 ### In main since 25 Dec
@@ -153,8 +154,6 @@ the run on the frozen commit, update this file, and land it. Lost rows do not ho
   must all come from the same kind of compiler, as the two keep thread variables in different places; or the block of thread
   variables that macOS has (TN_TLB) for Windows. Both change the runtime, so neither went in on the day of the freeze.
 - lldb-dap hangs when the program that it debugs lies on an external disk: run tests/debug.sh with TMPDIR on the system disk.
-- `contains(xs, checked(a+b))` with ints counts in 64 bits as soon as the program uses a vector type, so the check does not stop there
-  (found by the random programs on 30 Dec; older than 1.0's last repairs).
 
 Branches for 1.1, not for main before the tag: task-cancel (`cancel(t)` that ends waits; asking a task to stop is in 1.0),
 opt-pointer, map-cache, geometry-solids, verify, ai-bench, demo-aiverse, selfhost-probe, lent-wip.

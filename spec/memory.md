@@ -171,7 +171,8 @@ Memory is given back by regions, never one value at a time:
   moves, when it is stored into one other place. In `let x = pop(a)` followed by `if keep { push(b, x) }`, when
   that push is the only use of x, the item moves on the true branch and is discarded on the false branch.
   A text of more than 4 KB that a freeing loop stores is a block of its own from `malloc`, freed in the same way. See
-  tests/memory/long_texts.fdg.
+  tests/memory/long_texts.fdg. When a function that is called in a loop replaces small structs with such texts in its own
+  loop (`w.p = P { text: t }`), the texts of a whole call can wait for the next round of the caller.
 - **New values made by calls.** A literal is made directly in the arena of the place that it is stored into. The value of
   a call is moved there when the round ends with it: `w.row = map(a, f)`, `w.grid[i] = array(n, 0)`,
   `w.names = split(s, ",")`, `w.box = make_box(r)`, also for a value that is several of these. Small data is copied, the
@@ -372,8 +373,8 @@ A node that is in an array or map when the whole array or map is replaced stays 
 - Values that a loop inside another such loop replaces in data older than both (levels outside, frames inside) are freed
   in the rounds of the inner loop, unless the round of the outer loop has something around the inner one that may hold
   such a value: a variable or the array of a `for x in` whose type is or contains a type that is freed, or a function
-  value. Then they are freed at the next round of the outer loop, and until then memory grows with the rounds of the
-  inner one. A loop in a function of its own frees them in each of its rounds.
+  value. When the inner loop also sets a `str` variable from outside both, a variable that holds a text counts too. Then
+  they are freed at the next round of the outer loop, and until then memory grows with the rounds of the inner one. A loop in a function of its own frees them in each of its rounds.
 - A function that gets data of the type that it returns (`fn smooth(a: [int]) -> [int]`) may return what it got. A loop that
   stores its value into older data then frees nothing per round. Copy the value into an array of the round and store
   that (`let b = array(0, 0)`, `for x in smooth(a) { push(b, x) }`), or let the function change an array in place.
@@ -385,9 +386,8 @@ A node that is in an array or map when the whole array or map is replaced stays 
   old copy, so memory stays flat, but the time grows with the square of the length. For long texts, build the text in
   a local variable or collect an array and `join` it at the end. `run --interpret` keeps every copy, and so do functions
   that call themselves (`fn emit(w: Writer, n: Node)` that appends to `w.text` and calls `emit` for each child).
-- Under `run --interpret` a text that a loop replaces in an item or an entry is freed only with that data, and so is one in
-  a field that `+=` or its own old value makes. A text in a variable of the round or of the function has no such limit:
-  `let t = read_file(p)` and `t = base+str(i)` stay flat at any size.
+- `run --interpret` keeps the texts that a loop replaces in older data, except in a few simple loops. A text in a variable
+  of the round or of the function has no such limit: `let t = read_file(p)` and `t = base+str(i)` stay flat at any size.
 - In both interpreter modes, a counted loop containing only a plain assignment to a local can reclaim
   the previous round before the next one begins. The right side must be independent of that local and
   must not keep memory elsewhere or take Objective-C objects. The final round stays live, so the last
