@@ -1577,10 +1577,6 @@ impl E<'_> {
         let mut inputs = vec![];
         // Metal has one [[stage_in]] for an entry point: a struct beside other inputs is put together from it
         let alone = en.params.iter().filter(|x| matches!(x.kind, PKind::StageIn | PKind::Location(_))).count() == 1;
-        let mut stage_in = "in_".to_string();
-        while self.names.contains(&stage_in) || self.taken(&stage_in) {
-            stage_in.push('_');
-        }
         // Reserve helper names before issuing any parameter declarations.
         for (k, inst) in plan.helpers.iter().enumerate() {
             let name = self.global(&self.fnames[&inst.0].clone(), &format!("buf{k}"));
@@ -1626,6 +1622,10 @@ impl E<'_> {
             }
         }
         self.names = self.names_of(f);
+        let mut stage_in = "in_".to_string();
+        while self.names.contains(&stage_in) || self.taken(&stage_in) {
+            stage_in.push('_');
+        }
         let (mut prim, mut out) = (String::new(), String::new());
         if !m && en.stage == Stage::Mesh {
             for (n, to) in [("prim", &mut prim), ("out", &mut out)] {
