@@ -1347,7 +1347,11 @@ impl<'a> G<'_, 'a> {
     }
     /// Before a store that frees what it replaces (own.rs): frees `old`
     fn drop_old(&mut self, s: &Stmt, keep: Option<Target>, old: Value) {
-        if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
+        let d = self.keep.of_drop(s).map(|d| d.to_vec());
+        self.drop_shape(keep, d.as_deref(), old);
+    }
+    fn drop_shape(&mut self, keep: Option<Target>, shape: Option<&[i32]>, old: Value) {
+        if let (Some(t), Some(d)) = (keep, shape) {
             let d = self.literal(Lit::Shape(shape_lit(d)));
             let sv = self.sv(t);
             self.drop_at(t, sv, old, d);
@@ -2253,7 +2257,7 @@ impl<'a> G<'_, 'a> {
                 let mut vars = vec![];
                 let budget = &mut { SHORT };
                 let kept = x.iter().chain(y.iter()).any(|s| self.keep.stores.contains_key(&(s as *const Stmt))); // those need their own code
-                if !kept && short_arm(x, &mut vars, budget) && short_arm(y, &mut vars, budget) && vars.iter().all(|v| self.vv[*v].is_empty()) {
+                if !kept && !self.keep.skips(s) && short_arm(x, &mut vars, budget) && short_arm(y, &mut vars, budget) && vars.iter().all(|v| self.vv[*v].is_empty()) {
                     self.select(c, x, y, &vars);
                     return;
                 }
@@ -2265,11 +2269,9 @@ impl<'a> G<'_, 'a> {
                 for (blk, body) in [(t, x), (e, y)] {
                     self.b.switch_to_block(blk);
                     self.b.seal_block(blk);
-                    if blk == e {
-                        if let Some((v, arena)) = self.keep.of_skip(s) {
-                            let old = self.b.use_var(self.vars[v]);
-                            self.drop_old(s, Some(arena), old);
-                        }
+                    for (v, arena, shape) in self.keep.of_skip(s, blk == t).to_vec() {
+                        let old = self.b.use_var(self.vars[v]);
+                        self.drop_shape(Some(arena), Some(&shape), old);
                     }
                     self.block(body);
                     self.b.ins().jump(end, &[]);

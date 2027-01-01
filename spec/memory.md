@@ -171,10 +171,11 @@ Memory is given back by regions, never one value at a time:
   The new text can read the previous value. A helper that saves the text elsewhere still keeps it.
   See tests/rounds/frame_replace.fdg. Hot reload and embedding keep the original call.
   What `pop` and `remove` take out of older data is freed like a replaced value, with the key of a map entry; or it
-  moves, when it is stored into one other place. In `let x = pop(a)` directly followed by `if keep { push(b, x) }`, when
-  that push is the only use of x, the item moves on the true branch and is discarded on the false branch. The same for
-  `if k<len(a) { a[k] = x }`, which puts the last item in the place of another one (tests/memory/swap_out.fdg). The
-  branches may do more, but nothing before the store may leave them.
+  moves, when it is stored into one other place. That may be in a branch: after `let x = pop(a)`, `if keep { push(b, x) }`
+  moves the item or gives it up, and so does `if k<len(a) { a[k] = x }`, which puts the last item in the place of another
+  one (tests/memory/swap_out.fdg). The store may stand after `else`, in an `else if` or deeper in branches, not in a loop
+  there, and may be the only one. Before it, and after it in the same block, x may be read and its fields set (`x.at = k`).
+  The other branches and what follows the `if` must not use x. See tests/memory/branch_stores.fdg.
   `a[k] = a[len(a)-1]` with `pop(a)` right after it is the same, also with `let n = len(a)-1` before it or `if k<n` around
   the store. k is a number, a variable or a field there.
   Texts of more than 4 KB are not freed this way.
