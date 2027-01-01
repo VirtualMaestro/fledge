@@ -186,6 +186,12 @@ Memory is given back by regions, never one value at a time:
   A text of more than 4 KB that a freeing loop stores is a block of its own from `malloc`, freed in the same way. See
   tests/memory/long_texts.fdg. When a function that is called in a loop replaces small structs with such texts in its own
   loop (`w.p = P { text: t }`), the texts of a whole call can wait for the next round of the caller.
+  that push is the only use of x, the item moves on the true branch and is discarded on the false branch. The same for
+  `if k<len(a) { a[k] = x }`, which puts the last item in the place of another one (tests/memory/swap_out.fdg). The
+  branches may do more, but nothing before the store may leave them.
+  `a[k] = a[len(a)-1]` with `pop(a)` right after it is the same, also with `let n = len(a)-1` before it or `if k<n` around
+  the store. k is a number, a variable or a field there.
+  Texts of more than 4 KB are not freed this way.
 - **New values made by calls.** A literal is made directly in the arena of the place that it is stored into. The value of
   a call is moved there when the round ends with it: `w.row = map(a, f)`, `w.grid[i] = array(n, 0)`,
   `w.names = split(s, ",")`, `w.box = make_box(r)`, also for a value that is several of these. Small data is copied, the

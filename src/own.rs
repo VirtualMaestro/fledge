@@ -2433,6 +2433,10 @@ impl Shape<'_> {
     }
 }
 
+/// May this statement leave its block, or a loop in it?
+fn leaves(s: &Stmt) -> bool {
+    matches!(s.k, SK::Return(_) | SK::Break | SK::Continue) || blocks(s).into_iter().any(|b| b.iter().any(leaves))
+}
 /// The block that `s` stands in: b, or a branch of an `if` or `match` in it
 fn block_of(b: &[Stmt], s: *const Stmt) -> Option<&[Stmt]> {
     if b.iter().any(|x| std::ptr::eq(x, s)) { return Some(b); }
@@ -2684,12 +2688,14 @@ impl<'a> Walk<'a> {
                 }
                 if called(site.value, self.facts.values()) && ends(self.p, self.facts.values(), f, site.value) { return false; }
                 if order.is_some_and(|(a, b)| a < b) { return true; }
-                // let x = pop(a); if cond { push(b, x) }. Keep the evaluation order. Only
-                // this push can see x. When skipped, its false arm drops x instead.
-                if !takes(e) || site.push.is_none() || var(site.value) != Some(*v) { return false; }
+                // let x = pop(a); if cond { push(b, x) }, or { a[k] = x }. Keep the evaluation order. Only
+                // this store can see x. When skipped, its false arm drops x instead.
+                if !takes(e) || site.push.is_none() && site.place.is_none_or(|(l, op)| var(l).is_some() || op.is_some()) || var(site.value) != Some(*v) { return false; }
                 let Some(next) = place(s).and_then(|i| body.get(i + 1)) else { return false };
-                let SK::If(_, yes, no) = &next.k else { return false };
-                if !no.is_empty() || yes.len() != 1 || !std::ptr::eq(site.stmt, &yes[0]) { return false; }
+                let SK::If(_, yes, _) = &next.k else { return false };
+                let Some(at) = yes.iter().position(|y| std::ptr::eq(site.stmt, y)) else { return false };
+                // nothing before the store may leave without it
+                if yes[..at].iter().any(leaves) { return false; }
                 let mut n = HashMap::new();
                 reads(body, &mut n);
                 if n.get(v) != Some(&1) { return false; }
