@@ -231,6 +231,46 @@ test "a level holds a unit while its frames free only boxes" {
 	assert s.box.v[0]==8&&s.units[len(s.units)-1].id==8
 }
 
+struct Lists { nums: [[int]], texts: [[str]], box: [str], n: int }
+
+fn twice(w: Lists, i: int) {
+	for k in 0..3 {
+		push(w.nums, [i])
+		push(w.texts, [$"text {i+k}"])
+		let x = pop(w.nums)
+		if i%2==0 { push(w.nums, x) } else { w.n += x[0] }
+		let y = pop(w.texts)
+		w.box = y
+	}
+}
+
+test "an item that stays in use, then another one is taken" {
+	let w = Lists { nums: [], texts: [], box: [], n: 0 }
+	for i in 0..60 {
+		push(w.nums, [i])
+		push(w.texts, [$"text {i}"])
+		let x = pop(w.nums)
+		if i%2==0 { push(w.nums, x) }
+		w.n += x[0]
+		let y = pop(w.texts)
+		w.box = y
+		assert w.box[0]==$"text {i}"
+	}
+	for i in 0..60 {
+		twice(w, i)
+		for k in 0..3 {
+			push(w.nums, [i])
+			push(w.texts, [$"text {i*k}"])
+			let x = pop(w.nums)
+			if i%2==0 { push(w.nums, x) } else { w.n += x[0] }
+			let y = pop(w.texts)
+			w.box = y
+		}
+		assert w.box[0]==$"text {i*2}"
+	}
+	assert w.n==7170
+}
+
 fn main() {
 	print("ok")
 }

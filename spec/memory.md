@@ -134,8 +134,8 @@ Memory is given back by regions, never one value at a time:
   which the loop frees nothing). This is for the calls that stay: where the body can stand in place of the call, it does (see
   below). As for a store in the loop, the value then has two places, so nothing frees values of its
   type there, except one that `pop` or `remove` takes out of an array for the store: it moves, also through a variable
-  (`let u = pop(g.units)`, then `push(g.pool, u)` in the same block, or `if k<len(g.units) { g.units[k] = u }` right
-  after it; tests/memory/taken_in_functions.fdg). See tests/ok/lent_values.fdg and
+  (`let u = pop(g.units)`, then `push(g.pool, u)` in the same block or in a branch of an `if`, see
+  below; tests/memory/taken_in_functions.fdg). See tests/ok/lent_values.fdg and
   tests/memory/lent_values.fdg.
   `let b = [..]`, stored once after that in the same block (`all.cur = b`), and otherwise only read, changed or filled
   with new values, is made in the loop's arena at once, so it counts like a value that a call made. Nothing in it may come
@@ -173,10 +173,10 @@ Memory is given back by regions, never one value at a time:
   What `pop` and `remove` take out of older data is freed like a replaced value, with the key of a map entry; or it
   moves, when it is stored into one other place. That may be in a branch: after `let x = pop(a)`, `if keep { push(b, x) }`
   moves the item or gives it up, and so does `if k<len(a) { a[k] = x }`, which puts the last item in the place of another
-  one (tests/memory/swap_out.fdg). The store may stand after `else`, in an `else if` or deeper in branches, not in a loop
-  there, and may be the only one. Otherwise x is only read for numbers and texts, or
-  its fields are set (`x.at = k`): no call gets x itself.
-  The other branches and what follows the `if` must not use x. See tests/memory/branch_stores.fdg.
+  one (tests/memory/swap_out.fdg). The store may stand after `else`, in an `else if` or deeper in branches of `if`, but not in a loop, a `match`
+  or an `if let` there. x has this one store; otherwise it is only read for numbers and texts, or its fields are set
+  (`x.at = k`): no call gets x itself. The other branches and what follows the `if` must not use x. An item that is neither
+  stored nor given up, as a `continue` comes first, stays until the loop ends. See tests/memory/branch_stores.fdg.
   `a[k] = a[len(a)-1]` with `pop(a)` right after it is the same, also with `let n = len(a)-1` before it (only a `let` without
   calls may stand between them) or `if k<n` or `if k!=n` around the store. k is a number, a variable or a field there.
   Texts of more than 4 KB are not freed this way.

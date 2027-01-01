@@ -2557,8 +2557,9 @@ impl<'a> Walk<'a> {
                 if order.is_some_and(|(a, b)| a < b) { return true; }
                 // `let x = pop(a)`, and only a branch stores x: the others give it up
                 if !takes(e) || site.push.is_none() && site.place.is_none_or(|(l, op)| var(l).is_some() || op.is_some()) { return false; }
-                arms.clear();
-                place(s).is_some_and(|i| arms_to(&body[i + 1..], *v, site.stmt, &mut arms))
+                let Some(to) = place(s).and_then(|i| arms_to(&body[i + 1..], *v, site.stmt)) else { return false };
+                arms = to;
+                true
             });
             let Some(i) = found else { break };
             let (s, v, e, around) = lets.remove(i);
@@ -2994,6 +2995,7 @@ fn taken_lets(p: &Prog, values: &Vals, f: &Func) -> Taken {
     fn store<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<(&'a Stmt, &'a Expr)>) {
         for s in b {
             match &s.k {
+                // `y = x` and `t += x`: no place that the item moves to, so give what is not x, which `stores_once` refuses
                 SK::Assign(l, op, r) if stores(r, v) => out.push((s, if op.is_none() && var(l).is_none() { r } else { l })),
                 SK::Expr(e) => out.extend(pushed(e).filter(|(_, x)| stores(x, v)).map(|(_, x)| (s, x))),
                 _ => {}
@@ -3009,12 +3011,12 @@ fn taken_lets(p: &Prog, values: &Vals, f: &Func) -> Taken {
             if !takes(e) || !heap || f.locals.get(*v) != Some(&e.ty) {
                 continue;
             }
-            let (mut at, mut arms) = (vec![], vec![]);
+            let mut at = vec![];
             store(&f.body, *v, &mut at);
             let [(at, value)] = at[..] else { continue };
             let good = stores_once(value, *v, values) && !called(value, values);
-            if good && arms_to(&b[i + 1..], *v, at, &mut arms) && only_used(&f.body, *v, &[at], values) {
-                out.insert(e, (arms, *v));
+            if good && only_used(&f.body, *v, &[at], values) {
+                if let Some(arms) = arms_to(&b[i + 1..], *v, at) { out.insert(e, (arms, *v)); }
             }
         }
     }
@@ -3024,21 +3026,25 @@ fn taken_lets(p: &Prog, values: &Vals, f: &Func) -> Taken {
     }
     out
 }
-/// Does `at` stand in b, or in a branch of an `if` in it? Gives the branches that the program takes instead. These and what
-/// follows such an `if` must not name v, as its value may be gone there.
-fn arms_to(b: &[Stmt], v: usize, at: *const Stmt, out: &mut Vec<Branch>) -> bool {
+/// If `at` stands in b, or in a branch of an `if` in it: the branches that the program takes instead. These and what follows
+/// such an `if` must not name v, as its value may be gone there.
+fn arms_to(b: &[Stmt], v: usize, at: *const Stmt) -> Option<Vec<Branch>> {
     fn has(b: &[Stmt], at: *const Stmt) -> bool {
         b.iter().any(|s| std::ptr::eq(s, at) || blocks(s).into_iter().any(|b| has(b, at)))
     }
-    let Some(i) = b.iter().position(|s| has(std::slice::from_ref(s), at)) else { return false };
+    let i = b.iter().position(|s| has(std::slice::from_ref(s), at))?;
     if std::ptr::eq(&b[i], at) {
-        return true;
+        return Some(vec![]);
     }
-    let SK::If(_, yes, no) = &b[i].k else { return false };
+    let SK::If(_, yes, no) = &b[i].k else { return None };
     let first = has(yes, at);
     let (to, other) = if first { (yes, no) } else { (no, yes) };
-    out.push((&b[i], !first));
-    unused(other, v) && unused(&b[i + 1..], v) && arms_to(to, v, at, out)
+    if !unused(other, v) || !unused(&b[i + 1..], v) {
+        return None;
+    }
+    let mut arms = arms_to(to, v, at)?;
+    arms.push((&b[i], !first));
+    Some(arms)
 }
 /// How often each variable is named in an expression, also in the blocks in it: `map` or `count` of a stream is a match
 /// with a loop.
