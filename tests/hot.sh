@@ -366,4 +366,34 @@ for flag in "" --interpret; do
     change 'gives an array a second name or place' 'for s in g.shots { s.left -= 1 }' $'let l = g.shots\n\tfor s in l { s.left -= 1 }'
     change 'captures values in a function value' 'x => x+1' 'x => x+i-i+1'
 done
+# and for a loop that moves the items of a list: what it calls may not move them too
+cat > base.fdg <<'F'
+use time
+
+struct Shot { id: int, name: str }
+struct Game { now: [Shot], later: [Shot], n: int }
+
+fn tick(g: Game, k: int) {
+	g.n += k
+}
+
+fn main() {
+	let g = Game { now: [], later: [], n: 0 }
+	for i in 0..2000 {
+		for k in 0..6 { push(g.later, Shot { id: k, name: $"shot {k}" }) }
+		for k in 0..6 {
+			push(g.now, g.later[k])
+			tick(g, k)
+		}
+		g.later = []
+		assert all(g.now, s => s.name==$"shot {s.id}")
+		g.now = []
+		time.sleep(5)
+		if i==3 { write_file("running", "") }
+	}
+}
+F
+for flag in "" --interpret; do
+    change 'moves the items of a list' 'g.n += k' $'g.n += k\n\tif k==2 { reverse(g.later) }'
+done
 exit $bad

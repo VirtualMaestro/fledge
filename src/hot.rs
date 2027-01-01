@@ -238,6 +238,13 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     if fields(old).iter().any(|t| crate::own::fixed_fn(fo.values(), t) && !crate::own::fixed_fn(fnew.values(), t)) {
         return Err(why("fn", "", "captures values in a function value of a type that a struct holds, where no function did before; loops of running code free memory by that (spec/memory.md)"));
     }
+    // and move the items of a list, when nothing that they call takes one away meanwhile
+    for f in &old.funcs {
+        let was = crate::own::moving(old, &fo, f);
+        if !was.is_empty() && !was.is_subset(&crate::own::moving(&new, &fnew, f)) {
+            return Err(why("fn", &f.name, "moves the items of a list, and now a function that it calls may take one away meanwhile; loops of running code free memory by that (spec/memory.md)"));
+        }
+    }
     for &i in &kept {
         let ((a, ta), (b, tb)) = (fo.info(i), fnew.info(i));
         if a.keeps != b.keeps {

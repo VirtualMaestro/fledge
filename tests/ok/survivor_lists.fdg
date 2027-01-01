@@ -2,7 +2,8 @@
 // emptied. Each function has something in it that gives an item a second place, or takes one away while it is needed.
 // Each has units of a type of its own (`T`): nothing of a type is freed when any function of the program gives it a second place.
 struct Unit[T] { id: int, name: str, tags: [int], marks: [T] }
-struct World[T] { a: [Unit[T]], b: [Unit[T]], cur: Unit[T], h: int }
+struct Room[T] { list: [Unit[T]], n: int }
+struct World[T] { a: [Unit[T]], b: [Unit[T]], room: Room[T], cur: Unit[T], h: int }
 
 fn unit[T](i: int) -> Unit[T] = Unit[T] { id: i, name: $"unit {i}", tags: [i, i*3], marks: [] }
 fn hash[T](u: Unit[T]) -> int = (u.id*31+len(u.name)*7+u.tags[1])%1000003
@@ -108,7 +109,7 @@ fn done[T](w: World[T], i: int, n: int) {
 	churn(w, i)
 	w.h = (w.h*31+n+sum_of(w.a)*3+sum_of(w.b))%1000003
 }
-fn world[T]() -> World[T] = World[T] { a: [], b: [], cur: unit[T](0), h: 0 }
+fn world[T]() -> World[T] = World[T] { a: [], b: [], room: Room[T] { list: [], n: 0 }, cur: unit[T](0), h: 0 }
 
 fn main() {
 	let a = world[int]()
@@ -168,4 +169,35 @@ fn main() {
 		done(h, i, n)
 	}
 	print("taken_while_moved", h.h)
+	// in the loop itself, where more is freed: what has the new list goes while the old one is still read
+	let r = world[i8]()
+	for i in 0..60 {
+		for k in 0..6 { push(r.a, unit[i8](i*2+k)) }
+		for k in 0..len(r.a) {
+			push(r.room.list, r.a[k])
+			r.h = (r.h*31+hash(r.a[0]))%1000003
+			r.room = Room[i8] { list: [], n: i }
+			push(r.room.list, unit[i8](i+k+500))
+			push(r.room.list, unit[i8](i+k+501))
+		}
+		r.a = []
+	}
+	print("holder", r.h)
+	// and when the old array has a name for the time of the loop
+	let q = world[u16]()
+	for i in 0..60 {
+		for k in 0..6 { push(q.a, unit[u16](i*2+k)) }
+		let old = q.a
+		q.a = []
+		for u in old {
+			push(q.room.list, u)
+			if u.id%2==0 {
+				q.room = Room[u16] { list: [], n: i }
+				push(q.room.list, unit[u16](i+500))
+				push(q.room.list, unit[u16](i+501))
+			}
+			q.h = (q.h*31+hash(u))%1000003
+		}
+	}
+	print("named", q.h)
 }
