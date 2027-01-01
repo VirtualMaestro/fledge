@@ -39,7 +39,7 @@ Some programs change their result by that:
 
 - With `impl Len for vec3 { fn length(x: vec3) -> f32 = 42.0 }`, `length(v)` is 42.0 now, and `sign(5)` beside `fn sign[T: num](x: T) -> T = x*x` is 25, as it was already in a program without vectors. Before, the built-in one was called silently.
 - `q.hs[0]*3.0`, `q.h==0.1` for `f16` and `q.uv.x*2` for a `uvec2` give for every `q` what they give for a parameter of a plain function: rounded to `f16`, and the low 32 bits. Before, that was not so after `if let q = ..`, for `c ? a : b`, values of `match`, parameters of generic functions and module-level variables.
-- `q = vec3(1.0)` after `if let q = o` is accepted, as it is for a parameter or a `let` today. Before, only this one was FDG0007.
+- `q = vec3(1.0)` for a variable of `if let` or `match`, or a parameter of a generic or `impl` function, is accepted, as it is for a parameter of a plain function today. Before, it was FDG0007 there.
 
 Time: `check` of all 1,274 files of the repository takes the same as on main. A file with such an error or such a place takes one more parse and check. A chain `let b = id(a*1.5)`, `let c = id(b*1.5)` through a generic function needs one for each step: 200 steps take 0.2 s.
 

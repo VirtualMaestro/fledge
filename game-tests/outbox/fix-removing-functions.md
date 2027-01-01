@@ -24,8 +24,8 @@ The machinery was there already. A function that stores something gets the arena
 
 Three things had to come with it, or other programs would have lost what they have today:
 
-- Levels outside, frames inside: when a frame called a function that gets the arena, nothing was freed until the next level (`own::inner`). Now the types that such a function frees count like those of the loop itself, and the frames free them. This helps programs that have no `remove` in a function too, when `step(w)` replaces something in each frame.
-- A loop in a function uses the arena of the caller only when it calls nobody who wants that arena too. A function that only takes out may have it now, when it has no such loop itself (`Drops::plain`).
+- Levels outside, frames inside: when a frame called a function that gets the arena, nothing was freed until the next level (`own::inner`). Now the types that such a function frees count like those of the loop itself, and the frames free them. When the level holds a unit (`let last = w.units[i]`), the frames free the old grids as today, and the functions that only take out get no leave there. This helps programs that have no `remove` in a function too, when `step(w)` replaces something in each frame.
+- A loop in a function uses the arena of the caller only when it calls nobody who wants that arena too. A function that only takes out may have it now: its own loops do not use the arena, what they take out waits for the round of the caller.
 - `step(w)` frees the old grid, and calls `kill(w, id)`. When a unit may have a second place, the loop did not let `step` free at all. The leave has two bits now (`own::Lets`): one for what the function replaces, one for what functions take out that only remove.
 
 Peak memory, Linux:
@@ -34,14 +34,16 @@ Peak memory, Linux:
 |---|---|---|
 | tests/memory/removing_functions.fdg: 1,000,000 frames, four new objects in each, `build --release` | 206 MB | 2 MB |
 | the same, `fledge run` | 221 MB | 17 MB |
-| tests/memory/removing_levels.fdg: levels of 1,000,000 frames, `build --release` | 223 MB | 2 MB |
+| tests/memory/removing_levels.fdg: levels of 1,000,000 frames in several forms, `build --release` | 223 MB | 2 MB |
 | the same, `fledge run` | 237 MB | 17 MB |
 
 Hot reload is as before: under `--hot` functions do not free for the loop, so nothing changes there and no new edit needs a restart.
 
 An item that a function gives back stays until the next round of the loop, or as long as the place that the loop stores it into.
 
-I tested it with random programs whose functions remove items after they gave them a second name, stored them or gave them back, and with a new generator for levels and frames, where the level still has a name for what a frame removes: about 15,000 with `fledge run` and 350 release builds under ASan on this state, all the same as `--interpret`. When I take the new rule for levels out on purpose, that generator finds it. New tests: removing_functions.fdg and removing_levels.fdg in tests/ok and tests/memory.
+I tested it with random programs whose functions remove items after they gave them a second name, stored them or gave them back, and with a new generator for levels and frames, where the level still has a name for what a frame removes: some thousand with `fledge run` and some hundred release builds under ASan on this state, all the same as `--interpret`. An earlier state had a fault there that the generator found; the same fault is on main without this change, see "A value that a level holds is freed when its frames remove it from the world". This branch stands on that one, so its change in `kdrops` and its test are in the diff here too.
+
+A call of such a function costs a little more in `fledge run`, since it asks the runtime for the arena. You see that only in tiny functions that are called very often and take nothing out most of the time. New tests: removing_functions.fdg and removing_levels.fdg in tests/ok and tests/memory.
 
 It touches the lines about `idle` in src/fast.rs that #203 changes too. When one of the two is in, I bring the other up to date.
 
