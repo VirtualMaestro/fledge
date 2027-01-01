@@ -238,6 +238,9 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     if fields(old).iter().any(|t| crate::own::fixed_fn(fo.values(), t) && !crate::own::fixed_fn(fnew.values(), t)) {
         return Err(why("fn", "", "captures values in a function value of a type that a struct holds, where no function did before; loops of running code free memory by that (spec/memory.md)"));
     }
+    // what the loops rely on that run now, also those of an earlier version
+    let mut relied = crate::own::asked(old);
+    relied.extend(&old.relied);
     for &i in &kept {
         let ((a, ta), (b, tb)) = (fo.info(i), fnew.info(i));
         if a.keeps != b.keeps {
@@ -261,20 +264,21 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
         if !fnew.lent[i].params.is_subset(&fo.lent[i].params) {
             return Err(why("fn", &new.funcs[i].name, "now stores something into its arguments that was made earlier; loops of running code free memory by that (spec/memory.md)"));
         }
-        let ((ia, na, la), (ib, nb, lb)) = (crate::own::relied_on(old, &fo, i), crate::own::relied_on(&new, &fnew, i));
+        let ((ia, na), (ib, nb)) = (crate::own::relied_on(old, &fo, i), crate::own::relied_on(&new, &fnew, i));
         if ia != ib {
             return Err(why("fn", &new.funcs[i].name, "gives other values a second place than before; loops of running code free memory by that (spec/memory.md)"));
         }
         if na && !nb {
             return Err(why("fn", &new.funcs[i].name, "may give back something that was made earlier, unlike before; loops of running code free memory by that (spec/memory.md)"));
         }
-        if !la.is_subset(&lb) {
+        if relied.iter().any(|a| a.0 == i && !crate::own::still(&new, &fnew, *a)) {
             return Err(why("fn", &new.funcs[i].name, "may keep what it gets, or give something in it a second place, unlike before; loops of running code free memory by that (spec/memory.md)"));
         }
         if strict && (a.pure != b.pure || a.fails != b.fails || a.makes != b.makes || a.resizes != b.resizes || ta != tb) {
             return Err(why("fn", &new.funcs[i].name, "changes data, makes memory or may fail where it did not before (or the reverse); compiled callers rely on that"));
         }
     }
+    new.relied = relied;
     let changed = kept.iter().filter(|&&i| fingerprint(&old.funcs[i].body) != fingerprint(&new.funcs[i].body)).map(|&i| new.funcs[i].name.clone()).collect();
     let gone: Vec<usize> = was.iter().filter(|(n, _)| !now.contains_key(*n)).map(|(_, &i)| i).collect();
     let mut removed: Vec<String> = gone.iter().map(|&i| old.funcs[i].name.clone()).collect();
