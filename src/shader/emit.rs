@@ -552,8 +552,6 @@ struct E<'a> {
     cas: bool,
     /// outputs of the mesh shader being written: name, and true for the vertices
     mesh: HashMap<String, bool>,
-    /// the name of the entry point being written
-    cur: String,
     /// the names of functions, structs and, in WGSL, of the module variables written so far
     globs: HashSet<String>,
     /// the tables of textures of the entry point being written, and the lengths of all that have their struct in MSL
@@ -567,6 +565,8 @@ struct E<'a> {
     inline: HashSet<usize>,
     hoist: Vec<String>,
     names: HashSet<String>,
+    /// the variable in WGSL for the outputs of the mesh shader that is written
+    mesh_out: String,
     /// in an expression of literals alone, whose floats are f32 (`literals`)
     single: bool,
     /// HLSL for Direct3D 11 and 12: all entry points of the file, for `not_taken`
@@ -799,7 +799,7 @@ pub(super) fn coded(p: &Prog, t: Target, entry: Option<&str>) -> Result<(String,
             }
         }
     }
-    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false, stages };
+    let mut e = E { p, made: vec![], structs: &structs, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), bindings: HashMap::new(), instances: HashMap::new(), fnames: HashMap::new(), mesh_out: String::new(), locals: vec![], written: HashSet::new(), ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new(), direct: false, inline: HashSet::new(), hoist: vec![], names: HashSet::new(), single: false, stages };
     e.globs = (0..p.structs.len()).map(|i| e.sname(i)).collect();
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
@@ -1116,6 +1116,22 @@ impl E<'_> {
         let mut n = format!("{entry}_{param}");
         while self.taken(&n) {
             n.push_str("_res");
+        }
+        self.globs.insert(n.clone());
+        n
+    }
+    /// A name that the compiler makes up in an entry point: the program has none like it there.
+    fn own(&mut self, mut n: String) -> String {
+        while self.taken(&n) || self.names.contains(&n) {
+            n.push('_');
+        }
+        self.names.insert(n.clone());
+        n
+    }
+    /// The same for a struct or a module variable.
+    fn own_global(&mut self, mut n: String) -> String {
+        while self.taken(&n) {
+            n.push('_');
         }
         self.globs.insert(n.clone());
         n
@@ -1437,7 +1453,9 @@ impl E<'_> {
         self.ret = f.ret_ty.clone();
         self.rename.clear();
         let name = self.fnames[&en.func].clone() + if self.direct { "_direct" } else { "" };
-        self.cur = name.clone();
+        if !self.msl() && en.stage == Stage::Mesh {
+            self.mesh_out = self.own_global(format!("{name}_mesh"));
+        }
         let m = self.msl();
         let mut ps = vec![];
         let mut pre = vec![];
@@ -1485,9 +1503,10 @@ impl E<'_> {
             match &x.kind {
                 // naga writes a second SV_GroupIndex for the local index of a mesh shader: take it from the local id
                 PKind::Builtin(b) if !m && en.stage == Stage::Mesh && b == "local_invocation_index" => {
-                    ps.push(format!("@builtin(local_invocation_id) {id}_lid: vec3<u32>"));
+                    let lid = self.own(format!("{id}_lid"));
+                    ps.push(format!("@builtin(local_invocation_id) {lid}: vec3<u32>"));
                     let (wx, wy) = (en.wg[0], en.wg[1]);
-                    pre.push(format!("let {id} = {}({id}_lid.x + {id}_lid.y * {wx}u + {id}_lid.z * {}u);", self.g(&x.g), wx * wy));
+                    pre.push(format!("let {id} = {}({lid}.x + {lid}.y * {wx}u + {lid}.z * {}u);", self.g(&x.g), wx * wy));
                 }
                 PKind::Builtin(b) => {
                     let (native, attr) = match b.as_str() {
@@ -1503,7 +1522,7 @@ impl E<'_> {
                         "subgroup_size" => (U1, "threads_per_simdgroup"),
                         _ => (U1, "thread_index_in_threadgroup"),
                     };
-                    let raw = if native == x.g { id.clone() } else { format!("{id}_in") };
+                    let raw = if native == x.g { id.clone() } else { self.own(format!("{id}_in")) };
                     ps.push(if m { format!("{} {raw} [[{attr}]]", self.g(&native)) } else { format!("@builtin({b}) {raw}: {}", self.g(&native)) });
                     if raw != id {
                         pre.push(if m { format!("{} {id} = {}({raw});", self.g(&x.g), self.g(&x.g)) } else { format!("let {id} = {}({raw});", self.g(&x.g)) });
@@ -1532,7 +1551,8 @@ impl E<'_> {
                         if m {
                             ps.push(format!("mesh<{vt}, void, {nv}, {np}, topology::triangle> fledge_mesh"));
                         } else {
-                            let _ = writeln!(self.out, "struct {name}_prim {{\n    @builtin(triangle_indices) idx: vec3<u32>,\n}}\n\nstruct {name}_out {{\n    @builtin(vertices) vertices: array<{vt}, {nv}>,\n    @builtin(primitives) primitives: array<{name}_prim, {np}>,\n    @builtin(vertex_count) vertex_count: u32,\n    @builtin(primitive_count) primitive_count: u32,\n}}\n\nvar<workgroup> {name}_mesh: {name}_out;");
+                            let (prim, out, mesh) = (self.own_global(format!("{name}_prim")), self.own_global(format!("{name}_out")), &self.mesh_out);
+                            let _ = writeln!(self.out, "struct {prim} {{\n    @builtin(triangle_indices) idx: vec3<u32>,\n}}\n\nstruct {out} {{\n    @builtin(vertices) vertices: array<{vt}, {nv}>,\n    @builtin(primitives) primitives: array<{prim}, {np}>,\n    @builtin(vertex_count) vertex_count: u32,\n    @builtin(primitive_count) primitive_count: u32,\n}}\n\nvar<workgroup> {mesh}: {out};");
                         }
                     }
                 }
@@ -1623,14 +1643,17 @@ impl E<'_> {
         }
         // naga takes the id of the workgroup as one value of the whole dispatch, but an index made from it must be marked:
         // what comes from a variable it marks
-        for x in en.params.iter().filter(|x| !m && !self.tables.is_empty() && x.kind == PKind::Builtin("workgroup_id".into())) {
+        let tables = !self.tables.is_empty();
+        for x in en.params.iter().filter(|x| !m && tables && x.kind == PKind::Builtin("workgroup_id".into())) {
             let id = self.id(&x.name);
-            pre.push(format!("var {id}_each = {id};"));
-            self.rename.insert(x.name.clone(), format!("{id}_each"));
+            let each = self.own(format!("{id}_each"));
+            pre.push(format!("var {each} = {id};"));
+            self.rename.insert(x.name.clone(), each);
         }
         if m && !inputs.is_empty() {
-            let _ = writeln!(self.out, "struct {name}_in {{\n{}\n}};\n", inputs.join("\n"));
-            ps.insert(0, format!("{name}_in in_ [[stage_in]]"));
+            let t = self.own_global(format!("{name}_in"));
+            let _ = writeln!(self.out, "struct {t} {{\n{}\n}};\n", inputs.join("\n"));
+            ps.insert(0, format!("{t} in_ [[stage_in]]"));
         }
         let ret = &f.ret_ty;
         if m {
@@ -1650,7 +1673,7 @@ impl E<'_> {
             }
             let head = match en.stage {
                 Stage::Compute => format!("@compute @workgroup_size({}, {}, {})", en.wg[0], en.wg[1], en.wg[2]),
-                Stage::Mesh => format!("@mesh({name}_mesh) @workgroup_size({}, {}, {})", en.wg[0], en.wg[1], en.wg[2]),
+                Stage::Mesh => format!("@mesh({}) @workgroup_size({}, {}, {})", self.mesh_out, en.wg[0], en.wg[1], en.wg[2]),
                 Stage::Vertex => "@vertex".into(),
                 Stage::Fragment => "@fragment".into(),
             };
@@ -2014,8 +2037,8 @@ impl E<'_> {
                 if self.msl() {
                     format!("{pad}fledge_mesh.set_primitive_count(uint({np}));\n")
                 } else {
-                    let n = self.cur.clone();
-                    format!("{pad}{n}_mesh.vertex_count = u32({nv});\n{pad}{n}_mesh.primitive_count = u32({np});\n")
+                    let mesh = &self.mesh_out;
+                    format!("{pad}{mesh}.vertex_count = u32({nv});\n{pad}{mesh}.primitive_count = u32({np});\n")
                 }
             }
             "x" if parts[1] == "discard" => format!("{pad}{};\n", if self.msl() { "discard_fragment()" } else { "discard" }),
@@ -2156,11 +2179,11 @@ impl E<'_> {
         let EK::Index(_, i) = &pl.k else { unreachable!() };
         let (i, v) = (self.ex(i), self.ex(v));
         let (i, v) = (strip(&i), strip(&v));
-        let (pad, name) = ("    ".repeat(d), &self.cur);
+        let (pad, mesh) = ("    ".repeat(d), &self.mesh_out);
         match (self.mesh_item(pl) == Some(true), self.msl()) {
             (true, true) => format!("{pad}fledge_mesh.set_vertex({i}, {v});\n"),
-            (true, false) => format!("{pad}{name}_mesh.vertices[{i}] = {v};\n"),
-            (false, false) => format!("{pad}{name}_mesh.primitives[{i}].idx = {v};\n"),
+            (true, false) => format!("{pad}{mesh}.vertices[{i}] = {v};\n"),
+            (false, false) => format!("{pad}{mesh}.primitives[{i}].idx = {v};\n"),
             (false, true) => {
                 self.tmp += 1;
                 let (t, j) = (format!("t_{}", self.tmp), format!("i_{}", self.tmp));
