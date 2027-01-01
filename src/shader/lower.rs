@@ -2718,7 +2718,7 @@ impl Lower<'_> {
         }
         self.mapped = made;
         // also beside a generic `min` of the program, which a shader does not call
-        if self.gpu && self.generic.contains(&(self.file, name.clone())) && GPU_BUILTINS.contains(&name.as_str()) {
+        if self.gpu && matches!(callee, Callee::Unresolved) && self.generic.contains(&(self.file, name.clone())) && GPU_BUILTINS.contains(&name.as_str()) {
             *callee = Callee::Plain;
         }
         if !self.gpu && ts.contains(&G::Other) {

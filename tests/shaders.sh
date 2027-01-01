@@ -607,6 +607,11 @@ fn min[T: num](a: T, b: T) -> T = a<b ? a : b
 @compute(1)
 fn cs(@builtin(global_invocation_id) id: uvec3, out: [int]) { out[int(id.x)] = min() }
 F
+expect FDG0003 'there are no methods' <<'F'
+fn abs[T: num](a: T) -> T = a*a
+@compute(1)
+fn cs(@builtin(global_invocation_id) id: uvec3, xs: [int], out: [int]) { out[0] = xs[0].abs() }
+F
 cat > "$dir/wide.fdg" <<'F'
 fn abs[T: num](a: T) -> T = a*a
 @compute(1)
