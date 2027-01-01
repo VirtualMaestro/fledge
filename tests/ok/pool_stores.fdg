@@ -240,6 +240,88 @@ test "a place in a grid" {
 	assert text(W { us: rows[1], old: [], best: none, n: 0 })=="47:unit 47:2 3:unit 3:0 "
 }
 
+test "a continue in a match that is a value" {
+	let us = [unit(0), unit(1)]
+	var log = ""
+	var n = 0
+	for i in 0..2 {
+		let u = unit(i)
+		for k in 0..2 {
+			us[k] = u
+			let x = match k { 0 => continue, _ => 2 }
+			n += x
+			break
+		}
+		us[0].name += "!"
+		log += $"{us[0].name} {us[1].name}, "
+	}
+	assert log=="unit 0! unit 0!, unit 1! unit 1!, "
+}
+
+test "a break in one" {
+	let us = [unit(0), unit(1)]
+	var log = ""
+	var n = 0
+	for i in 0..2 {
+		let u = unit(i)
+		var done = false
+		for k in 0..2 {
+			us[0] = u
+			let x = match i { 0 => break, _ => 2 }
+			n += x
+			done = true
+			break
+		}
+		if !done { us[1] = u }
+		us[0].name += "!"
+		log += $"{us[0].name} {us[1].name}, "
+	}
+	assert log=="unit 0! unit 0!, unit 1! unit 0!, "
+}
+
+test "a continue before a flag that is known" {
+	let us = [unit(0), unit(1)]
+	var log = ""
+	var n = 0
+	for i in 0..2 {
+		let u = unit(i)
+		var done = false
+		for k in 0..2 {
+			us[k] = u
+			done = true
+			if k<1 { continue }
+			if done { break } else { n += 1 }
+		}
+		us[0].name += "!"
+		log += $"{us[0].name} {us[1].name}, "
+	}
+	assert log=="unit 0! unit 0!, unit 1! unit 1!, "
+}
+
+test "a break before one" {
+	let us = [unit(0), unit(1)]
+	var log = ""
+	var n = 0
+	for i in 0..4 {
+		let u = unit(i)
+		var done = false
+		var two = false
+		for k in 0..2 {
+			us[0] = u
+			done = true
+			if i%2==0 { break }
+			if done {
+				two = true
+				break
+			}
+		}
+		if two { n += 1 } else { us[1] = u }
+		us[0].name += "!"
+		log += $"{us[0].name} {us[1].name}, "
+	}
+	assert log=="unit 0! unit 0!, unit 1! unit 0!, unit 2! unit 2!, unit 3! unit 2!, "
+}
+
 fn main() {
 	print("ok")
 }
