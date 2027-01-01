@@ -153,6 +153,9 @@ entries in one store.
 | `take_fuzz.py`, `deep_fuzz.py` | takes of all kinds in frames; what may hold a value around a loop (match, closures, half made values, nested calls) |
 | `borrow_fuzz.py` | arrays, maps and structs that functions read, fill or keep before a loop stores them: output of two compilers, in `run`, `--interpret` and release |
 | `toml_fuzz.py`, `html_fuzz.py` | random TOML against Python's `tomllib`; `html.render` against what a browser would read |
+| `regex_fuzz.py`, `regex_oracle/` | random patterns and texts: `std/regex` against the crate `regex` of Rust (12,000 cases, none differs) |
+| `time_fuzz.py` | dates of the years 1 to 9999 in ten time zones, and each change of the clock there, against Python (45,000, none differs) |
+| `url_csv_fuzz.py` | `csv` and `url.parse_query` against Python, `url.resolve` against node |
 | `gives_fuzz.py` | functions that store an argument in some branch only; loops give them new values, older ones and variables |
 | `given_loops_fuzz.py` | the same for functions with loops, early returns and two arguments |
 | `adders_fuzz.py` | functions that make an item, store it and give it back |

@@ -1,118 +1,114 @@
 #!/usr/bin/env python3
-"""Random patterns and texts: std/regex against the regex crate of Rust.
-usage: regex_fuzz.py FLEDGE REFERENCE SEED ROUNDS    (REFERENCE: tools/regex_ref built with cargo)"""
-import os, random, subprocess, sys
-
-SRC = '''use regex
-use encoding
-
-fn main() {
-	let l = split(read_file(args()[0]), "\\n")
-	var i = 0
-	while i+1<len(l) {
-		let p = encoding.from_hex(l[i])??""
-		let s = encoding.from_hex(l[i+1])??""
-		i += 2
-		if regex.error(p)!="" {
-			print("bad")
-			continue
-		}
-		var o = ""
-		let all = regex.find_all(p, s)
-		for m in all {
-			o += str(m.start)+","+str(m.end)
-			for g in 1..len(m.groups) {
-				o += ":"+encoding.hex(m.groups[g])
-			}
-			o += " "
-		}
-		let parts = join(map(regex.split(p, s), x => encoding.hex(x)), "|")
-		print(o+"/"+parts+"/"+encoding.hex(regex.replace(p, s, "<$0>")))
-		assert regex.count(p, s)==long(len(all))
-		assert regex.is_match(p, s)==(len(all)>0)
-		let f = regex.find(p, s)
-		if let m = f {
-			assert m.start==all[0].start&&m.end==all[0].end&&join(m.groups, "|")==join(all[0].groups, "|")
-		} else {
-			assert len(all)==0
-		}
-		var n = 0
-		for m in regex.scan(p, s) {
-			assert m.start==all[n].start&&m.end==all[n].end&&join(m.groups, "|")==join(all[n].groups, "|")
-			n += 1
-		}
-		assert n==len(all)
-	}
-}
-'''
+"""Random patterns and texts: std/regex against the crate `regex` of Rust, whose rules spec/modules/regex.md names.
+Usage: regex_fuzz.py FLEDGE FROM TO ORACLE [run|interpret]. Prints the cases that differ and a count.
+ORACLE is the program of regex_oracle/: cargo build --release there."""
+import json, os, random, re, subprocess, sys, tempfile
+C, A, B = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+O = os.path.abspath(sys.argv[4])
+MODE = sys.argv[5] if len(sys.argv) > 5 else "run"
+CH = ["a", "b", "c", "A", "0", "1", "_", "-", " ", "\n", "é", "日", "."]
 
 
-def cls(r):
-    o = '[' + ('^' if r.random() < .25 else '')
-    for _ in range(r.randint(1, 3)):
-        o += r.choice(['a', 'b', 'a-c', 'b-z', '0-9', '\\d', '\\w', '\\s', 'é', 'à-ü', '\\n', '.', '[:alpha:]', '[:digit:]', '\\]', 'A-Z', '\\-', '_', '\\D', '\\W', '\\S', '[:^space:]', '\U0001f600'])
-    return o+']'
+def esc(c):
+    return {"\n": "\\n", ".": "\\.", "-": "\\-", "_": "_"}.get(c, c)
 
 
-def pat(r, d):
-    c = r.random()
-    if d <= 0 or c < .35:
-        return r.choice(['a', 'b', 'ab', 'c', '.', '\\d', '\\w', '\\s', '\\W', 'é', '\\b', '\\B', '^', '$', '\\n', '1', 'A', '\\.', '\\x{e9}', '\U0001f600', cls(r), cls(r), cls(r), '\\D', '_', '\\x{61}', ''])
-    if c < .6: return ''.join(pat(r, d-1) for _ in range(r.randint(2, 3)))
-    if c < .75: return '('+['', '?:', '?:', '', '?i:', '?s:', '?m:', '?-i:', '?P<n%d>' % r.randrange(10**6)][r.randrange(9)]+'|'.join(pat(r, d-1) for _ in range(r.randint(2, 3)))+')'
-    if c < .97:
-        x = pat(r, d-1)
-        x = x if x in ('a', 'b', '.', '\\d', '\\w') else '('+r.choice(['', '?:'])+x+')'
-        return x+r.choice(['*', '+', '?', '{2}', '{1,2}', '{0,3}', '{1,}', '{0}', '*?', '+?', '??', '{1,3}?', '{2,}?'])
-    return r.choice(['(?i)', '(?m)', '(?s)', '(?im)', '(?ms)'])+pat(r, d-1)
+def atom(r, d):
+    k = r.randrange(16)
+    if k < 6: return esc(r.choice(CH))
+    if k == 6: return "."
+    if k == 7: return r.choice(["\\d", "\\w", "\\s", "\\D", "\\W", "\\S"])
+    if k in (8, 9):
+        items = r.sample(["a-c", "b", "0-9", "_", "\\-", "é", "日", "\\d", "\\w", "\\s", "A-Z", "\\n", "\\.", " "], r.randrange(1, 4))
+        return "[" + r.choice(["", "", "^"]) + "".join(items) + "]"
+    if k == 10: return r.choice(["\\b", "\\B"])
+    if k == 11: return r.choice(["^", "$", "(?m:^)", "(?m:$)", "(?s:.)", "(?i:a)", "(?i:[b-c])"])
+    if d > 2: return esc(r.choice(CH[:3]))
+    x = alt(r, d + 1)
+    return r.choice(["(%s)", "(?:%s)", "(%s)", "(?i:%s)"]) % x
+
+
+def piece(r, d):
+    a = atom(r, d)
+    if re.match(r"^(\\[bB]|\^|\$|\(\?m:[\^$]\))$", a): return a
+    k = r.randrange(12)
+    q = {0: "*", 1: "+", 2: "?", 3: "{2}", 4: "{1,2}", 5: "{0,3}", 6: "{2,}"}.get(k, "")
+    if q and r.random() < .3: q += "?"
+    return a + q
+
+
+def alt(r, d=0):
+    return "|".join("".join(piece(r, d) for _ in range(r.randrange(0 if r.random() < .15 else 1, 4))) for _ in range(r.choice([1, 1, 1, 2, 3])))
 
 
 def text(r):
-    return ''.join(r.choice(['a', 'a', 'b', 'b', 'ab', 'c', 'A', 'B', '1', '7', ' ', '\n', '_', '.', '-', 'é', 'ж', '\U0001f600', 'z', '\r', '\t', '\x00', ']']) for _ in range(r.choice([0, 1, 3, 6, 12, 30]))).encode()
+    return "".join(r.choice(CH) for _ in range(r.randrange(0, 14)))
 
 
-def ascii(q):
-    """the same pattern for the crate: \\d \\w \\s \\b of std/regex know ASCII only"""
-    o, i, inside = '', 0, False
-    while i < len(q):
-        c = q[i:i+2]
-        if c[0] == '\\':
-            o += {'\\d': '[0-9]', '\\D': '[^0-9]', '\\w': '[0-9A-Za-z_]', '\\W': '[^0-9A-Za-z_]', '\\s': '[\\t\\n\\f\\r ]', '\\S': '[^\\t\\n\\f\\r ]',
-                  '\\b': '(?-u:\\b)', '\\B': '(?-u:\\B)'}.get(c, c); i += 2
-        else: o += c[0]; i += 1
-    return o
+def lit(s): return json.dumps(s, ensure_ascii=False).replace("$", "$")
+
+
+def rust(p):
+    """the same pattern with ASCII classes"""
+    out, i, cls = "", 0, False
+    while i < len(p):
+        c = p[i]
+        if c == "\\":
+            e = p[i + 1]; i += 2
+            base = {"d": "0-9", "w": "0-9A-Za-z_", "s": "\\t\\n\\r\\x0b\\x0c "}
+            if e in base: out += base[e] if cls else "[" + base[e] + "]"
+            elif e.lower() in base and e.isupper(): out += "[^" + base[e.lower()] + "]"
+            elif e in "bB": out += "(?-u:\\b)" if e == "b" else "(?-u:\\B)"
+            else: out += c + e
+            continue
+        if c == "[": cls = True
+        if c == "]": cls = False
+        out += c; i += 1
+    return out
 
 
 def main():
-    fl, ref, seed, n = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
-    d = f'rf{seed}'
-    os.makedirs(d, exist_ok=True)
-    open(d+'/p.fdg', 'w').write(SRC)
-    p = subprocess.run([fl, 'build', '--release', d+'/p.fdg', '-o', d+'/p'], capture_output=True)
-    if p.returncode: print(p.stdout.decode()[:900]); return
-    count = {}
-    for t in range(n):
-        r = random.Random(seed*1000003+t)
-        cs = []
-        for _ in range(500):
-            q = r.choice(['', '', '', '(?i)', '(?m)', '(?s)', '^', ''])+pat(r, r.randint(1, 4))+r.choice(['', '', '', '$'])
-            if r.random() < .15:
-                for _ in range(r.randint(1, 3)): i = r.randrange(len(q)+1); q = q[:i]+r.choice(list('()[]{}*+?|^$\\.-:,1a<>P=!&~#')+[''])+q[i+(r.random() < .5):]
-            x = text(r)
-            if r.random() < .1: x = bytearray(x); x[len(x)//2:len(x)//2] = r.choice([b'\xff', b'\xc3', b'\xe2\x82', b'\x80', b'\xf0\x9f']); x = bytes(x)
-            cs.append((q, x))
-        s = ''.join(q.encode().hex()+'\n'+x.hex()+'\n' for q, x in cs)
-        open(d+'/in', 'w').write(s)
-        a = subprocess.run([ref], input=''.join(ascii(q).encode().hex()+'\n'+x.hex()+'\n' for q, x in cs).encode(), capture_output=True).stdout.decode().split('\n')
-        p = subprocess.run([d+'/p', d+'/in'], capture_output=True, timeout=300)
-        b = p.stdout.decode().split('\n')
-        if p.returncode: print('RUN', t, p.stderr[-300:], b[-2][:200], cs[len(b)-1] if len(b)-1 < len(cs) else '')
-        for (q, x), u, v in zip(cs, a, b):
-            if u == 'not text': continue
-            k = 'same' if u == v or '{0}' in q and u.count(':') != v.count(':') else 'valid?' if 'bad' in (u, v) else 'ends' if [m.split(':')[0] for m in u.split('/')[0].split()] != [m.split(':')[0] for m in v.split('/')[0].split()] else 'groups' if u.split('/')[0] != v.split('/')[0] else 'text'
-            count[k] = count.get(k, 0)+1
-            if k != 'same' and count[k] < 7 and len(q) < 40: print(k, repr(q), x, '\n   rust', u[:150], '\n   here', v[:150])
-    print(count)
+    cases = []
+    for seed in range(A, B):
+        r = random.Random(seed)
+        p = alt(r)
+        try: re.compile(p, re.ASCII)
+        except Exception: continue
+        for _ in range(4): cases.append((seed, p, text(r)))
+    bad = n = 0
+    for i in range(0, len(cases), 400):
+        part = cases[i:i + 400]
+        src = "use regex\nuse json\n\nstruct M { s: int, e: int, g: [str] }\n\nstruct Case { p: str, s: str }\n\nstruct Out { m: [M], n: long, is: bool, f: int, parts: [str], r: str, again: int }\n\n" \
+            "fn main() {\n\tlet all = json.read([Case], read_file(args()[0]))??[]\n\tfor c in all {\n\t\tif regex.error(c.p)!=\"\" {\n\t\t\tprint(\"E \"+regex.error(c.p))\n\t\t\tcontinue\n\t\t}\n" \
+            "\t\tlet o = Out { m: [], n: regex.count(c.p, c.s), is: regex.is_match(c.p, c.s), f: -1, parts: regex.split(c.p, c.s), r: regex.replace(c.p, c.s, \"<$0>\"), again: 0 }\n" \
+            "\t\tfor m in regex.find_all(c.p, c.s) { push(o.m, M { s: m.start, e: m.end, g: m.groups[1..] }) }\n\t\tif let m = regex.find(c.p, c.s) { o.f = m.start }\n\t\tfor m in regex.scan(c.p, c.s) { o.again += 1 }\n\t\tprint(json.write(o))\n\t}\n}\n"
+        with tempfile.TemporaryDirectory() as d:
+            open(d + "/a.fdg", "w").write(src)
+            open(d + "/c.json", "w").write(json.dumps([{"p": p, "s": s} for _, p, s in part], ensure_ascii=False))
+            open(d + "/r.json", "w").write(json.dumps([{"p": rust(p), "s": s} for _, p, s in part], ensure_ascii=False))
+            ws = subprocess.run([O, d + "/r.json"], capture_output=True, text=True).stdout.split("\n")
+            o = subprocess.run([C, "run"] + (["--interpret"] if MODE == "interpret" else []) + [d + "/a.fdg", d + "/c.json"], capture_output=True, text=True)
+        lines = o.stdout.split("\n")
+        if len(lines) < len(part):
+            print("SHORT", len(lines), o.stdout[-300:], o.stderr[-600:], part[len(lines) - 1] if lines else "")
+        for (seed, p, s), l, w in zip(part, lines, ws):
+            n += 1
+            w = json.loads(w)
+            if "e" in w:
+                if not l.startswith("E "): bad += 1; print("TAKEN", seed, lit(p), w["e"][-80:])
+                continue
+            if l.startswith("E "):
+                bad += 1; print("REFUSED", seed, lit(p), l); continue
+            try: g = json.loads(l)
+            except Exception: print("LINE", seed, lit(p), lit(s), l[:200]); bad += 1; continue
+            got = [[m["s"], m["e"]] + m["g"] for m in g["m"]]
+            diff = []
+            if got != w["m"]: diff.append(f"all {got} want {w['m']}")
+            if g["n"] != len(got) or g["again"] != len(got) or g["is"] != bool(got) or g["f"] != (got[0][0] if got else -1): diff.append(f"count {g}")
+            if g["r"] != w["r"]: diff.append(f"replace {lit(g['r'])} want {lit(w['r'])}")
+            if g["parts"] != w["parts"]: diff.append(f"split {g['parts']} want {w['parts']}")
+            if diff: bad += 1; print("DIFF", seed, lit(p), lit(s), "; ".join(diff))
+    print(f"{n} cases, {bad} differ")
 
 
 main()
