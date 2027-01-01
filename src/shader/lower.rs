@@ -692,8 +692,13 @@ fn cpu_names(p: &Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &s
     for c in &p.consts {
         let mut file = file_of(c.sp.s);
         let mut e = &c.val;
+        if matches!(c.ty, Some(crate::ast::TyEx::Opt(..))) {
+            out.insert((file, c.name.clone()), "a `T?`");
+            continue;
+        }
         // a constant that is another one; the checker reports a circle
-        for _ in 0..100 {
+        let mut seen = HashSet::new();
+        while seen.insert(e as *const Expr) {
             let n = match &e.k {
                 EK::Str(_) => {
                     out.insert((file_of(c.sp.s), c.name.clone()), "a str");

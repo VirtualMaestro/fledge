@@ -597,6 +597,14 @@ fn k(@builtin(local_invocation_index) i: int, out: [int]) {
     out[i] = 1
 }
 F
+expect FDG0013 'a `T?` cannot run on the GPU' <<'F'
+const MAYBE: int? = 5
+@compute(4)
+fn k(@builtin(local_invocation_index) i: int, out: [int]) {
+    let q = MAYBE
+    out[i] = 1
+}
+F
 expect FDG0013 "a str cannot run on the GPU" <<'F'
 const A = "a"
 const AB = A+"b"
@@ -607,6 +615,9 @@ fn k(@builtin(local_invocation_index) i: int, out: [int]) {
 }
 F
 printf 'struct Pair[T] {\n\ta: T\n\tb: T\n}\nstruct Item {\n\tp: Pair[int]\n\tn: i32\n}\nconst TWO = 1+1\n@compute(4)\nfn k(@builtin(local_invocation_index) i: int, @workgroup(4) items: [Item], out: [int]) {\n\titems[i].p.a = i\n\tout[i] = items[i].p.a+TWO\n}\n' > "$dir/pair.fdg"
+printf 'enum Hit {\n\tNone\n\tSome\n}\n' > "$dir/hits.fdg"
+printf 'use hits\nstruct Hit {\n\tat: vec3\n}\nstruct Pair[T] {\n\ta: T\n\tb: T\n}\nstruct Item {\n\tp: Pair[Hit]\n}\n@compute(4)\nfn k(@builtin(local_invocation_index) i: int, @workgroup(4) items: [Item], out: [float]) {\n\titems[i].p.a.at = vec3(1.0)\n\tout[i] = items[i].p.a.at.x\n}\n' > "$dir/pairhit.fdg"
+"$fledge" shader "$dir/pairhit.fdg" --target wgsl > "$dir/log" || fail "a struct with the name of an enum in another file: $(head -c 300 "$dir/log")"
 for t in msl wgsl hlsl glsl; do "$fledge" shader "$dir/pair.fdg" --target $t > "$dir/log" && ! grep -q void.p "$dir/log" || fail "$t of a generic struct in a workgroup struct: $(head -c 300 "$dir/log")"; done
 expect FDG0014 'field `n`: `i32` cannot be in a GPU buffer' <<'F'
 struct Item { n: i32 }

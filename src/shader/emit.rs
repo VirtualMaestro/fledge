@@ -3058,7 +3058,11 @@ fn cpu_field(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G, deep:
     fn lacks(p: &Prog, t: &TyEx) -> bool {
         match t {
             // a synonym such as i32, or a name that the checker reports
-            TyEx::Name(n, _) => n == "str" || p.enums.iter().any(|e| e.name == n.rsplit('.').next().unwrap()),
+            TyEx::Name(n, _) => {
+                let n = n.rsplit('.').next().unwrap();
+                // a struct of this name may stand in one file and an enum in another
+                n == "str" || p.enums.iter().any(|e| e.name == n) && !p.structs.iter().any(|s| s.name == n)
+            }
             TyEx::Gen(_, _, a) => a.iter().any(|t| lacks(p, t)),
             _ => true,
         }
