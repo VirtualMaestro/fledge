@@ -1,0 +1,1 @@
+- `tests_release.py FLEDGE FILE...`: the tests of files as release builds through C; `fledge test` has no such mode. All files of `packages/`: half a minute.

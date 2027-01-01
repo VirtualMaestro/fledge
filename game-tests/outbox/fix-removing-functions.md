@@ -43,7 +43,7 @@ An item that a function gives back stays until the next round of the loop, or as
 
 I tested it with random programs whose functions remove items after they gave them a second name, stored them or gave them back, and with a new generator for levels and frames, where the level still has a name for what a frame removes: some thousand with `fledge run` and some hundred release builds under ASan on this state, all the same as `--interpret`. An earlier state had a fault there that the generator found; the same fault is on main without this change, see "A value that a level holds is freed when its frames remove it from the world". This branch stands on that one, so its change in `kdrops` and its test are in the diff here too.
 
-A call of such a function costs a little more in `fledge run`, since it asks the runtime for the arena. You see that only in tiny functions that are called very often and take nothing out most of the time. New tests: removing_functions.fdg and removing_levels.fdg in tests/ok and tests/memory.
+A call of such a function costs more in `fledge run`, since it asks the runtime for the arena: a tiny function that is called very often and takes nothing out most of the time can take 2 to 4 times as long there. Release builds do not change. New tests: removing_functions.fdg and removing_levels.fdg in tests/ok and tests/memory.
 
 It touches the lines about `idle` in src/fast.rs that #203 changes too. When one of the two is in, I bring the other up to date.
 
