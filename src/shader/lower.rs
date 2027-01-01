@@ -466,6 +466,8 @@ pub struct Lower<'a> {
     no_shader: HashSet<(usize, String)>,
     /// the arguments of the call lowered last, if it may give an error
     kept: Vec<Expr>,
+    /// the enums and the constant texts, which a GPU does not have, by file and name: what to say
+    cpu_names: HashMap<(usize, String), &'static str>,
     /// constants with a number, and if it is a long
     nums: HashMap<(usize, String), (i128, bool)>,
     /// the places of numbers that are longs, small ones too: `DAY/1000`
@@ -615,6 +617,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         open: HashMap::new(),
         no_shader: HashSet::new(),
         kept: vec![],
+        cpu_names: cpu_names(p, file_of, uses),
         nums: HashMap::new(),
         longs: HashSet::new(),
         scopes: vec![],
@@ -920,6 +923,55 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         }
     }
     l.errs
+}
+
+/// The names of a program that stand for a value which a GPU does not have, by file and name: enums, and the constants
+/// that are a text, a variant or a function.
+fn cpu_names(p: &Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>) -> HashMap<(usize, String), &'static str> {
+    let mut out: HashMap<_, _> = p.enums.iter().map(|e| ((file_of(e.sp.s), e.name.clone()), "an enum")).collect();
+    let consts: HashMap<(usize, &str), &Expr> = p.consts.iter().map(|c| ((file_of(c.sp.s), c.name.as_str()), &c.val)).collect();
+    let funcs: HashSet<(usize, &str)> = p.funcs.iter().map(|f| (file_of(f.sp.s), f.name.as_str())).collect();
+    for c in &p.consts {
+        let mut file = file_of(c.sp.s);
+        let mut e = &c.val;
+        if matches!(c.ty, Some(crate::ast::TyEx::Opt(..))) {
+            out.insert((file, c.name.clone()), "a `T?`");
+            continue;
+        }
+        // a constant that is another one; the checker reports a circle
+        let mut seen = HashSet::new();
+        while seen.insert(e as *const Expr) {
+            let n = match &e.k {
+                EK::Str(_) => {
+                    out.insert((file_of(c.sp.s), c.name.clone()), "a str");
+                    break;
+                }
+                EK::Bin(Op::Add, a, _) => {
+                    e = a;
+                    continue;
+                }
+                EK::Var(n, _) => n,
+                EK::Field(x, ..) => match &x.k {
+                    EK::Var(n, _) => n,
+                    _ => break,
+                },
+                _ => break,
+            };
+            let at = match n.split_once('.') {
+                Some((m, x)) => uses(file, m).map(|f| (f, x)),
+                None => Some((file, n.as_str())),
+            };
+            let Some(at) = at else { break };
+            if let Some(x) = consts.get(&at) {
+                (file, e) = (at.0, x);
+                continue;
+            }
+            let what = if p.enums.iter().any(|x| x.name == at.1 && file_of(x.sp.s) == at.0) { "an enum" } else if funcs.contains(&at) { "a function as a value" } else { break };
+            out.insert((file_of(c.sp.s), c.name.clone()), what);
+            break;
+        }
+    }
+    out
 }
 
 /// Functions by file and name.
@@ -2386,7 +2438,14 @@ impl Lower<'_> {
                     }
                 }
                 if self.gpu && g == G::Other {
-                    if self.func_of(n).is_some() {
+                    let at = match n.split_once('.') {
+                        Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x)),
+                        None => Some((self.file, n.as_str())),
+                    };
+                    if self.scopes.iter().any(|s| s.contains_key(n)) {
+                    } else if let Some(what) = at.and_then(|(f, x)| self.cpu_names.get(&(f, x.to_string()))) {
+                        self.no_gpu(sp, what);
+                    } else if self.func_of(n).is_some() {
                         self.no_gpu(sp, "a function as a value");
                     } else if !self.scopes.iter().any(|s| s.contains_key(n)) && self.item(n).is_some_and(|x| self.globals.contains_key(&x)) {
                         self.no_gpu(sp, &format!("`{n}`, a variable outside of the functions,"));
