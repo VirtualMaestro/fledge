@@ -342,6 +342,8 @@ pub struct Lower<'a> {
     consts: HashMap<(usize, String), G>,
     /// constants without a type that no int holds
     wide_consts: HashMap<(usize, String), i128>,
+    /// the enums and the constant texts, which a GPU does not have, by file and name: what to say
+    cpu_names: HashMap<(usize, String), &'static str>,
     scopes: Vec<HashMap<String, G>>,
     params: HashSet<String>,
     gpu: bool,
@@ -484,6 +486,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         mapped: None,
         consts: HashMap::new(),
         wide_consts: HashMap::new(),
+        cpu_names: p.enums.iter().map(|e| ((file_of(e.sp.s), e.name.clone()), "an enum")).chain(p.consts.iter().filter(|c| matches!(c.val.k, EK::Str(_))).map(|c| ((file_of(c.sp.s), c.name.clone()), "a str"))).collect(),
         scopes: vec![],
         params: HashSet::new(),
         gpu: false,
@@ -1891,7 +1894,14 @@ impl Lower<'_> {
                     }
                 }
                 if self.gpu && g == G::Other {
-                    if self.func_of(n).is_some() {
+                    let at = match n.split_once('.') {
+                        Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x)),
+                        None => Some((self.file, n.as_str())),
+                    };
+                    if self.scopes.iter().any(|s| s.contains_key(n)) {
+                    } else if let Some(what) = at.and_then(|(f, x)| self.cpu_names.get(&(f, x.to_string()))) {
+                        self.no_gpu(sp, what);
+                    } else if self.func_of(n).is_some() {
                         self.no_gpu(sp, "a function as a value");
                     }
                 }

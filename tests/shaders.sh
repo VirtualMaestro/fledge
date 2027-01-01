@@ -558,6 +558,37 @@ fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     out[0] = 1.0
 }
 F
+expect FDG0013 "a str cannot run on the GPU" <<'F'
+const NAME = "x"
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    let s = NAME
+    out[0] = 1.0
+}
+F
+expect FDG0013 "an enum cannot run on the GPU" <<'F'
+enum Kind { Wood, Metal }
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    let s = Kind.Metal
+    out[0] = 1.0
+}
+F
+expect FDG0015 'no type for the field `name` of type `str`' <<'F'
+struct Named { name: str }
+struct Item { at: float, n: Named }
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @workgroup(4) items: [Item], out: [float]) {
+    out[0] = items[0].at
+}
+F
+expect FDG0014 'field `n`: `i32` cannot be in a GPU buffer' <<'F'
+struct Item { n: i32 }
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, items: [Item], out: [float]) {
+    out[0] = float(items[0].n)
+}
+F
 expect FDG0013 "no recursion" <<'F'
 fn f(n: int) -> int {
     if n < 1 {
@@ -660,6 +691,18 @@ for x in '1.0/0.0' 'sqrt(-1.0)' '1e38*10.0' 'float(int(id.x)/NONE)'; do
     case $out in *'"FDG0023","message":"`k`: a constant in `k_out[0] = '*) ;; *) fail "wgsl of $x: $out" ;; esac
     "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of $x"
 done
+# the lane of a subgroup: the checker of all targets but Metal's takes it in a workgroup of one dimension only
+printf '@compute(4, 4)\nfn k(@builtin(subgroup_invocation_id) lane: u32, @builtin(global_invocation_id) id: uvec3, out: [float]) {\n\tout[int(id.x)] = float(lane)\n}\n' > "$dir/lane.fdg"
+for t in wgsl spirv hlsl glsl; do
+    out=$("$fledge" shader "$dir/lane.fdg" --target $t -o "$dir/lane.$t")
+    case $out in *'"FDG0023"'*'write @compute(16)'*) ;; *) fail "$t of a lane in @compute(4, 4): $(echo "$out" | head -c 300)" ;; esac
+done
+"$fledge" shader "$dir/lane.fdg" --target msl | grep -q thread_index_in_simdgroup || fail "msl of a lane in @compute(4, 4)"
+sed 's/(4, 4)/(16)/' "$dir/lane.fdg" > "$dir/lane1.fdg"
+for t in wgsl spirv hlsl glsl; do
+    out=$("$fledge" shader "$dir/lane1.fdg" --target $t -o "$dir/lane.comp") || fail "$t of a lane: $out"
+done
+! have glslangValidator || glslangValidator "$dir/lane.comp" > "$dir/log" 2>&1 || fail "glsl of a lane: $(head -c 400 "$dir/log")"
 # ray queries and mesh shaders: not in WGSL nor GLSL ES (FDG0023, naming the target)
 for t in wgsl:WGSL glsl:"GLSL ES"; do
     out=$("$fledge" shader "$here/rayquery.fdg" --target "${t%%:*}" 2>&1)
