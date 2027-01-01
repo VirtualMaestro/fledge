@@ -1734,8 +1734,8 @@ pub fn shared_of(p: &Prog, facts: &Facts, g: usize) -> HashSet<String> {
     plan_in(p, facts, &p.funcs[g], g, For::Shared).1
 }
 /// Those of the functions that call function `g`, also through others. They let it free nothing in their arena when it frees
-/// such a type, so a move there (`Swaps`) would only cost: as an ordinary store it leaves that type alone. A function that `g`
-/// calls too lets it free nothing anyway (`passes`).
+/// such a type, so a move of one there (`Swaps`) would only cost: as an ordinary store it leaves that type alone, and all else
+/// is freed. A function that `g` calls too lets it free nothing anyway (`passes`).
 pub fn above(p: &Prog, facts: &Facts, g: usize) -> HashSet<String> {
     let all = facts.seconds.get_or_init(|| Seconds::new(p, facts));
     let below = all.reached(g);
@@ -1792,6 +1792,8 @@ pub struct Seconds {
     calls: Vec<Vec<usize>>,
     /// the functions that call each one
     callers: Vec<Vec<usize>>,
+    /// the types of the values that each function moves (`Swaps`)
+    moves: Vec<Vec<Ty>>,
     /// the functions that the function values may be that each function has
     may: Vec<Vec<usize>>,
     any: Vec<bool>,
@@ -1818,6 +1820,13 @@ impl Seconds {
             }
         }
         seen
+    }
+    /// The types of the values that `g` and the functions it calls move
+    fn moves_in(&self, g: usize) -> Vec<&Ty> {
+        if self.moves.iter().all(|m| m.is_empty()) {
+            return vec![];
+        }
+        self.reached(g).iter().zip(&self.moves).filter(|(r, _)| **r).flat_map(|(_, m)| m).collect()
     }
     /// The types of the values to which `g` and the functions it calls give a second place
     fn refills(&self, g: usize) -> Vec<String> {
@@ -1870,6 +1879,7 @@ impl Seconds {
                 again.push((format!("{:?}", l.ty), format!("{row:?}")));
                 lists.push((format!("{:?}", l.ty), i, (**row).clone()));
             }
+            all.moves.push(puts.swaps.types());
             all.olds.push(std::mem::take(&mut puts.swaps.olds));
             all.lists.extend(puts.swaps.refills.iter().map(|s| *s as usize));
             refills.push(again);
@@ -2229,27 +2239,29 @@ fn refill_shapes(p: &Prog, site: &Site, t: &Ty, row: &Ty, shared: &HashSet<Strin
 fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> HashSet<String> {
     let mut shared = HashSet::new();
     let swaps = Swaps::new(p, w.facts.values(), &p.funcs[w.me]);
-    // a value moves (`Swaps`) when the functions that call this one give nothing of its types a second place
-    let up = if swaps.stores.is_empty() && swaps.moved.is_empty() && swaps.left.is_empty() { None } else { Some(w.facts.above(p, w.me)) };
-    let counts = |t: &Ty| up.is_none_or(|up| up.is_empty() || gone(p, t, &HashSet::new()).is_disjoint(up));
+    // where a function that calls this one gives a value a second place, one that moves here or in a called function counts as
+    // stored (see `above`)
+    let all = w.facts.seconds.get_or_init(|| Seconds::new(p, w.facts));
+    let mine = all.moves_in(w.me);
+    if !mine.is_empty() {
+        let up = w.facts.above(p, w.me);
+        shared.extend(mine.into_iter().filter(|t| !gone(p, t, &HashSet::new()).is_disjoint(up)).map(|t| format!("{t:?}")));
+    }
     // what a function that is called here gives a second place
-    if w.sites.iter().any(|s| s.call.is_some()) {
-        let all = w.facts.seconds.get_or_init(|| Seconds::new(p, w.facts));
-        for site in w.sites.iter().filter(|s| s.call.is_some()) {
-            let EK::Call(_, _, _, Callee::User(g)) = &site.value.k else { continue };
-            shared.extend(all.refills(*g));
-        }
+    for site in w.sites.iter().filter(|s| s.call.is_some()) {
+        let EK::Call(_, _, _, Callee::User(g)) = &site.value.k else { continue };
+        shared.extend(all.refills(*g));
     }
     for site in w.sites.iter().filter(|s| k.stores.contains_key(&s.stmt) || s.push.is_some_and(|e| k.pushes.contains_key(&e))) {
         let to = site.push.map_or_else(|| k.stores.get(&site.stmt), |e| k.pushes.get(&e));
         // what a call made for this store, and a variable born for it, has no other place
         if !k.made.contains_key(&(site.value as *const Expr)) {
-            if (site.push.is_none() && swaps.stores.contains(&site.stmt) || swaps.moved.contains(&(site.value as *const Expr))) && counts(&site.value.ty) {
+            if site.push.is_none() && swaps.stores.contains(&site.stmt) || swaps.moved.contains(&(site.value as *const Expr)) {
                 continue;
             }
             // an item in a list that is put back where it came from
             if let Some(to) = swaps.left.get(&(site.value as *const Expr)) {
-                if counts(&site.value.ty) && w.sites.iter().any(|s| s.stmt == *to && refill(p, w.facts, s).is_some()) {
+                if w.sites.iter().any(|s| s.stmt == *to && refill(p, w.facts, s).is_some()) {
                     continue;
                 }
             }
@@ -2670,6 +2682,20 @@ impl Swaps {
                 }
             }
         }
+    }
+    /// The types of what moves, without the new list of `survivors`, which has no place before
+    fn types(&self) -> Vec<Ty> {
+        fn value(s: *const Stmt) -> Option<&'static Expr> {
+            match &unsafe { &*s }.k { SK::Assign(_, _, r) => Some(r), _ => None }
+        }
+        let items = self.left.iter().filter(|(x, s)| !value(**s).is_some_and(|r| std::ptr::eq(r, **x))).map(|x| x.0);
+        let mut out: Vec<Ty> = vec![];
+        for t in self.stores.iter().filter_map(|s| value(*s)).chain(self.moved.iter().chain(items).map(|e| unsafe { &**e })).map(|e| &e.ty) {
+            if !out.contains(t) {
+                out.push(t.clone());
+            }
+        }
+        out
     }
     /// Is this store the end of a move already?
     fn ends(&self, s: &Stmt) -> bool {
