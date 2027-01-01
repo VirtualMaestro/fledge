@@ -3,7 +3,7 @@
 // Each has units of a type of its own (`T`): nothing of a type is freed when any function of the program gives it a second place.
 struct Unit[T] { id: int, name: str, tags: [int], marks: [T] }
 struct Room[T] { list: [Unit[T]], n: int }
-struct World[T] { a: [Unit[T]], b: [Unit[T]], room: Room[T], cur: Unit[T], h: int }
+struct World[T] { a: [Unit[T]], b: [Unit[T]], rows: [[Unit[T]]], at: int, room: Room[T], cur: Unit[T], h: int }
 
 fn unit[T](i: int) -> Unit[T] = Unit[T] { id: i, name: $"unit {i}", tags: [i, i*3], marks: [] }
 fn hash[T](u: Unit[T]) -> int = (u.id*31+len(u.name)*7+u.tags[1])%1000003
@@ -100,6 +100,43 @@ fn taken_while_moved[T](w: World[T], i: int) -> int {
 	w.a = []
 	return sum_of(w.b)
 }
+// the same items go to two lists, and the old one is emptied once
+fn two_moves[T](w: World[T], i: int) -> int {
+	for u in w.a { push(w.b, u) }
+	for u in w.a { push(w.room.list, u) }
+	w.a = []
+	w.b = []
+	churn(w, i)
+	let n = sum_of(w.room.list)
+	if len(w.room.list)>8 { w.room.list = [] }
+	return n
+}
+// the list has another name meanwhile, or another place
+fn named_list[T](w: World[T], i: int) -> int {
+	let all = w.a
+	for u in w.a { push(w.b, u) }
+	w.a = []
+	w.b = []
+	churn(w, i)
+	return sum_of(all)
+}
+fn two_places[T](w: World[T], i: int) -> int {
+	w.room = Room[T] { list: w.a, n: i }
+	for u in w.a { push(w.b, u) }
+	w.a = []
+	w.b = []
+	churn(w, i)
+	return sum_of(w.room.list)
+}
+// the place is another one when it is emptied
+fn other_buffer[T](w: World[T], i: int) -> int {
+	push(w.rows[w.at], unit[T](i))
+	w.b = w.rows[w.at]
+	w.at = 1-w.at
+	w.rows[w.at] = []
+	churn(w, i)
+	return sum_of(w.b)*3+sum_of(w.rows[0])+sum_of(w.rows[1])
+}
 
 fn fill[T](w: World[T], i: int) {
 	for k in 0..4 { push(w.a, unit[T](i*2+k)) }
@@ -109,7 +146,7 @@ fn done[T](w: World[T], i: int, n: int) {
 	churn(w, i)
 	w.h = (w.h*31+n+sum_of(w.a)*3+sum_of(w.b))%1000003
 }
-fn world[T]() -> World[T] = World[T] { a: [], b: [], room: Room[T] { list: [], n: 0 }, cur: unit[T](0), h: 0 }
+fn world[T]() -> World[T] = World[T] { a: [], b: [], rows: [[], []], at: 0, room: Room[T] { list: [], n: 0 }, cur: unit[T](0), h: 0 }
 
 fn main() {
 	let a = world[int]()
@@ -200,4 +237,32 @@ fn main() {
 		}
 	}
 	print("named", q.h)
+	let s = world[[int]]()
+	for i in 0..60 {
+		fill(s, i)
+		let n = two_moves(s, i)
+		done(s, i, n)
+	}
+	print("two_moves", s.h)
+	let t = world[[str]]()
+	for i in 0..60 {
+		fill(t, i)
+		let n = named_list(t, i)
+		done(t, i, n)
+	}
+	print("named_list", t.h)
+	let u = world[[f64]]()
+	for i in 0..60 {
+		fill(u, i)
+		let n = two_places(u, i)
+		done(u, i, n)
+	}
+	print("two_places", u.h)
+	let v = world[[bool]]()
+	for i in 0..60 {
+		fill(v, i)
+		let n = other_buffer(v, i)
+		done(v, i, n)
+	}
+	print("other_buffer", v.h)
 }

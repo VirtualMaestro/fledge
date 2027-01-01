@@ -340,9 +340,13 @@ pub struct Keep {
     /// calls of `calls` whose function may free what it replaces in the arena it gets (`kdrops`): the caller lets it
     /// (`tn_ksd`), as nothing in the loop can still hold such a value
     pub dcalls: HashSet<*const Expr>,
+    /// those of them whose function must leave the items where they are that its refills leave out (`krest`)
+    rcalls: HashSet<*const Expr>,
     /// in a function that takes the caller's arena: the types of what its stores there free when the caller lets it
     /// (`tn_drop_ks`); empty when it frees nothing
     pub kdrops: HashSet<String>,
+    /// and those of the items only that its refills leave out (`rest`)
+    krest: HashSet<String>,
     /// and the types of the structs, arrays and maps that those values are in
     kinto: Vec<Ty>,
     /// the stores, pushes and calls that the backend asked for (`Keep::check`)
@@ -477,6 +481,10 @@ impl Keep {
     /// Does the call let its function free what it replaces in the arena it gets?
     pub fn lets_drop(&self, e: &Expr) -> bool {
         self.dcalls.contains(&(e as *const Expr))
+    }
+    /// And must the items that it leaves out in a refill stay?
+    pub fn keeps_rest(&self, e: &Expr) -> bool {
+        self.rcalls.contains(&(e as *const Expr))
     }
 }
 
@@ -1602,18 +1610,19 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
     }
     let born = k.born.clone();
     let before = |v: usize| !w.decl.contains_key(&v) || born.contains(&v); // a parameter, or a value made in the older memory
-    let (mut types, mut into) = (HashSet::new(), vec![]);
+    let (mut types, mut rest, mut into) = (HashSet::new(), HashSet::new(), vec![]);
     let looped = |t: Option<&Target>| matches!(t, Some(Target::OuterOr(_)));
+    let swaps = Swaps::new(p, w.facts.values(), &p.funcs[w.me]);
     let stores = w.sites.iter().filter(|s| looped(k.stores.get(&s.stmt)) && k.drops.contains_key(&s.stmt)).filter_map(|s| match s.place {
-        Some((Expr { k: EK::Field(x, ..) | EK::Index(x, _), .. }, _)) => Some((&**x, p.place(s.place?.0), false)),
+        Some((Expr { k: EK::Field(x, ..) | EK::Index(x, _), .. }, _)) => Some((&**x, p.place(s.place?.0), false, swaps.alone.contains(&s.stmt) || k.rest.contains_key(&s.stmt))),
         _ => None,
     });
     let conditional = |s: &Site| w.conditional.get(&(s.value as *const Expr)).and_then(|(b, _)| k.discard.get(b)).map(|d| &d.1);
     let takes = w.takes.iter().filter(|s| looped(k.outs.get(&(s.value as *const Expr)).map(|o| &o.0).or_else(|| conditional(s)))).filter_map(|s| {
         let (ty, key) = taken(s.value)?;
-        Some((s.into?, ty, key))
+        Some((s.into?, ty, key, false))
     });
-    for (x, ty, key) in stores.chain(takes) {
+    for (x, ty, key, list) in stores.chain(takes) {
         let mut out = gone(p, ty, shared);
         if key {
             out.insert(format!("{:?}", Ty::Str));
@@ -1621,13 +1630,18 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
         if !from.only_place(x, &out, &before) {
             return false;
         }
-        types.extend(out);
+        if list {
+            types.extend(gone(p, ty, &without_items(ty, shared)));
+            rest.extend(out);
+        } else {
+            types.extend(out);
+        }
         into.push(x.ty.clone());
     }
     k.kdrops.extend(types);
+    k.krest.extend(rest);
     k.kinto.extend(into);
     let mut drops = vec![];
-    let swaps = Swaps::new(p, w.facts.values(), &p.funcs[w.me]);
     for site in w.sites.iter().filter(|s| outer(s) && s.push.is_none() && !swaps.keep.contains(&s.stmt)) {
         let Some((l, None)) = site.place else { continue };
         let (EK::Field(x, ..) | EK::Index(x, _)) = &l.k else { continue };
@@ -1638,16 +1652,23 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
         if s.node(p.place(l)) == 0 {
             continue;
         }
-        k.kdrops.extend(s.at.into_keys());
         k.kinto.push(x.ty.clone());
-        if swaps.alone.contains(&site.stmt) {
+        let row = refill(p, w.facts, site);
+        let alone = swaps.alone.contains(&site.stmt);
+        if alone || row.is_some() {
+            k.kdrops.extend(gone(p, p.place(l), &without_items(p.place(l), shared)));
+        } else {
+            k.kdrops.extend(s.at.into_keys());
+        }
+        if alone {
             drops.push((site.stmt, outer_only(p, p.place(l), shared)));
             continue;
         }
-        let Some(row) = refill(p, w.facts, site) else {
+        let Some(row) = row else {
             drops.push((site.stmt, s.v));
             continue;
         };
+        k.krest.extend(gone(p, row, shared));
         let (sh, rest) = refill_shapes(p, site, p.place(l), row, shared);
         if !rest.is_empty() {
             k.rest.insert(site.stmt, rest);
@@ -1700,22 +1721,41 @@ fn passes(p: &Prog, facts: &Facts, me: usize, w: &Walk, from: &Origins, shared: 
         if all.reaches(*g, me) {
             continue;
         }
-        let (types, into) = facts.kdrops(p, *g);
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
-        if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
+        let d = facts.kdrops(p, *g);
+        if let Some(all) = leave(p, from, d, shared, a, &before) {
             k.dcalls.insert(c);
-            k.kdrops.extend(types.iter().cloned());
-            k.kinto.extend(into.iter().cloned());
+            k.kdrops.extend(d.types.iter().cloned());
+            k.kinto.extend(d.into.iter().cloned());
+            if all {
+                k.krest.extend(d.rest.iter().cloned());
+            } else {
+                k.rcalls.insert(c);
+            }
             if let Target::OuterOr(t) = to {
                 k.reuse.insert(t); // called from elsewhere, the loop frees it itself
             }
         }
     }
 }
-/// What function `g` may free in the arena of its caller: `Keep::kdrops` and `Keep::kinto`
-pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> (HashSet<String>, Vec<Ty>) {
+/// What function `g` may free in the arena of its caller: `Keep::kdrops`, `Keep::krest` and `Keep::kinto`
+#[derive(Clone, Default)]
+pub struct Drops {
+    types: HashSet<String>,
+    rest: HashSet<String>,
+    into: Vec<Ty>,
+}
+pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> Drops {
     let k = plan_in(p, facts, &p.funcs[g], g, false);
-    (k.kdrops, k.kinto)
+    Drops { types: k.kdrops, rest: k.krest, into: k.kinto }
+}
+/// May a call with the arguments `a` let its function free these in its arena? None: no. Some(false): not the items that its
+/// refills leave out.
+fn leave(p: &Prog, from: &Origins, d: &Drops, shared: &HashSet<String>, a: &[Expr], before: &dyn Fn(usize) -> bool) -> Option<bool> {
+    let may = |types: &HashSet<String>| {
+        let only = |x: &Expr| from.old(x, before, 0) || d.into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
+        types.is_disjoint(shared) && a.iter().all(only)
+    };
+    (!d.types.is_empty() && may(&d.types)).then(|| d.rest.is_empty() || may(&d.rest))
 }
 /// The calls of a keep loop to functions that may free what they replace in its arena (`kdrops`): the loop lets them when
 /// none of those types can be held elsewhere by what the loop keeps (`shared`). Then the loop frees (`reuse`).
@@ -1724,12 +1764,13 @@ fn dcalls(p: &Prog, facts: &Facts, w: &Walk, from: &Origins, shared: &HashSet<St
         let (Some(c), EK::Call(_, _, _, Callee::User(g))) = (site.call, &site.value.k) else { continue };
         let EK::Call(_, _, a, _) = &site.value.k else { continue };
         let Some(&Target::Loop(t)) = k.calls.get(&c) else { continue };
-        let (types, into) = facts.kdrops(p, *g);
         let before = |v: usize| !w.decl.get(&v).is_some_and(|d| site.around.iter().any(|l| k.loops.get(l) == Some(&t) && d.contains(l)));
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
-        if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
+        if let Some(all) = leave(p, from, facts.kdrops(p, *g), shared, a, &before) {
             k.dcalls.insert(c);
             k.reuse.insert(t);
+            if !all {
+                k.rcalls.insert(c);
+            }
         }
     }
 }
@@ -1765,8 +1806,10 @@ pub struct Seconds {
     /// the arrays that `x.items = filter(x.items, f)` puts back, of a type of which the program never gives an array a second
     /// place or a name that may be there when that runs
     once: HashSet<String>,
-    /// the stores `x.items = left` of `Swaps::refills`
+    /// the stores of `Swaps::refills`
     lists: HashSet<usize>,
+    /// by function: `Swaps::olds`
+    olds: Vec<HashSet<usize>>,
 }
 impl Seconds {
     /// May a call of function `from` end up in a call of `to`?
@@ -1794,6 +1837,7 @@ impl Seconds {
         let mut all = Seconds::default();
         // the stores that refill an array, by function, with the type of the array and that of the items
         let mut refills: Vec<Vec<(String, String)>> = vec![];
+        let mut lists: Vec<(String, usize, Ty)> = vec![];
         let mut foreign: Vec<Ty> = vec![];
         for (i, f) in p.funcs.iter().enumerate() {
             let mut puts = Puts { swaps: Swaps::new(p, values, f), ..Puts::default() };
@@ -1830,7 +1874,9 @@ impl Seconds {
                 let SK::Assign(l, ..) = &unsafe { &**s }.k else { continue };
                 let Ty::Arr(row) = &l.ty else { continue };
                 again.push((format!("{:?}", l.ty), format!("{row:?}")));
+                lists.push((format!("{:?}", l.ty), i, (**row).clone()));
             }
+            all.olds.push(std::mem::take(&mut puts.swaps.olds));
             all.lists.extend(puts.swaps.refills.iter().map(|s| *s as usize));
             refills.push(again);
             all.rows.push(rows.into_iter().chain(facts.lent[i].types.iter().cloned()).collect());
@@ -1839,6 +1885,10 @@ impl Seconds {
             if all.one_name(p, values, &t, &refills, &foreign) {
                 all.once.insert(t);
             }
+        }
+        // a list that does not count gives its items a second place
+        for (t, i, row) in lists.into_iter().filter(|x| !all.once.contains(&x.0)) {
+            all.into.entry(t).or_default().push((i, row));
         }
         for (rows, again) in all.rows.iter_mut().zip(refills) {
             rows.extend(again.into_iter().filter(|(t, _)| !all.once.contains(t)).map(|(_, row)| row));
@@ -1922,8 +1972,8 @@ impl Seconds {
                     || blocks(s).into_iter().any(|b| holding(b, does, t))
             })
         }
-        p.funcs.iter().enumerate().filter(|(i, _)| does[*i]).all(|(_, f)| {
-            let named: Vec<usize> = (0..f.locals.len()).filter(|v| is(&f.locals[*v])).collect();
+        p.funcs.iter().enumerate().filter(|(i, _)| does[*i]).all(|(i, f)| {
+            let named: Vec<usize> = (0..f.locals.len()).filter(|v| is(&f.locals[*v]) && !self.olds[i].contains(v)).collect();
             let ok = named.is_empty() || {
                 let of = Older::new(p, f, values, &[]).of;
                 named.iter().all(|v| *v >= f.nparams && of.get(v).is_some_and(|e| e.iter().all(|(e, each)| !each && new(e))))
@@ -2161,9 +2211,13 @@ fn refill<'a>(p: &Prog, facts: &Facts, site: &Site<'a>) -> Option<&'a Ty> {
 }
 /// The shape of an array of type `t` without its items
 fn outer_only(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
+    shape(p, t, &without_items(t, shared))
+}
+/// The shared types and that of the items of an array of type `t`, which stay when the array goes
+fn without_items(t: &Ty, shared: &HashSet<String>) -> HashSet<String> {
     let mut shared = shared.clone();
     shared.extend(match t { Ty::Arr(row) => Some(format!("{row:?}")), _ => None });
-    shape(p, t, &shared)
+    shared
 }
 /// The shapes of what the refill `site` frees: the old array alone, and an item that is left out. The second one starts with 1
 /// when a loop filled the new array, so that new items may be in it too (`tn_drop_rest`).
@@ -2462,14 +2516,69 @@ fn items<'a>(s: &'a Stmt, to: Option<usize>, set: &HashSet<usize>) -> Option<(&'
     (!set.contains(&n) && pushes(body, to, &mut item, &mut out) == Some(1)).then_some(())?;
     source.map(|a| (a, out))
 }
-/// A place in other data, and none of the variables of it changes
+/// Every use of v, and those that only read a number or text out of it, `len(v)`, `v[i].hp`, `for x in v { n += x.hp }`, or
+/// push to it
+fn used(b: &[Stmt], v: usize) -> (usize, usize) {
+    /// v, `v.at` and so on
+    fn part(e: &Expr, v: usize) -> bool {
+        match &e.k {
+            EK::Field(x, ..) => part(x, v),
+            _ => var(e) == Some(v),
+        }
+    }
+    /// `row`: v is an item, not the array
+    fn expr(e: &Expr, v: usize, row: bool, n: &mut (usize, usize)) {
+        let plain = scalar(&e.ty) || e.ty == Ty::Str;
+        match &e.k {
+            EK::Var(_, x) => n.0 += usize::from(*x == v),
+            EK::Field(x, ..) if row && plain && part(x, v) => *n = (n.0 + 1, n.1 + 1),
+            EK::Field(x, ..) if !row && plain => match &x.k {
+                EK::Index(x, i) if var(x) == Some(v) => {
+                    *n = (n.0 + 1, n.1 + 1);
+                    expr(i, v, row, n);
+                }
+                _ => expr(x, v, row, n),
+            },
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push)) if !row && var(&a[0]) == Some(v) => {
+                *n = (n.0 + 1, n.1 + 1);
+                a[1..].iter().for_each(|x| expr(x, v, row, n));
+            }
+            _ => parts(e, &mut |x| expr(x, v, row, n)),
+        }
+        if let EK::Match(m) = &e.k {
+            m.arms.iter().for_each(|a| stmts(&a.body, v, row, n));
+        }
+    }
+    fn stmts(b: &[Stmt], v: usize, row: bool, n: &mut (usize, usize)) {
+        for s in b {
+            match &s.k {
+                // a store into an item of it: no list of its own
+                SK::Assign(l, _, r) if !matches!(l.k, EK::Var(..)) && root(l) == Some(v) => {
+                    n.0 += 2;
+                    expr(r, v, row, n);
+                }
+                SK::Each(_, _, a, body, x) if !row && var(a) == Some(v) => {
+                    let mut items = (0, 0);
+                    stmts(body, *x, true, &mut items);
+                    *n = (n.0 + 1, n.1 + usize::from(items.0 == items.1));
+                }
+                _ => exprs(s).into_iter().for_each(|(e, _)| expr(e, v, row, n)),
+            }
+            blocks(s).into_iter().for_each(|b| stmts(b, v, row, n));
+        }
+    }
+    let mut n = (0, 0);
+    stmts(b, v, false, &mut n);
+    n
+}
+/// A place in other data that stays the same: none of the variables of it changes, and an index is a number or a variable
 fn steady(e: &Expr, set: &HashSet<usize>) -> bool {
     fn fixed(e: &Expr, set: &HashSet<usize>) -> bool {
         match &e.k {
             EK::Var(_, v) => !set.contains(v),
             EK::Field(x, ..) => fixed(x, set),
-            EK::Index(x, i) => fixed(x, set) && fixed(i, set),
-            _ => matches!(e.k, EK::Int(_)),
+            EK::Index(x, i) => fixed(x, set) && (matches!(i.k, EK::Int(_)) || matches!(i.k, EK::Var(..)) && fixed(i, set)),
+            _ => false,
         }
     }
     !matches!(e.k, EK::Var(..)) && fixed(e, set)
@@ -2483,14 +2592,16 @@ struct Swaps {
     stores: HashSet<*const Stmt>,
     /// those of the first kind: what they replace is not gone
     keep: HashSet<*const Stmt>,
-    /// `w.later = []` after a loop that put its items elsewhere (`lists`): only the array is gone
+    /// `w.later = []` after a loop that put its items elsewhere (`emptied`): only the array is gone
     alone: HashSet<*const Stmt>,
+    /// and the variables `let old = w.later` that have the array for that loop
+    olds: HashSet<usize>,
     /// the `pop`s: what they take out is not gone
     pops: HashSet<*const Expr>,
     /// what a store puts into the one new place of a value that a `pop` or `remove` took out
     moved: HashSet<*const Expr>,
-    /// `push(left, x)` in a loop over an array (`lists`): x gets no second place when the list is put where that array was, by
-    /// this store. If that one frees nothing, x has two places.
+    /// `push(left, x)` in a loop over an array: x gets no second place when the list is put where that array was (`survivors`), or
+    /// that one is emptied (`emptied`), by this store. If that is no `refill`, x has two places.
     left: HashMap<*const Expr, *const Stmt>,
     /// these stores
     refills: HashSet<*const Stmt>,
@@ -2518,105 +2629,58 @@ impl Swaps {
         if !f.name.contains(" parallel ") {
             let mut uses = HashMap::new();
             reads(b, &mut uses);
-            out.lists(p, changes, &uses, b, &set);
+            out.emptied(p, changes, &uses, b, &set);
+            out.survivors(changes, &uses, b, &set);
         }
         out
+    }
+    /// `w.later = []` after all items went elsewhere: `for e in w.later { push(w.now, e) }`, `w.later = []`. Or first
+    /// `let old = w.later`, `w.later = []`, and then the loop over `old`, its last use. The store frees the array alone (`alone`),
+    /// and an item has one place then if that array had no other place or name (`refill`).
+    fn emptied(&mut self, p: &Prog, changes: &Changes, all: &HashMap<usize, usize>, b: &[Stmt], set: &HashSet<usize>) {
+        let empty = |s: &Stmt, a: &Expr| matches!(&s.k, SK::Assign(l, None, r) if matches!(&r.k, EK::Array(x) if x.is_empty()) && same_place(l, a));
+        // texts are copied, and handles get a reference of their own: these items stay in the array
+        let moves = |t: &Ty| matches!(t, Ty::Arr(t) if matches!(**t, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)));
+        for (i, s) in b.iter().enumerate() {
+            blocks(s).into_iter().for_each(|x| self.emptied(p, changes, all, x, set));
+            let gone = match &s.k {
+                SK::Let(.., a, q) if moves(&a.ty) && steady(a, set) && !set.contains(q) && b.get(i + 1).is_some_and(|s| empty(s, a)) => {
+                    let over = b[i + 2..].iter().position(|s| matches!(&s.k, SK::Each(_, _, x, ..) if var(x) == Some(*q))).map(|k| k + i + 2);
+                    over.and_then(|k| Some((k, items(&b[k], None, set)?.1))).and_then(|(k, out)| {
+                        let before = used(&b[i + 2..k], *q);
+                        (before.0 == before.1 && all.get(q) == Some(&(before.0 + 1))).then(|| {
+                            self.olds.insert(*q);
+                            (&b[i + 1], out)
+                        })
+                    })
+                }
+                SK::Each(..) | SK::For(..) => items(s, None, set).filter(|(a, _)| moves(&a.ty) && steady(a, set)).and_then(|(a, out)| {
+                    let end = b[i + 1..].iter().position(|s| empty(s, a))? + i + 1;
+                    let Ty::Arr(row) = &a.ty else { return None };
+                    // until then the items are in two places
+                    (!leaves(&b[i..end], false) && !changes.code(&b[i..end]).takes(p, row)).then_some((&b[end], out))
+                }),
+                _ => None,
+            };
+            // each such store ends one move only
+            if let Some((end, out)) = gone.filter(|(end, _)| !self.ends(end)) {
+                self.left.extend(out.into_iter().map(|x| (x as *const Expr, end as *const Stmt)));
+                self.refills.insert(end);
+                self.alone.insert(end);
+            }
+        }
+    }
+    /// Is this store the end of a move already?
+    fn ends(&self, s: &Stmt) -> bool {
+        let s = s as *const Stmt;
+        self.stores.contains(&s) || self.refills.contains(&s)
     }
     /// A new array that a loop over another one fills with items of it, each at most once:
     /// `let left: [Unit] = []`, `for u in w.units { if u.hp>0 { push(left, u) } }`, `w.units = left`. That is what `filter`
     /// gives (`refill`). Nothing else may have the list, and nothing uses it after the store.
-    fn lists(&mut self, p: &Prog, changes: &Changes, all: &HashMap<usize, usize>, b: &[Stmt], set: &HashSet<usize>) {
-        let count_in = |n: &HashMap<usize, usize>, v: usize| n.get(&v).copied().unwrap_or(0);
-        /// Every use of v, and those that only read a number or text out of it, `len(v)`, `v[i].hp`, `for x in v { n += x.hp }`, or
-        /// push to it
-        fn used(b: &[Stmt], v: usize) -> (usize, usize) {
-            /// v, `v.at` and so on
-            fn part(e: &Expr, v: usize) -> bool {
-                match &e.k {
-                    EK::Field(x, ..) => part(x, v),
-                    _ => var(e) == Some(v),
-                }
-            }
-            /// `row`: v is an item, not the array
-            fn expr(e: &Expr, v: usize, row: bool, n: &mut (usize, usize)) {
-                let plain = scalar(&e.ty) || e.ty == Ty::Str;
-                match &e.k {
-                    EK::Var(_, x) => n.0 += usize::from(*x == v),
-                    EK::Field(x, ..) if row && plain && part(x, v) => *n = (n.0 + 1, n.1 + 1),
-                    EK::Field(x, ..) if !row && plain => match &x.k {
-                        EK::Index(x, i) if var(x) == Some(v) => {
-                            *n = (n.0 + 1, n.1 + 1);
-                            expr(i, v, row, n);
-                        }
-                        _ => expr(x, v, row, n),
-                    },
-                    EK::Call(_, _, a, Callee::Builtin(B::Len | B::Push)) if !row && var(&a[0]) == Some(v) => {
-                        *n = (n.0 + 1, n.1 + 1);
-                        a[1..].iter().for_each(|x| expr(x, v, row, n));
-                    }
-                    _ => parts(e, &mut |x| expr(x, v, row, n)),
-                }
-                if let EK::Match(m) = &e.k {
-                    m.arms.iter().for_each(|a| stmts(&a.body, v, row, n));
-                }
-            }
-            fn stmts(b: &[Stmt], v: usize, row: bool, n: &mut (usize, usize)) {
-                for s in b {
-                    match &s.k {
-                        // a store into an item of it: no list of its own
-                        SK::Assign(l, _, r) if !matches!(l.k, EK::Var(..)) && root(l) == Some(v) => {
-                            n.0 += 2;
-                            expr(r, v, row, n);
-                        }
-                        SK::Each(_, _, a, body, x) if !row && var(a) == Some(v) => {
-                            let mut items = (0, 0);
-                            stmts(body, *x, true, &mut items);
-                            *n = (n.0 + 1, n.1 + usize::from(items.0 == items.1));
-                        }
-                        _ => exprs(s).into_iter().for_each(|(e, _)| expr(e, v, row, n)),
-                    }
-                    blocks(s).into_iter().for_each(|b| stmts(b, v, row, n));
-                }
-            }
-            let mut n = (0, 0);
-            stmts(b, v, false, &mut n);
-            n
-        }
+    fn survivors(&mut self, changes: &Changes, all: &HashMap<usize, usize>, b: &[Stmt], set: &HashSet<usize>) {
         for (i, s) in b.iter().enumerate() {
-            blocks(s).into_iter().for_each(|x| self.lists(p, changes, all, x, set));
-            // All items go elsewhere, and then the array is empty: `for e in w.later { push(w.now, e) }`, `w.later = []`. Or first
-            // `let q = w.later`, `w.later = []`, and then the loop over q, the only use of q but for reads before it.
-            let empty = |s: &Stmt, a: &Expr| matches!(&s.k, SK::Assign(l, None, r) if matches!(&r.k, EK::Array(x) if x.is_empty()) && same_place(l, a));
-            // texts are copied, and handles get a reference of their own: these items stay in the array
-            let moves = |t: &Ty| matches!(t, Ty::Arr(t) if matches!(**t, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)));
-            let mut gone = None;
-            match &s.k {
-                SK::Let(.., a, q) if moves(&a.ty) && steady(a, set) && !set.contains(q) && b.get(i + 1).is_some_and(|s| empty(s, a)) => {
-                    let lp = b[i + 2..].iter().position(|s| matches!(&s.k, SK::Each(_, _, x, ..) if var(x) == Some(*q))).map(|k| k + i + 2);
-                    if let Some((lp, (_, out))) = lp.and_then(|k| Some((k, items(&b[k], None, set)?))) {
-                        let before = used(&b[i + 2..lp], *q);
-                        if before.0 == before.1 && count_in(all, *q) == before.0 + 1 {
-                            gone = Some((&b[i + 1], out));
-                        }
-                    }
-                }
-                SK::Each(..) | SK::For(..) => {
-                    let found = items(s, None, set).filter(|(a, _)| moves(&a.ty) && steady(a, set));
-                    let end = found.as_ref().and_then(|(a, _)| b[i + 1..].iter().position(|s| empty(s, a)).map(|k| k + i + 1));
-                    if let (Some((a, out)), Some(end), Some(Ty::Arr(row))) = (&found, end, found.as_ref().map(|x| &x.0.ty)) {
-                        // until then the items are in two places
-                        if !leaves(std::slice::from_ref(s), false) && !leaves(&b[i + 1..end], false) && !changes.takes(p, row, &b[i..end]) && changes.still(a, &b[i..end]) {
-                            gone = Some((&b[end], out.clone()));
-                        }
-                    }
-                }
-                _ => {}
-            }
-            if let Some((end, out)) = gone {
-                self.moved.extend(out.into_iter().map(|x| x as *const Expr));
-                self.stores.insert(end);
-                self.alone.insert(end);
-            }
+            blocks(s).into_iter().for_each(|x| self.survivors(changes, all, x, set));
             let SK::Let(.., e, v) = &s.k else { continue };
             if !matches!(&e.k, EK::Array(x) if x.is_empty()) || !matches!(&e.ty, Ty::Arr(t) if matches!(**t, Ty::Arr(_) | Ty::Struct(_) | Ty::Enum(_, 0))) || set.contains(v) {
                 continue;
@@ -2624,13 +2688,13 @@ impl Swaps {
             let Some(end) = b[i + 1..].iter().position(|s| matches!(&s.k, SK::Assign(l, None, r) if !matches!(l.k, EK::Var(..)) && var(r) == Some(*v))).map(|k| k + i + 1) else { continue };
             // all uses are before the store
             let uses = used(&b[i + 1..end], *v);
-            if uses.0 != uses.1 || count_in(all, *v) != uses.0 + 1 {
+            if uses.0 != uses.1 || all.get(v) != Some(&(uses.0 + 1)) {
                 continue;
             }
             let Some((k, (source, out))) = (i + 1..end).find_map(|k| Some((k, items(&b[k], Some(*v), set).filter(|x| steady(x.0, set))?))) else { continue };
             let SK::Assign(l, _, r) = &b[end].k else { continue };
             // the same array, and nothing takes an item out of it or puts one in another place of it meanwhile
-            if source.ty == e.ty && same_place(l, source) && !changes.refill(l, &b[k..end]) {
+            if source.ty == e.ty && same_place(l, source) && !changes.code(&b[k..end]).refill(l) {
                 self.refills.insert(&b[end]);
                 self.left.extend(out.into_iter().chain([r]).map(|x| (x as *const Expr, &b[end] as *const Stmt)));
             }
@@ -2725,7 +2789,7 @@ impl Swaps {
         for (i, s) in b.iter().enumerate() {
             // `w.now = w.later`, `w.later = []`, also with `let q = w.later` and the two stores after it in the other order
             if let (SK::Let(.., r, v), Some(SK::Assign(r2, None, x)), Some(SK::Assign(l, None, y))) = (&s.k, b.get(i + 1).map(|s| &s.k), b.get(i + 2).map(|s| &s.k)) {
-                if var(y) == Some(*v) && empty(x) && place(l) && place(r) && l.ty == r.ty && same(r, r2) && apart(l, r) {
+                if var(y) == Some(*v) && empty(x) && place(l) && place(r) && l.ty == r.ty && same(r, r2) && apart(l, r) && !self.ends(&b[i + 1]) {
                     self.stores.extend([&b[i + 1] as *const Stmt, &b[i + 2]]);
                     self.keep.insert(&b[i + 1]);
                 }
@@ -2734,8 +2798,8 @@ impl Swaps {
             if let SK::Assign(l, None, r) = &s.k {
                 if place(l) && place(r) && l.ty == r.ty && apart(l, r) {
                     let end = b[i + 1..].iter().position(|s| matches!(&s.k, SK::Assign(r2, None, x) if empty(x) && same(r, r2))).map(|k| k + i + 1);
-                    let calm = |b: &[Stmt]| b.is_empty() || steady(l, set) && steady(r, set) && !leaves(b, false) && matches!(&l.ty, Ty::Arr(t) if !changes.takes(p, &l.ty, b) && !changes.takes(p, t, b));
-                    if let Some(end) = end.filter(|e| calm(&b[i + 1..*e])) {
+                    let calm = |b: &[Stmt]| b.is_empty() || steady(l, set) && steady(r, set) && !leaves(b, false) && matches!(l.ty, Ty::Arr(_)) && !changes.code(b).takes(p, &l.ty);
+                    if let Some(end) = end.filter(|e| !self.ends(&b[*e]) && calm(&b[i + 1..*e])) {
                         self.stores.extend([s as *const Stmt, &b[end]]);
                         self.keep.insert(&b[end]);
                     }
@@ -3008,7 +3072,7 @@ impl Changes {
         }
     }
     /// That of the statements `b` of a function of the program
-    fn code(&self, b: &[Stmt]) -> Change {
+    fn code(&self, b: &[Stmt]) -> Code<'_> {
         let (mut c, mut calls) = (Change::default(), vec![]);
         Changes::block(b, &mut |t| self.ids.get(t).copied(), &mut c, &mut calls);
         calls.sort_unstable();
@@ -3019,38 +3083,33 @@ impl Changes {
                 None => c.any = true,
             }
         }
-        c
+        Code { types: &self.types, c }
     }
+}
+/// What some statements do
+struct Code<'a> {
+    types: &'a [Ty],
+    c: Change,
+}
+impl Code<'_> {
     fn any(&self, c: &[u64], f: &dyn Fn(&Ty) -> bool) -> bool {
         self.types.iter().enumerate().any(|(n, t)| c.get(n / 64).is_some_and(|w| w >> (n % 64) & 1 == 1) && f(t))
     }
-    /// May the statements `b` put another array at the place `a`, or take an item out of it or put one in its place? An item that is
-    /// in a field of something else has no place there.
-    fn refill(&self, a: &Expr, b: &[Stmt]) -> bool {
+    /// May they put another array at the place `a`, or take an item out of it or put one in its place? An item that is in a field of
+    /// something else has no place there.
+    fn refill(&self, a: &Expr) -> bool {
         let Ty::Arr(row) = &a.ty else { return true };
         let (mut way, mut at) = (vec![], a);
         while let EK::Field(x, ..) | EK::Index(x, _) = &at.k {
             way.push(&at.ty);
             at = x;
         }
-        let c = self.code(b);
-        c.any || self.any(&c.fields, &|t| way.contains(&t)) || self.any(&c.items, &|t| way.contains(&t) || *t == **row)
-    }
-    /// Does the place `a` keep its array?
-    fn still(&self, a: &Expr, b: &[Stmt]) -> bool {
-        let (mut way, mut at) = (vec![], a);
-        while let EK::Field(x, ..) | EK::Index(x, _) = &at.k {
-            way.push(&at.ty);
-            at = x;
-        }
-        let c = self.code(b);
-        !c.any && ![&c.items, &c.fields].into_iter().any(|c| self.any(c, &|t| way.contains(&t)))
+        self.c.any || self.any(&self.c.fields, &|t| way.contains(&t)) || self.any(&self.c.items, &|t| way.contains(&t) || *t == **row)
     }
     /// May they take away a `t`, or anything that has one in it? That may be gone then, though another place still has it.
-    fn takes(&self, p: &Prog, t: &Ty, b: &[Stmt]) -> bool {
+    fn takes(&self, p: &Prog, t: &Ty) -> bool {
         let of = HashSet::from([format!("{t:?}")]);
-        let c = self.code(b);
-        c.any || [&c.items, &c.fields, &c.vars].into_iter().any(|c| self.any(c, &|t| holds(p, t, &of)))
+        self.c.any || [&self.c.items, &self.c.fields, &self.c.vars].into_iter().any(|c| self.any(c, &|t| holds(p, t, &of)))
     }
 }
 /// May the control leave these statements before their end? `inner`: they are in a loop of their own, which `break` leaves.

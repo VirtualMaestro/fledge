@@ -124,6 +124,7 @@ Memory is given back by regions, never one value at a time:
     And its items may: a loop over it that pushes each to one other place, and then `w.later = []`. Up to that store nothing leaves
     the block, and no item goes away: no list of them, no item and no value with one in it is replaced or taken out. Or first
     `let old = w.later`, `w.later = []`, and then the loop: the last use of `old`, which is only read for numbers and texts before.
+    Arrays of this type have one place and no other name then, as for the items that `filter` leaves out (below).
   - "made by this run" is checked by address against the arena below the loop, so values made before the loop
     began, or by an earlier call, are never freed;
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
@@ -134,7 +135,8 @@ Memory is given back by regions, never one value at a time:
   it moves to the arena of the loop that called it. What such a store of a field or an array item replaces, and what
   `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function:
   nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
-  before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before.
+  before the call keeps every `Node`). When such a type is only that of the items that a `filter` leaves out there, the
+  function frees the old array and the items stay: see tests/memory/shared_in_caller.fdg. Not under `--hot`. Called from elsewhere, the function stores as before.
   A function that changes a text with an operator outside its loops (`all.log += line`, `all.names[k] += "x"` in a map)
   frees nothing this way.
   The function may have loops, and may call others that store into the same data (`step` goes through the units, and calls

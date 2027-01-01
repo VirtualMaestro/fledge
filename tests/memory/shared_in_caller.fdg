@@ -1,0 +1,35 @@
+// Two functions take the dead out of a list each, and the loop that calls them keeps one of each in a log now and then. So none of
+// them is freed (that is some 40 MB), but the arrays that the functions replace are.
+struct Unit { id: int, name: str }
+struct Spark { id: int, name: str }
+struct World { units: [Unit], sparks: [Spark], log: [Unit], lights: [Spark], n: int }
+
+fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}" }
+fn spark(i: int) -> Spark = Spark { id: i, name: $"spark {i}" }
+
+fn age(w: World, frame: int) {
+	w.units = filter(w.units, u => u.id+9>frame)
+}
+fn burn(w: World, frame: int) {
+	let left: [Spark] = []
+	for s in w.sparks {
+		if s.id+9>frame { push(left, s) }
+	}
+	w.sparks = left
+}
+
+fn main() {
+	let w = World { units: [], sparks: [], log: [], lights: [], n: 0 }
+	for frame in 0..600000 {
+		push(w.units, unit(frame))
+		push(w.sparks, spark(frame))
+		if frame%1000==0 {
+			push(w.log, w.units[0])
+			push(w.lights, w.sparks[0])
+		}
+		age(w, frame)
+		burn(w, frame)
+		w.n = (w.n+len(w.units)+len(w.sparks))%1000003
+	}
+	print(w.n, len(w.log), len(w.lights))
+}

@@ -1206,7 +1206,7 @@ pub fn c_str(s: &str) -> String {
 
 /// In C: may a store into the arena `t` that a function took from its caller free there? (`Keep::asks_leave`)
 fn leave(t: Target) -> &'static str {
-    if t == Target::Outer { "ksd" } else { "ks ? ksd : 1" }
+    if t == Target::Outer { "ksd" } else { "ks ? ksd : 2" }
 }
 
 impl<'a> C<'a> {
@@ -2313,7 +2313,7 @@ impl<'a> C<'a> {
     fn drop_rest(&mut self, s: &Stmt, keep: Option<Target>, old: &str, new: &str) {
         if let (Some(t), Some(d)) = (keep, self.keep.of_rest(s)) {
             let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
-            let leave = if self.keep.asks_leave(t) { leave(t) } else { "1".into() };
+            let leave = if self.keep.asks_leave(t) { leave(t) } else { "2".into() };
             self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_drop_rest({t}, {leave}, {old}, {new}, D); }}", d.join(", ")));
         }
     }
@@ -3335,10 +3335,11 @@ impl<'a> C<'a> {
                         self.line("tn_ks = ks; tn_ksd = 0;".into());
                     } else {
                         // the arena of the caller only when that one lets this function too
-                        let d = match (self.keep.lets_drop(e), t) {
-                            (false, _) => "0",
-                            (_, Target::Loop(_)) => "1",
-                            _ => leave(t),
+                        let d: String = match (self.keep.lets_drop(e), t) {
+                            (false, _) => "0".into(),
+                            (_, Target::Loop(_)) => if self.keep.keeps_rest(e) { "1" } else { "2" }.into(),
+                            _ if self.keep.keeps_rest(e) => format!("({}) != 0", leave(t)),
+                            _ => leave(t).into(),
                         };
                         self.line(format!("tn_ks = {t}; tn_ksd = {d};"));
                     }

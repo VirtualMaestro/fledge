@@ -1306,9 +1306,13 @@ impl<'a> G<'_, 'a> {
     fn lend(&mut self, e: &Expr, t: Target) {
         let sv = self.sv(t);
         match (self.keep.lets_drop(e), t) {
-            (true, Target::Loop(_)) => self.rt("tn_ks_set_d", &[sv]),
+            (true, Target::Loop(_)) if !self.keep.keeps_rest(e) => self.rt("tn_ks_set_d", &[sv]),
             (true, _) => {
-                let leave = self.leave(t);
+                let mut leave = if let Target::Loop(_) = t { self.int(1) } else { self.leave(t) };
+                if self.keep.keeps_rest(e) {
+                    let some = self.b.ins().icmp_imm(IntCC::NotEqual, leave, 0);
+                    leave = self.b.ins().uextend(I, some);
+                }
                 self.rt("tn_ks_pass", &[sv, leave])
             }
             _ => self.rt("tn_ks_set", &[sv]),
@@ -1341,7 +1345,7 @@ impl<'a> G<'_, 'a> {
     fn drop_rest(&mut self, s: &Stmt, keep: Option<Target>, old: Value, new: Value) {
         if let (Some(t), Some(d)) = (keep, self.keep.of_rest(s)) {
             let (d, sv) = (self.literal(Lit::Shape(shape_lit(d))), self.sv(t));
-            let leave = if self.keep.asks_leave(t) { self.leave(t) } else { self.int(1) };
+            let leave = if self.keep.asks_leave(t) { self.leave(t) } else { self.int(2) };
             self.rt("tn_drop_rest", &[sv, leave, old, new, d]);
         }
     }
@@ -1370,7 +1374,7 @@ impl<'a> G<'_, 'a> {
         if t == Target::Outer {
             return ksd;
         }
-        let (ks, own) = (self.b.use_var(self.ks.unwrap()), self.int(1));
+        let (ks, own) = (self.b.use_var(self.ks.unwrap()), self.int(2));
         self.b.ins().select(ks, ksd, own)
     }
     fn exit(&mut self, mark: Option<Value>, sv: Option<Value>) {
