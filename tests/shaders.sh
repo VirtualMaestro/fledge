@@ -711,6 +711,11 @@ for x in '1.0/0.0' 'sqrt(-1.0)' '1e38*10.0' 'float(int(id.x)/NONE)'; do
     case $out in *'"FDG0023","message":"`k`: a constant in `k_out[0] = '*) ;; *) fail "wgsl of $x: $out" ;; esac
     "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of $x"
 done
+# names of the program that are like made-up ones: in Metal, which only macOS compiles
+"$fledge" shader "$here/made_names.fdg" --target msl >"$dir/made.metal"
+for x in 'struct vs_in_own {' 'float(i), 1.0f), vs_in(q)' 'uint i_in_own \[\[vertex_id\]\]' 'float4(vs3_in.x, vs3_in.y' 'i < i_end2;'; do
+    grep -q "$x" "$dir/made.metal" || fail "msl of made_names.fdg: no $x"
+done
 # ray queries and mesh shaders: not in WGSL nor GLSL ES (FDG0023, naming the target)
 for t in wgsl:WGSL glsl:"GLSL ES"; do
     out=$("$fledge" shader "$here/rayquery.fdg" --target "${t%%:*}" 2>&1)
