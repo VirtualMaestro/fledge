@@ -1785,7 +1785,7 @@ TN_TLS(tn_side *, tn_sides, )
 TN_TLS(tn_side *, tn_ks, )
 #define tn_ks TN_TL(tn_ks)
 // Set with tn_ks when the keep loop lets the function free what its stores replace in that arena (own::Keep::dcalls):
-// nothing in the loop can hold such a value any more. Taken with tn_ks. 2: also the items that a refill leaves out (tn_drop_rest).
+// nothing in the loop can hold such a value any more. Taken with tn_ks. 2: also the items of an array (tn_drop_list, tn_drop_rest).
 TN_TLS(int64_t, tn_ksd, )
 #define tn_ksd TN_TL(tn_ksd)
 // Texts in blocks of their own (records with a size below 0) that this thread made since its outermost keep loop began:
@@ -5710,6 +5710,11 @@ TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
 }
 // a store in a function that took the arena ks of its caller replaces p there: freed when the caller let it (tn_ksd)
 TN void tn_drop_ks(tn_side *ks, int64_t ksd, void *p, const int32_t *d) { if (ksd && ks) tn_drop_in(ks, p, d); }
+// the same for an array of texts, arrays, maps, structs or enums: its items only with the leave 2
+TN void tn_drop_list(tn_side *ks, int64_t ksd, void *p, const int32_t *d) {
+    static const int32_t alone[] = { 0, 2, sizeof(void *), 0, -1 };
+    tn_drop_ks(ks, ksd, p, ksd < 2 ? alone : d);
+}
 // `x.items = filter(x.items, f)`: the items of a that b leaves out have no place any more. b has the others in the same order;
 // when it does not, f changed x.items meanwhile, and all stay. With d[0] b is a list that a loop over x.items filled (own.rs,
 // `Swaps::survivors`): nothing changed a then, and what else is in b is new.

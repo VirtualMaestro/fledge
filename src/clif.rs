@@ -53,7 +53,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_enter_ks", &[I, I, I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None), ("tn_map_del_drop", &[I, I, I, I, I], None), ("tn_map_put_ks", &[I, I, I, I, I, I], Some(I)), ("tn_map_del_ks", &[I, I, I, I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_keep_ks", &[I, I], Some(I)), ("tn_keep_made", &[I, I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
     ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_loop", &[], Some(I)), ("tn_objc_round", &[I, I], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_cb_hold", &[I, I], None), ("tn_cb_began", &[I], None), ("tn_keep_obj", &[I, I], Some(I)), ("tn_keep_handle", &[I, I], Some(I)),
-    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_ks_pass", &[I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_rest", &[I, I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
+    ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_ksd_take", &[], Some(I)), ("tn_ks_set_d", &[I], None), ("tn_ks_pass", &[I, I], None), ("tn_drop_ks", &[I, I, I, I], None), ("tn_drop_list", &[I, I, I, I], None), ("tn_drop_rest", &[I, I, I, I, I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_split_count", &[I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
     ("tn_del_in", &[], Some(I)), ("tn_del_out", &[I], None), ("tn_del_round", &[I], None), ("tn_del_new", &[I, I, I], Some(I)),
     ("tn_del", &[I, I, I, I], None), ("tn_del_all", &[I, I, I, I, I], None), ("tn_del_opt", &[I, I, I, I], None), ("tn_some", &[I, I, I], Some(I)),
     ("tn_del_arr", &[I, I, I, I], None), ("tn_del_map", &[I, I, I, I], None), ("tn_del_box", &[I, I], Some(I)), ("tn_del_boxes", &[I, I], Some(I)), ("tn_del_alive", &[I, I, I], None), ("tn_del_arr_new", &[I, I, I, I, I], Some(I)), ("tn_del_arr_fill", &[I, I, I, I, I], Some(I)), ("tn_del_map_new", &[I, I, I], Some(I)),
@@ -1310,7 +1310,7 @@ impl<'a> G<'_, 'a> {
             (true, _) => {
                 let mut leave = if let Target::Loop(_) = t { self.int(1) } else { self.leave(t) };
                 if self.keep.keeps_rest(e) {
-                    let some = self.b.ins().icmp_imm(IntCC::NotEqual, leave, 0);
+                    let some = self.b.ins().icmp_imm_s(IntCC::NotEqual, leave, 0);
                     leave = self.b.ins().uextend(I, some);
                 }
                 self.rt("tn_ks_pass", &[sv, leave])
@@ -1354,7 +1354,12 @@ impl<'a> G<'_, 'a> {
         if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
             let d = self.literal(Lit::Shape(shape_lit(d)));
             let sv = self.sv(t);
-            self.drop_at(t, sv, old, d);
+            if self.keep.asks_leave(t) && self.keep.of_list(s) {
+                let leave = self.leave(t);
+                self.rt("tn_drop_list", &[sv, leave, old, d]);
+            } else {
+                self.drop_at(t, sv, old, d);
+            }
         }
     }
     fn drop_at(&mut self, t: Target, sv: Value, old: Value, d: Value) {

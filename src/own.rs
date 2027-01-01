@@ -340,13 +340,16 @@ pub struct Keep {
     /// calls of `calls` whose function may free what it replaces in the arena it gets (`kdrops`): the caller lets it
     /// (`tn_ksd`), as nothing in the loop can still hold such a value
     pub dcalls: HashSet<*const Expr>,
-    /// those of them whose function must leave the items where they are that its refills leave out (`krest`)
+    /// those of them whose function must leave the items of the arrays that it replaces (`krest`)
     rcalls: HashSet<*const Expr>,
     /// in a function that takes the caller's arena: the types of what its stores there free when the caller lets it
     /// (`tn_drop_ks`); empty when it frees nothing
     pub kdrops: HashSet<String>,
-    /// and those of the items only that its refills leave out (`rest`)
+    /// and those of the items only of the arrays (`lists`, `rest`)
     krest: HashSet<String>,
+    /// the stores of `drops` there that replace an array of texts, arrays, maps, structs or enums: its items are freed only when the
+    /// caller lets that too (`tn_drop_list`)
+    lists: HashSet<*const Stmt>,
     /// and the types of the structs, arrays and maps that those values are in
     kinto: Vec<Ty>,
     /// the stores, pushes and calls that the backend asked for (`Keep::check`)
@@ -482,7 +485,11 @@ impl Keep {
     pub fn lets_drop(&self, e: &Expr) -> bool {
         self.dcalls.contains(&(e as *const Expr))
     }
-    /// And must the items that it leaves out in a refill stay?
+    /// Are the items of the array that this store replaces freed only with more leave than the array?
+    pub fn of_list(&self, s: &Stmt) -> bool {
+        self.lists.contains(&(s as *const Stmt))
+    }
+    /// And must the items of the arrays that it replaces stay?
     pub fn keeps_rest(&self, e: &Expr) -> bool {
         self.rcalls.contains(&(e as *const Expr))
     }
@@ -1614,15 +1621,18 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
     let looped = |t: Option<&Target>| matches!(t, Some(Target::OuterOr(_)));
     let swaps = Swaps::new(p, w.facts.values(), &p.funcs[w.me]);
     let stores = w.sites.iter().filter(|s| looped(k.stores.get(&s.stmt)) && k.drops.contains_key(&s.stmt)).filter_map(|s| match s.place {
-        Some((Expr { k: EK::Field(x, ..) | EK::Index(x, _), .. }, _)) => Some((&**x, p.place(s.place?.0), false, swaps.alone.contains(&s.stmt) || k.rest.contains_key(&s.stmt))),
+        Some((Expr { k: EK::Field(x, ..) | EK::Index(x, _), .. }, _)) => Some((&**x, p.place(s.place?.0), false, Some(s.stmt))),
         _ => None,
     });
+    // an array of texts, arrays, maps, structs or enums goes also where its items must stay
+    let of_items = |t: &Ty| matches!(t, Ty::Arr(row) if !gone(p, row, shared).is_empty());
+    let mut lists = vec![];
     let conditional = |s: &Site| w.conditional.get(&(s.value as *const Expr)).and_then(|(b, _)| k.discard.get(b)).map(|d| &d.1);
     let takes = w.takes.iter().filter(|s| looped(k.outs.get(&(s.value as *const Expr)).map(|o| &o.0).or_else(|| conditional(s)))).filter_map(|s| {
         let (ty, key) = taken(s.value)?;
-        Some((s.into?, ty, key, false))
+        Some((s.into?, ty, key, None))
     });
-    for (x, ty, key, list) in stores.chain(takes) {
+    for (x, ty, key, store) in stores.chain(takes) {
         let mut out = gone(p, ty, shared);
         if key {
             out.insert(format!("{:?}", Ty::Str));
@@ -1630,7 +1640,8 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
         if !from.only_place(x, &out, &before) {
             return false;
         }
-        if list {
+        if let Some(stmt) = store.filter(|_| of_items(ty)) {
+            lists.push(stmt);
             types.extend(gone(p, ty, &without_items(ty, shared)));
             rest.extend(out);
         } else {
@@ -1655,16 +1666,16 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
         k.kinto.push(x.ty.clone());
         let row = refill(p, w.facts, site);
         let alone = swaps.alone.contains(&site.stmt);
-        if alone || row.is_some() {
-            k.kdrops.extend(gone(p, p.place(l), &without_items(p.place(l), shared)));
-        } else {
-            k.kdrops.extend(s.at.into_keys());
-        }
+        k.kdrops.extend(gone(p, p.place(l), &without_items(p.place(l), shared)));
         if alone {
             drops.push((site.stmt, outer_only(p, p.place(l), shared)));
             continue;
         }
         let Some(row) = row else {
+            if of_items(p.place(l)) {
+                lists.push(site.stmt);
+                k.krest.extend(s.at.into_keys());
+            }
             drops.push((site.stmt, s.v));
             continue;
         };
@@ -1676,6 +1687,7 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
         drops.push((site.stmt, sh));
     }
     k.drops.extend(drops);
+    k.lists.extend(lists);
     // what `pop` and `remove` take out of an array there, when it is not stored again (`moves`), and what a
     // `remove(m, k)` of its own statement takes out of a map, with its text key
     let mut moved = swaps.pops;

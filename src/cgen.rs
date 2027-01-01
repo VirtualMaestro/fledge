@@ -2323,7 +2323,7 @@ impl<'a> C<'a> {
             let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
             let call = match t {
                 // in a function that took the caller's arena: only when the caller lets it
-                t if self.keep.asks_leave(t) => format!("tn_drop_ks({t}, {}, (void *)({old}), D)", leave(t)),
+                t if self.keep.asks_leave(t) => format!("{}({t}, {}, (void *)({old}), D)", if self.keep.of_list(s) { "tn_drop_list" } else { "tn_drop_ks" }, leave(t)),
                 _ => format!("tn_drop_in({t}, (void *)({old}), D)"),
             };
             self.line(format!("{{ static const int32_t D[] = {{ {} }}; {call}; }}", d.join(", ")));
