@@ -1760,7 +1760,7 @@ impl<'a> C<'a> {
         let mut it = b.iter();
         while let Some(s) = it.next() {
             if let Some((map, read)) = it.as_slice().first().and_then(|next| guarded_read(s, next)) {
-                if !self.keep.discard.contains_key(&(s as *const Stmt)) {
+                if !self.keep.skips(s) {
                     self.n += 1;
                     self.line(format!("void *hit{} = 0;", self.n));
                     let old = self.probe.replace((map, read, self.n));
@@ -2211,7 +2211,7 @@ impl<'a> C<'a> {
         }
         b.iter().all(|s| {
             let at = s as *const Stmt;
-            if self.keep.discard.contains_key(&at) || self.keep.drops.contains_key(&at) { return false; }
+            if self.keep.skips(s) || self.keep.drops.contains_key(&at) { return false; }
             match (&s.k, self.keep.stores.get(&at)) {
                 (SK::If(c, x, y), None) => reads(c) && self.no_round_data(x) && self.no_round_data(y),
                 (SK::Let(.., r, _) | SK::Assign(Expr { k: EK::Var(..), .. }, None, r), None) => reads(r),
@@ -2338,7 +2338,17 @@ impl<'a> C<'a> {
     }
     /// Before a store that frees what it replaces (own.rs): frees `old`
     fn drop_old(&mut self, s: &Stmt, keep: Option<Target>, old: &str) {
-        if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
+        let d = self.keep.of_drop(s).map(|d| d.to_vec());
+        self.drop_as(keep, d.as_deref(), old);
+    }
+    /// What a branch of an `if` gives up (`Keep::discard`)
+    fn skip(&mut self, s: &Stmt, yes: bool) {
+        for (v, t, shape) in self.keep.of_skip(s, yes).to_vec() {
+            self.drop_as(Some(t), Some(&shape), &format!("v{v}"));
+        }
+    }
+    fn drop_as(&mut self, keep: Option<Target>, shape: Option<&[i32]>, old: &str) {
+        if let (Some(t), Some(d)) = (keep, shape) {
             let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
             let call = match t {
                 // in a function that took the caller's arena: only when the caller lets it
@@ -2403,11 +2413,10 @@ impl<'a> C<'a> {
             match &s.k {
                 SK::If(c, a, _) => {
                     self.test(c, a);
+                    self.skip(s, true);
                     self.block(a);
                     self.line(format!("goto past{n}; }}"));
-                    if let Some((v, t)) = self.keep.of_skip(s) {
-                        self.drop_old(s, Some(t), &format!("v{v}"));
-                    }
+                    self.skip(s, false);
                 }
                 SK::Match(m) => self.matching(m, "", Some(n)),
                 _ => unreachable!(),
@@ -2646,13 +2655,11 @@ impl<'a> C<'a> {
             }
             SK::If(c, a, b) => {
                 self.test(c, a);
+                self.skip(s, true);
                 self.block(a);
-                if let Some((v, t)) = self.keep.of_skip(s) {
+                if !b.is_empty() || !self.keep.of_skip(s, false).is_empty() {
                     self.line("} else {".into());
-                    self.drop_old(s, Some(t), &format!("v{v}"));
-                    self.block(b);
-                } else if !b.is_empty() {
-                    self.line("} else {".into());
+                    self.skip(s, false);
                     self.block(b);
                 }
                 self.line("}".into());
