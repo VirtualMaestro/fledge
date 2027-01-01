@@ -649,6 +649,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, what: For) -> (Keep, Ha
         !w.twice.contains(&v) && w.names.iter().any(|x| from(&x)) && after(&f.body, v, unsafe { &*s }, false) == Some(true) && only_used(&f.body, v, &[s], &facts.values, false)
     }).map(|(e, v, _)| (e, v)).collect();
     w.moved = w.sites.iter().filter(|s| s.call.is_none() && !w.born.iter().any(|v| stores(s.value, *v)) && ends(p, &facts.values, f, s.value)).map(|s| s.value as *const Expr).collect();
+    w.moved.extend(Swaps::new(p, facts.values(), f).born);
     if takes {
         let older = Older::new(p, f, facts.values(), &facts.finds);
         let sites = w.sites.iter().filter(|s| s.call.is_none() && !w.within.contains_key(&s.stmt) && var(s.value).is_none_or(|v| !w.born.contains(&v)));
@@ -809,7 +810,7 @@ pub fn dyn_ok(p: &Prog, f: &Func, own: &Ids, values: &Vals, finds: &[Option<Find
         let born = root(place).is_some_and(|v| tops.contains(&v));
         let mine = !born && (*whole || var(place).is_some_and(|v| own.contains(&v)) || young(place));
         // a value that a call made new (`made`), or a variable that ends here, moves to the caller's arena (tn_keep_made)
-        let ok = |e: &Expr| strict(e, values) || within.contains_key(&(*s as *const Stmt)) || ends(p, values, f, e) || new_value(p, values, e, 0) && movable(p, values, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
+        let ok = |e: &Expr| strict(e, values) || swaps.born.contains(&(e as *const Expr)) || within.contains_key(&(*s as *const Stmt)) || ends(p, values, f, e) || new_value(p, values, e, 0) && movable(p, values, &e.ty) || var(e).is_some_and(|v| tops.contains(&v));
         if mine {
             return true;
         }
@@ -2618,6 +2619,8 @@ struct Swaps {
     left: HashMap<*const Expr, *const Stmt>,
     /// these stores
     refills: HashSet<*const Stmt>,
+    /// `push(w.a, x)` in a loop over an array that is new and ends there (`born_lists`): x is new, and moves
+    born: HashSet<*const Expr>,
 }
 impl Swaps {
     fn new(p: &Prog, values: &Vals, f: &Func) -> Self {
@@ -2644,8 +2647,45 @@ impl Swaps {
             reads(b, &mut uses);
             out.emptied(p, changes, &uses, b, &set);
             out.survivors(changes, &uses, b, &set);
+            out.born_lists(p, values, f, b, &set);
         }
         out
+    }
+    /// `for d in drops(i) { push(g.floor, d) }`, also with `let out = drops(i)` before it: the array and its items are new, nothing
+    /// else has them and nothing uses the array after the loop. So an item that the body pushes once has one place.
+    fn born_lists(&mut self, p: &Prog, values: &Vals, f: &Func, b: &[Stmt], set: &HashSet<usize>) {
+        for s in b {
+            blocks(s).into_iter().for_each(|x| self.born_lists(p, values, f, x, set));
+            let SK::Each(_, _, a, body, x) = &s.k else { continue };
+            if !matches!(&a.ty, Ty::Arr(t) if matches!(**t, Ty::Arr(_) | Ty::Struct(_) | Ty::Enum(_, 0))) || !movable(p, values, &a.ty) {
+                continue;
+            }
+            let Some((_, out)) = items(s, None, set) else { continue };
+            let gone = match var(a) {
+                Some(v) => {
+                    let mut n = HashMap::new();
+                    reads(body, &mut n);
+                    !n.contains_key(&v) && !set.contains(&v) && after(&f.body, v, s, false) == Some(true) && alone(p, values, f, v, &[s as *const Stmt], 0)
+                }
+                None => parts_new(p, values, f, a, 0),
+            };
+            // the push is the last use of the item, and no part of it has a name
+            let mut at = vec![];
+            fn find<'a>(b: &'a [Stmt], out: &[&Expr], at: &mut Vec<&'a Stmt>) {
+                for s in b {
+                    if matches!(&s.k, SK::Expr(e) if pushed(e).is_some_and(|(_, x)| out.iter().any(|o| std::ptr::eq(*o, x)))) {
+                        at.push(s);
+                    }
+                    blocks(s).into_iter().for_each(|b| find(b, out, at));
+                }
+            }
+            find(body, &out, &mut at);
+            let ends: Vec<*const Stmt> = at.iter().map(|s| *s as *const Stmt).collect();
+            if gone && at.iter().all(|s| after(body, *x, s, true) == Some(true)) && only_used(body, *x, &ends, values, false) {
+                self.moved.extend(out.iter().map(|x| *x as *const Expr));
+                self.born.extend(out.into_iter().map(|x| x as *const Expr));
+            }
+        }
     }
     /// `w.later = []` after all items went elsewhere: `for e in w.later { push(w.now, e) }`, `w.later = []`. Or first
     /// `let old = w.later`, `w.later = []`, and then the loop over `old`, its last use. The store frees the array alone (`alone`),
@@ -4169,6 +4209,8 @@ fn only_used(b: &[Stmt], v: usize, at: &[*const Stmt], values: &Vals, older: boo
                 _ => true,
             },
             SK::Let(..) if here(s) => true, // `moves_out` and `born` ask the same of it
+            // a loop over v, whose items move (`born_lists`)
+            SK::Each(_, _, a, ..) if here(s) => var(a) == Some(v),
             _ if here(s) => false,
             // plain items and texts are read out of the data
             SK::Each(_, _, a, ..) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if older || **t == Ty::Str || plain(t, values)) && inside(a, v, at, values, older),

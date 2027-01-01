@@ -1,0 +1,142 @@
+// A function gives back a list of new items, and a loop puts them into older data: `for d in drops(i) { push(w.floor, d) }`.
+// Each function here has something in it that gives an item a second place or a name, or a list that is not new.
+// Each has units of a type of its own (`T`): nothing of a type is freed when any function of the program gives it a second place.
+struct Unit[T] { id: int, name: str, tags: [int], marks: [T] }
+struct World[T] { a: [Unit[T]], b: [Unit[T]], tags: [[int]], cur: Unit[T], h: int }
+
+fn unit[T](i: int) -> Unit[T] = Unit[T] { id: i, name: $"unit {i}", tags: [i, i*3], marks: [] }
+fn hash[T](u: Unit[T]) -> int = (u.id*31+len(u.name)*7+u.tags[1])%1000003
+fn sum_of[T](list: [Unit[T]]) -> int {
+	var h = len(list)
+	for u in list { h = (h*31+hash(u))%1000003 }
+	return h
+}
+fn some_new[T](i: int) -> [Unit[T]] {
+	let out: [Unit[T]] = []
+	for k in 0..i%3+1 { push(out, unit[T](i+k)) }
+	return out
+}
+// empties a list and takes the memory of what was freed
+fn lose[T](w: World[T], i: int) {
+	w.a = []
+	for k in 0..6 { w.cur = unit[T](700+k+i) }
+}
+
+fn plain[T](w: World[T], i: int) -> int {
+	for u in some_new[T](i) { push(w.a, u) }
+	let n = sum_of(w.a)
+	if i%4==3 { lose(w, i) }
+	return n
+}
+fn twice[T](w: World[T], i: int) -> int {
+	for u in some_new[T](i) {
+		push(w.a, u)
+		push(w.b, u)
+	}
+	lose(w, i)
+	return sum_of(w.b)
+}
+fn read_after[T](w: World[T], i: int) -> int {
+	let list = some_new[T](i)
+	for u in list { push(w.a, u) }
+	lose(w, i)
+	return sum_of(list)
+}
+fn read_in_loop[T](w: World[T], i: int) -> int {
+	let list = some_new[T](i+2)
+	var n = 0
+	for u in list {
+		push(w.a, u)
+		if u.id%2==0 { lose(w, i) }
+		n = (n*31+hash(list[0]))%1000003
+	}
+	return n
+}
+fn item_after[T](w: World[T], i: int) -> int {
+	var n = 0
+	for u in some_new[T](i) {
+		push(w.a, u)
+		lose(w, i)
+		n = (n*31+hash(u))%1000003
+	}
+	return n
+}
+fn part[T](w: World[T], i: int) -> int {
+	for u in some_new[T](i) {
+		push(w.tags, u.tags)
+		push(w.a, u)
+	}
+	lose(w, i)
+	var n = 0
+	for t in w.tags { n = (n*31+t[0]+t[1]*7)%1000003 }
+	if len(w.tags)>9 { w.tags = [] }
+	return n
+}
+fn in_it_twice[T](i: int) -> [Unit[T]] {
+	let one = unit[T](i)
+	return [one, one]
+}
+fn same_item[T](w: World[T], i: int) -> int {
+	for u in in_it_twice[T](i) {
+		if len(w.a)==0 { push(w.a, u) } else { push(w.b, u) }
+	}
+	lose(w, i)
+	return sum_of(w.b)
+}
+fn with_old[T](w: World[T], i: int) -> [Unit[T]] {
+	let out = some_new[T](i)
+	push(out, w.b[0])
+	return out
+}
+fn older_item[T](w: World[T], i: int) -> int {
+	push(w.b, unit[T](i))
+	for u in with_old(w, i) { push(w.a, u) }
+	lose(w, i)
+	return sum_of(w.b)
+}
+fn kept_list[T](w: World[T], i: int) -> [Unit[T]] {
+	let out = some_new[T](i)
+	w.b = out
+	return out
+}
+fn older_list[T](w: World[T], i: int) -> int {
+	for u in kept_list(w, i) { push(w.a, u) }
+	lose(w, i)
+	return sum_of(w.b)
+}
+
+fn world[T]() -> World[T] = World[T] { a: [], b: [], tags: [], cur: unit[T](1), h: 0 }
+fn done[T](w: World[T], n: int) {
+	w.h = (w.h*31+n)%1000003
+	if len(w.b)>7 { w.b = [] }
+}
+
+fn main() {
+	let a = world[int]()
+	for i in 0..60 { done(a, plain(a, i)) }
+	print("plain", a.h)
+	let b = world[str]()
+	for i in 0..60 { done(b, twice(b, i)) }
+	print("twice", b.h)
+	let c = world[bool]()
+	for i in 0..60 { done(c, read_after(c, i)) }
+	print("read_after", c.h)
+	let d = world[f64]()
+	for i in 0..60 { done(d, read_in_loop(d, i)) }
+	print("read_in_loop", d.h)
+	let e = world[u8]()
+	for i in 0..60 { done(e, item_after(e, i)) }
+	print("item_after", e.h)
+	let f = world[i16]()
+	for i in 0..60 { done(f, part(f, i)) }
+	print("part", f.h)
+	let g = world[long]()
+	for i in 0..60 { done(g, same_item(g, i)) }
+	print("same_item", g.h)
+	let h = world[[int]]()
+	for i in 0..60 { done(h, older_item(h, i)) }
+	print("older_item", h.h)
+	let k = world[[str]]()
+	for i in 0..60 { done(k, older_list(k, i)) }
+	print("older_list", k.h)
+}

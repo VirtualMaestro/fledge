@@ -209,6 +209,10 @@ Memory is given back by regions, never one value at a time:
     a function it calls uses, and no C function can give it data of a type in the result, and no two parts of the result
     have the same type, unless they are texts or plain values.
 
+A loop over a list of that kind moves its items: `for d in drops(i) { push(g.floor, d) }`, also with `let out = drops(i)`
+before it and with an `if` around the push. Each item goes to one place at most, the push is its last use, no part of it is
+stored elsewhere, and nothing uses the list in the loop or after it. See tests/memory/spawned_lists.fdg.
+
 For a shallow `copy(grid)`, `filter` or part of an older array of arrays, structs, enums or options, the outer array alone
 can move. Its items are shared. Replacing the outer array reclaims its own storage, while replacements of
 individual items of this type keep the items alive.

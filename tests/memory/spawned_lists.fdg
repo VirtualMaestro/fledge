@@ -1,0 +1,38 @@
+// A call gives back a list of new items, and a loop puts them into the lists of a game: flat in memory. The items move, and the
+// list that they came in is gone with the frame.
+struct Drop { at: int, name: str }
+struct Coin { at: int, name: str }
+struct Foe { at: int, path: [int] }
+struct Game { drops: [Drop], coins: [Coin], foes: [Foe], n: int }
+
+fn drops_of(frame: int) -> [Drop] {
+	let out: [Drop] = []
+	for k in 0..frame%3 { push(out, Drop { at: frame+k, name: $"drop {frame}" }) }
+	return out
+}
+fn coins_of(frame: int) -> [Coin] = [Coin { at: frame, name: $"coin {frame}" }, Coin { at: frame+1, name: "gold" }]
+
+fn step(g: Game, frame: int) {
+	for d in drops_of(frame) { push(g.drops, d) }
+	if len(g.drops)>12 { g.drops = [] }
+	// with a name, and only some of them
+	let coins = coins_of(frame)
+	for c in coins {
+		if c.at%2==0 { push(g.coins, c) }
+	}
+	if len(g.coins)>12 { g.coins = [] }
+	// made in the function itself
+	let wave: [Foe] = []
+	for k in 0..3 { push(wave, Foe { at: frame+k, path: range(0, 9) }) }
+	for f in wave { push(g.foes, f) }
+	g.foes = filter(g.foes, f => f.at+4>frame)
+}
+
+fn main() {
+	let g = Game { drops: [], coins: [], foes: [], n: 0 }
+	for frame in 0..600000 {
+		step(g, frame)
+		g.n = (g.n+len(g.drops)+len(g.coins)*3+len(g.foes)*5)%1000003
+	}
+	print(g.n)
+}
