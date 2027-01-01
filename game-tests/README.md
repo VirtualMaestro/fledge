@@ -366,3 +366,5 @@ difference. With all checks of `src/hot.rs` off, 8 of 400 programs crash or diff
 rounds. On main b7e8913a: gametree (15 KB a move and more), sweep, bvh.rebuild, cells, rtree, unwrap, regions.
 
 `strides.py` compares `build` and `build --release` on random loops over arrays (loops without index checks, main b7e8913a).
+- `tests_release.py FLEDGE FILE...`: the tests of files as release builds through C; `fledge test` has no such mode. All
+  files of `packages/`: 86 files with 258 tests, half a minute, all right.
