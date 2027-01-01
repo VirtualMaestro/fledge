@@ -582,6 +582,32 @@ fn k(@builtin(global_invocation_id) id: uvec3, @workgroup(4) items: [Item], out:
     out[0] = items[0].at
 }
 F
+expect FDG0015 'no type for the field `xs` of type `[int]`' <<'F'
+struct Item { xs: [int] }
+@compute(4)
+fn k(@builtin(local_invocation_index) i: int, @workgroup(4) items: [Item], out: [int]) { out[i] = 1 }
+F
+expect FDG0013 "an enum cannot run on the GPU" <<'F'
+enum Kind { Wood, Metal }
+const USUAL = Kind.Wood
+const HERE = USUAL
+@compute(4)
+fn k(@builtin(local_invocation_index) i: int, out: [int]) {
+    let q = HERE
+    out[i] = 1
+}
+F
+expect FDG0013 "a str cannot run on the GPU" <<'F'
+const A = "a"
+const AB = A+"b"
+@compute(4)
+fn k(@builtin(local_invocation_index) i: int, out: [int]) {
+    let q = AB
+    out[i] = 1
+}
+F
+printf 'struct Pair[T] {\n\ta: T\n\tb: T\n}\nstruct Item {\n\tp: Pair[int]\n\tn: i32\n}\nconst TWO = 1+1\n@compute(4)\nfn k(@builtin(local_invocation_index) i: int, @workgroup(4) items: [Item], out: [int]) {\n\titems[i].p.a = i\n\tout[i] = items[i].p.a+TWO\n}\n' > "$dir/pair.fdg"
+for t in msl wgsl hlsl glsl; do "$fledge" shader "$dir/pair.fdg" --target $t > "$dir/log" && ! grep -q void.p "$dir/log" || fail "$t of a generic struct in a workgroup struct: $(head -c 300 "$dir/log")"; done
 expect FDG0014 'field `n`: `i32` cannot be in a GPU buffer' <<'F'
 struct Item { n: i32 }
 @compute(64)

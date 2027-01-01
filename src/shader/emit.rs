@@ -220,8 +220,8 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     let n = a.args.first().and_then(|x| x.parse::<u32>().ok()).filter(|n| (1..=65536).contains(n));
                     match (n, &g) {
                         (Some(n), G::Buf(t)) if stage == Stage::Compute => {
-                            if let Some(f) = cpu_field(p, structs, t) {
-                                bad = Some(e15(*sp, format!("`{name}`: a GPU has no type for the field {f}")));
+                            if let Some((at, f)) = cpu_field(p, structs, t, 0) {
+                                bad = Some(e15(at, format!("a GPU has no type for the field {f}, and it is in the workgroup array `{name}`")));
                                 break;
                             }
                             PKind::Workgroup(n)
@@ -3053,13 +3053,24 @@ fn mesh_sizes(en: &Entry) -> (u32, u32) {
 }
 
 /// A field of the struct `g`, or of one in it, that no GPU has a type for: a text, an array, a map, an enum, `T?`.
-fn cpu_field(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G) -> Option<String> {
+fn cpu_field(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, g: &G, deep: usize) -> Option<(Span, String)> {
+    use crate::ast::TyEx;
+    fn lacks(p: &Prog, t: &TyEx) -> bool {
+        match t {
+            // a synonym such as i32, or a name that the checker reports
+            TyEx::Name(n, _) => n == "str" || p.enums.iter().any(|e| e.name == n.rsplit('.').next().unwrap()),
+            TyEx::Gen(_, _, a) => a.iter().any(|t| lacks(p, t)),
+            _ => true,
+        }
+    }
     let G::St(n) = g else { return None };
-    let s = p.structs.iter().find(|s| s.name == *n)?;
-    s.fields.iter().zip(structs.get(n)?).find_map(|(f, (_, g))| match &f.2 {
-        _ if *g != G::Other => cpu_field(p, structs, g),
-        crate::ast::TyEx::Name(n, _) if n != "str" && !p.enums.iter().any(|e| e.name == n.rsplit('.').next().unwrap()) => None,
-        t => Some(format!("`{}` of type `{}`", f.0, crate::parser::show_ty(t))),
+    let s = p.structs.iter().find(|s| s.name == *n).filter(|_| deep < 50)?; // a struct in itself is FDG0013
+    s.fields.iter().zip(structs.get(n)?).find_map(|(f, (_, g))| match g {
+        G::V(..) | G::M(_) => None,
+        G::St(_) => cpu_field(p, structs, g, deep + 1),
+        G::Arr(t, _) => cpu_field(p, structs, t, deep + 1),
+        G::Other if !lacks(p, &f.2) => None,
+        _ => Some((f.1, format!("`{}` of type `{}`", f.0, crate::parser::show_ty(&f.2)))),
     })
 }
 
