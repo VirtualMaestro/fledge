@@ -16,7 +16,7 @@ fn hash(x: int) -> u32 {
 @compute(1)
 fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u32]) {
 	let i = int(id.x)
-	let at = i*45
+	let at = i*47
 	let k = xs[i]
 	let u = us[i]
 	if u==NONE {
@@ -82,6 +82,9 @@ fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u
 	out[at+42] = min(u, (NONE<<(k&15))+(PRIME+NONE))
 	out[at+43] = max((k>>1)^u%255, k|u|3000000000*-5)
 	out[at+44] = ~u+-LOW
+	// the smallest int is one in Metal too
+	out[at+45] = u32(max(k, -2147483648)>>3)
+	out[at+46] = u32(float(-2147483648<<1)==0.0)
 	if i>=0 {
 		let big = 7
 		out[at+23] = u^big
@@ -91,7 +94,7 @@ fn large(@builtin(global_invocation_id) id: uvec3, xs: [int], us: [u32], out: [u
 fn main() {
 	let xs = [7, -7, 0, -1, -1000, 268435455, -268435455, 65536]
 	let us: [u32] = [0, 1, 4294967295, 2147483648, 77, 4294967294, 3000000019, 9]
-	let out: [u32] = array(360, 0)
+	let out: [u32] = array(376, 0)
 	for i in 0..8 { large(uvec3(u32(i), 0, 0), xs, us, out) }
 	for x in out { print(x) }
 }

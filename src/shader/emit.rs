@@ -2240,6 +2240,9 @@ impl E<'_> {
                     } else {
                         s
                     }
+                } else if m && *v == i32::MIN as i128 {
+                    // 2147483648 alone is a long of MSL
+                    format!("({} - 1)", v + 1)
                 } else if *v < 0 {
                     format!("({v})")
                 } else {
@@ -2666,7 +2669,7 @@ impl E<'_> {
     fn neg(&self, g: &G, x: &str) -> String {
         match g {
             G::V(S::U | S::Q, _) if !self.msl() => format!("({}() - {x})", self.g(g)),
-            G::V(S::L, 1) => format!("long(-ulong({}))", strip(x)),
+            G::V(S::L, 1) if self.msl() => format!("long(-ulong({}))", strip(x)),
             // `--21u` is no expression of MSL
             _ if x.starts_with('-') => format!("(-({x}))"),
             _ => format!("(-{x})"),
