@@ -2789,7 +2789,9 @@ impl<'a> Walk<'a> {
         // only when the new value takes memory: a loop that moves values around (`a[i] = a[j]`) frees nothing
         let makes = |s: &Site| s.around.contains(&l) && s.call.is_none() && !self.round(s, l) && (self.facts.expr(s.value).makes || self.moved.contains(&(s.value as *const Expr)) || self.born.iter().any(|v| stores(s.value, *v)));
         self.sites.iter().any(|s| s.once.is_none() && s.place.is_some_and(|(p, op)| replaced(self.p, p, op, s.text)) && makes(s))
-            || self.takes.iter().any(|s| s.around.contains(&l) && taken(s.value).is_some_and(|(t, key)| key || !scalar(t))) && self.sites.iter().any(makes)
+            || self.sites.iter().any(makes) && (self.takes.iter().any(|s| s.around.contains(&l) && taken(s.value).is_some_and(|(t, key)| key || !scalar(t)))
+                // a function that the loop calls takes it out
+                || self.sites.iter().any(|s| s.around.contains(&l) && s.call.is_some() && matches!(&s.value.k, EK::Call(_, _, _, Callee::User(g)) if self.facts.removes[*g])))
     }
     /// Does a round make something that it does not keep? Else a keep loop would only cost time.
     fn waste(&self, l: *const Stmt, cond: Option<&Expr>, body: &[Stmt]) -> bool {

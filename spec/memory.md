@@ -128,7 +128,7 @@ Memory is given back by regions, never one value at a time:
   does, frees what it takes out in the same way. It may give that back (`return remove(w.queue, 0)`): the value stays until
   the next round of the loop, or longer when the loop stores it. A function that stores and calls such a one still frees
   what it replaces when a value of the type that the other takes out may have a second place. See
-  tests/memory/removing_functions.fdg and removing_levels.fdg.
+  tests/memory/removing_functions.fdg, removing_only.fdg and removing_levels.fdg.
   The function may have loops, and may call others that store into the same data (`step` goes through the units, and calls
   `think` for each). It passes the leave on, but not where the calls go round in a circle. What its own loop made in this
   call is freed at the next round of that loop, what was there before at the next round of the caller's loop, which may
