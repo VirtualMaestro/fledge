@@ -33,9 +33,9 @@ Peak memory of the C host after 100,000 and after 400,000 resumes:
 
 So about 41 bytes stay per frame for one unit with a path of 8 numbers. With 100 such units at 60 frames a second that is close to 0.9 GB an hour, and with longer paths more.
 
-It is the same with `fledge run --interpret`: as soon as the loop does anything besides the one store, every list, map and struct that it replaces stays. `g.a = make(i)` alone in the loop is flat; with `n += len(g.a)` after it, it grows by 0.5 KB per round for 40 numbers. tests/growth.py doesn't see it, as its loops for a field have only the store.
+It is the same with `fledge run --interpret`: what a loop replaces in older data stays, except in a few simple loops. With `fn make(i: int) -> [int] = array(40, i)` and only `g.a = make(i)` in the loop, the peak is 22 MB after 50,000 rounds and 49 MB after 200,000. spec/memory.md says this for texts ("`run --interpret` keeps the texts that a loop replaces in older data, except in a few simple loops"), not for lists, maps and structs.
 
-spec/streams.md says it in half a sentence ("With `--interpret`, a loop that keeps anything keeps every item"), and spec/concurrency.md for `parallel for`. "Replaced values" in spec/memory.md and "Coroutines" in spec/embedding.md don't, and there it matters most: short calls free everything at their end, but a coroutine lives as long as the level, and the interpreter is what a host gets when it doesn't ask for machine code. On systems that allow no code made at run time it is the only way.
+spec/streams.md says it in half a sentence ("With `--interpret`, a loop that keeps anything keeps every item"), and spec/concurrency.md for `parallel for`. "Coroutines" in spec/embedding.md doesn't say it at all, and there it matters most: short calls free everything at their end, but a coroutine lives as long as the level, and the interpreter is what a host gets when it doesn't ask for machine code. On systems that allow no code made at run time it is the only way.
 
 Two questions:
 
