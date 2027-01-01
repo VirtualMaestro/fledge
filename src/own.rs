@@ -3428,6 +3428,10 @@ fn used_there(p: &Prog, values: &Vals, b: &[Stmt], v: usize, at: *const Stmt, fi
 fn has_store(b: &[Stmt], at: &[*const Stmt]) -> bool {
     b.iter().any(|s| !matches!(s.k, SK::Return(_)) && at.iter().any(|x| std::ptr::eq(s, *x)) || blocks(s).into_iter().any(|b| has_store(b, at)))
 }
+/// Is v a variable of a pattern of this statement, `x` in `if let x = f(a) { .. }`?
+fn binds(s: &Stmt, v: usize) -> bool {
+    match_of(s).is_some_and(|m| m.arms.iter().any(|a| a.binds.iter().any(|b| b.1 == v)))
+}
 /// Is variable v not named in a block?
 fn unused(b: &[Stmt], v: usize) -> bool {
     let mut n = HashMap::new();
@@ -3471,7 +3475,7 @@ fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool, on: &mut Vec<usize
             let (ok, w) = rest(&b[i + 1..], v, on, Ways::default());
             return Some((declared && ok, w));
         }
-        if let Some((ok, w)) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared, on)) {
+        if let Some((ok, w)) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared || binds(s, v), on)) {
             if !declared || !ok {
                 return Some((ok, w)); // v ends in there
             }
@@ -3524,18 +3528,21 @@ fn rest(b: &[Stmt], v: usize, on: &mut Vec<usize>, mut left: Ways) -> (bool, Way
 /// Has the value of variable `v` of `f` no other name and no part that something else has, up to the statements `at`, which
 /// store or return it? Its only `let` makes it, only new values go into it, and it is used only as `only_used` says.
 fn alone(p: &Prog, values: &Vals, f: &Func, v: usize, at: &[*const Stmt], depth: usize) -> bool {
-    fn lets<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<&'a Expr>) {
+    fn lets<'a>(b: &'a [Stmt], v: usize, out: &mut Vec<(&'a Expr, bool)>) {
         for s in b {
             if let SK::Let(.., e, x) = &s.k {
-                if *x == v { out.push(e); }
+                if *x == v { out.push((e, false)); }
             }
+            if let Some(m) = match_of(s).filter(|_| binds(s, v)) { out.push((&m.on, true)); }
             blocks(s).into_iter().for_each(|b| lets(b, v, out));
         }
     }
     let mut made = vec![];
     lets(&f.body, v, &mut made);
-    let [e] = made[..] else { return false };
-    if f.name.contains(" parallel ") || f.locals.get(v) != Some(&e.ty) || !movable(p, values, &e.ty) || !parts_new(p, values, f, e, depth + 1) {
+    let ([(e, part)], Some(ty)) = (&made[..], f.locals.get(v)) else { return false };
+    // `if let x = load(s) { g.best = x }`: a part of a new value, which nothing else names
+    let good = if *part { new_value(p, values, e, depth + 1) } else { *ty == e.ty && parts_new(p, values, f, e, depth + 1) };
+    if f.name.contains(" parallel ") || !good || !movable(p, values, ty) {
         return false;
     }
     used_alone(p, values, f, v, at, (depth, false), &Default::default())
