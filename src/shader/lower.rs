@@ -2645,7 +2645,7 @@ impl Lower<'_> {
 
     fn call_inner(&mut self, e: &mut Expr) -> G {
         let sp = e.sp;
-        let EK::Call(name, nsp, args, _) = &mut e.k else { unreachable!() };
+        let EK::Call(name, nsp, args, callee) = &mut e.k else { unreachable!() };
         let (name, nsp) = (name.clone(), *nsp);
         let mut at = G::Other;
         let mut ts: Vec<G> = Vec::with_capacity(args.len());
@@ -2713,6 +2713,10 @@ impl Lower<'_> {
             return r;
         }
         self.mapped = made;
+        // also beside a generic `min` of the program, which cannot run in a shader
+        if self.gpu && self.no_shader.contains(&(self.file, name.clone())) && GPU_BUILTINS.contains(&name.as_str()) {
+            *callee = crate::ast::BUILTINS.iter().find(|b| b.0 == name).map_or(Callee::Unresolved, |b| Callee::Builtin(b.1));
+        }
         if !self.gpu && ts.contains(&G::Other) {
             // min, max and the like of numbers are the checker's
             let numbers = matches!(name.as_str(), "abs" | "min" | "max" | "sqrt" | "floor") && !ts.iter().any(G::is_value);

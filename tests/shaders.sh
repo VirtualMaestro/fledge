@@ -597,6 +597,11 @@ fn main() {
 F
 out=$("$fledge" run "$dir/named.fdg" 2>&1); [ "$out" = "3 2.0" ] || fail "a generic clamp beside a shader: $out"
 out=$("$fledge" shader "$dir/named.fdg" --target wgsl 2>&1); case $out in *"clamp(f32(id.x), 0.0, 1.0)"*) ;; *) fail "the clamp of a shader beside a generic one: $out" ;; esac
+# min, max, abs, sqrt, floor and int too, in every target
+for target in wgsl spirv msl hlsl glsl; do
+	out=$("$fledge" shader tests/ok/generic_beside_shader.fdg --target $target -o "$dir/beside.$target" 2>&1); case $out in *'"ok":true'*) ;; *) fail "a generic min beside a shader, $target: $out" ;; esac
+done
+grep -q "min(work_us\[i\], 50u)" "$dir/beside.wgsl" || fail "the min of a shader beside a generic one: $(cat "$dir/beside.wgsl")"
 # an impl of an interface of another file: its functions are lib.length there, and `length` is the built-in one
 mkdir -p "$dir/far"
 cat > "$dir/far/lib.fdg" <<'F'
