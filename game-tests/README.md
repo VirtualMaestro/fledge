@@ -151,6 +151,8 @@ entries in one store.
 | `removers_fuzz.py` | functions that take items out of arrays and maps, and may name, store or give back the item before; `NEST=1`: levels and frames |
 | `levels_fuzz.py`, `levels2_fuzz.py` | a loop over levels with a loop over frames: what a level holds is used after the frames; the second one has removals in the frames themselves |
 | `take_fuzz.py`, `deep_fuzz.py` | takes of all kinds in frames; what may hold a value around a loop (match, closures, half made values, nested calls) |
+| `borrow_fuzz.py` | arrays, maps and structs that functions read, fill or keep before a loop stores them: output of two compilers, in `run`, `--interpret` and release |
+| `toml_fuzz.py`, `html_fuzz.py` | random TOML against Python's `tomllib`; `html.render` against what a browser would read |
 | `gives_fuzz.py` | functions that store an argument in some branch only; loops give them new values, older ones and variables |
 | `given_loops_fuzz.py` | the same for functions with loops, early returns and two arguments |
 | `adders_fuzz.py` | functions that make an item, store it and give it back |
