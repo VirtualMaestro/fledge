@@ -122,13 +122,12 @@ Memory is given back by regions, never one value at a time:
   `pop` and `remove` take out of an array there, are freed like in the loop itself, when the loop lets the function:
   nothing that the loop stores into older data has one of the types that the function frees (`push(hist, all.cur)`
   before the call keeps every `Node`). Not under `--hot`. Called from elsewhere, the function stores as before.
-  A function that changes a text with an operator outside its loops (`all.log += line`, `all.names[k] += "x"` in a map)
-  frees nothing this way.
   A function that stores nothing and only removes (`fn kill(w: World, id: int) { remove(w.all, id) }`), or calls one that
   does, frees what it takes out in the same way. It may give that back (`return remove(w.queue, 0)`): the value stays until
   the next round of the loop, or longer when the loop stores it. A function that stores and calls such a one still frees
   what it replaces when a value of the type that the other takes out may have a second place. See
   tests/memory/removing_functions.fdg, removing_only.fdg and removing_levels.fdg.
+  `all.log += line` and `all.names[k] += "x"` count as stores of a new text.
   The function may have loops, and may call others that store into the same data (`step` goes through the units, and calls
   `think` for each). It passes the leave on, but not where the calls go round in a circle. What its own loop made in this
   call is freed at the next round of that loop, what was there before at the next round of the caller's loop, which may
@@ -177,7 +176,9 @@ Memory is given back by regions, never one value at a time:
   What `pop` and `remove` take out of older data is freed like a replaced value, with the key of a map entry; or it
   moves, when it is stored into one other place. In `let x = pop(a)` followed by `if keep { push(b, x) }`, when
   that push is the only use of x, the item moves on the true branch and is discarded on the false branch.
-  Texts of more than 4 KB are not freed this way.
+  A text of more than 4 KB that a freeing loop stores is a block of its own from `malloc`, freed in the same way. See
+  tests/memory/long_texts.fdg. When a function that is called in a loop replaces small structs with such texts in its own
+  loop (`w.p = P { text: t }`), the texts of a whole call can wait for the next round of the caller.
 - **New values made by calls.** A literal is made directly in the arena of the place that it is stored into. The value of
   a call is moved there when the round ends with it: `w.row = map(a, f)`, `w.grid[i] = array(n, 0)`,
   `w.names = split(s, ",")`, `w.box = make_box(r)`, also for a value that is several of these. Small data is copied, the
@@ -396,13 +397,12 @@ A node that is in an array or map when the whole array or map is replaced stays 
   work too. The receiver must be a variable. Bounds and pieces can use literals, variables, `str` and `len`.
   Field reads (even through another name), arithmetic, `chr` and parsing prevent this. Programs with globals,
   callbacks, concurrency, exports or active struct invariants keep each store in the loop.
-  Other field appends and appends to individual array or map items can copy every prefix and use quadratic
-  space. For those, build the text in a local variable or collect an array and `join` it at the end.
-- Texts of more than 4 KB that a loop replaces in older data (a field, an array item, a map entry) are freed only with that
-  data: 3000 rounds of `d.t = base+str(i)` with 10 KB texts take 31 MB, with 4 KB texts nothing. A text in a variable of the
-  round or of the function has no such limit: `let t = read_file(p)` and `t = base+str(i)` stay flat at any size. So work on a
-  large text in a variable, and store only what you need from it (numbers, short pieces), or let the data end with the
-  function that made it. `run --interpret` frees replaced texts of any size in fields, but not in items and entries.
+  Other field appends and appends to individual array or map items copy the text each time. A loop that frees frees the
+  old copy, so memory stays flat, but the time grows with the square of the length. For long texts, build the text in
+  a local variable or collect an array and `join` it at the end. `run --interpret` keeps every copy, and so do functions
+  that call themselves (`fn emit(w: Writer, n: Node)` that appends to `w.text` and calls `emit` for each child).
+- `run --interpret` keeps the texts that a loop replaces in older data, except in a few simple loops. A text in a variable
+  of the round or of the function has no such limit: `let t = read_file(p)` and `t = base+str(i)` stay flat at any size.
 - In both interpreter modes, a counted loop containing only a plain assignment to a local can reclaim
   the previous round before the next one begins. The right side must be independent of that local and
   must not keep memory elsewhere or take Objective-C objects. The final round stays live, so the last
