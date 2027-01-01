@@ -41,6 +41,47 @@ fn own(frames: int) -> int {
 	return len(w.units)
 }
 
+// one that calls itself, and one with a loop and an array of its own
+fn trim(w: World, n: int) {
+	if n>0 {
+		if len(w.units)>2 { remove(w.units, 0) }
+		trim(w, n-1)
+	}
+}
+
+fn sweep(w: World) -> int {
+	let names: [str] = []
+	var i = 0
+	while i<len(w.units) {
+		if w.units[i].id<0 {
+			push(names, w.units[i].name)
+			remove(w.units, i)
+		} else { i += 1 }
+	}
+	return len(names)
+}
+
+fn with_both(w: World, frames: int) {
+	for i in 0..frames {
+		w.grid = [i, i+1, i+2, i+3]
+		trim(w, 2)
+		sweep(w)
+	}
+}
+
+// the level holds a unit: the frames free the old grids all the same
+fn held(w: World, frames: int) {
+	for level in 0..2 {
+		push(w.units, Unit { id: level, name: $"level {level}" })
+		let last = w.units[len(w.units)-1]
+		for i in 0..frames {
+			w.grid = [i, i+1, i+2, i+3, i+4, i+5, i+6, i+7]
+			kill(w, i)
+		}
+		w.focus.id += len(last.name)
+	}
+}
+
 fn main() {
 	let w = World { units: [], live: [], grid: [], focus: Unit { id: 0, name: "" } }
 	for level in 0..2 {
@@ -49,5 +90,7 @@ fn main() {
 		kill(w, 999999)
 	}
 	for level in 0..2 { play(w, level, 1000000) }
+	with_both(w, 1000000)
+	for i in 0..2 { held(w, 1000000) }
 	print(len(w.units), len(w.grid), own(1000000))
 }

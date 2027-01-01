@@ -1084,15 +1084,27 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
     // per keep loop: the types it frees; and the loops inside it that replace something
     let mut frees: HashMap<usize, HashSet<String>> = HashMap::new();
     let mut want: HashMap<*const Stmt, Vec<usize>> = HashMap::new();
-    // what a called function frees in such a loop waits in the same lists
+    // what a called function frees in such a loop waits in the same lists. Apart (`taken`, `may`): what functions take out
+    // that only remove. When something may hold such a value, the loop frees the rest, and these calls lose the leave
+    let mut taken_out: HashMap<usize, HashSet<String>> = HashMap::new();
+    let mut may: HashMap<*const Stmt, Vec<usize>> = HashMap::new();
+    let mut takers = vec![];
     for site in &w.sites {
         let (Some(c), EK::Call(_, _, _, Callee::User(g))) = (site.call, &site.value.k) else { continue };
         let Some(&(Target::Loop(t) | Target::OuterOr(t))) = k.calls.get(&c) else { continue };
-        let d = w.facts.kdrops(p, *g);
-        frees.entry(t).or_default().extend(d.stored.0.iter().chain(&d.taken.0).cloned());
-        if k.dcalls.contains_key(&c) {
+        let (d, lets, remover) = (w.facts.kdrops(p, *g), k.dcalls.get(&c), w.facts.removes[*g]);
+        let of = if remover { &mut taken_out } else { &mut frees };
+        of.entry(t).or_default().extend(d.stored.0.iter().cloned());
+        if !remover && lets == Some(&Lets::All) {
+            taken_out.entry(t).or_default().extend(d.taken.0.iter().cloned());
+        }
+        if remover || lets == Some(&Lets::All) {
+            takers.push((c, t, remover));
+        }
+        if lets.is_some() {
+            let of = if remover || d.stored.0.is_empty() { &mut may } else { &mut want };
             for l in site.around.iter().skip_while(|l| k.loops.get(*l) != Some(&t)).skip(1) {
-                let v = want.entry(*l).or_default();
+                let v = of.entry(*l).or_default();
                 if !v.contains(&t) {
                     v.push(t);
                 }
@@ -1130,7 +1142,7 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
             }
         }
     }
-    if want.is_empty() {
+    if want.is_empty() && may.is_empty() {
         return;
     }
     // a str variable leaves its buffer in the same lists (`tn_untext`), and `let old = v` or a `for x in v` still has it
@@ -1176,22 +1188,42 @@ fn inner(p: &Prog, f: &Func, w: &Walk, shared: &HashSet<String>, k: &mut Keep) {
         at.truncate(n);
     }
     let loops: HashMap<*const Stmt, usize> = k.loops.clone();
-    let mut out = HashMap::new();
+    let (mut out, mut back) = (HashMap::new(), HashSet::new());
+    let none = HashSet::new();
     walk(&f.body, f, &mut vec![], &mut |l, at| {
-        let Some(ts) = want.get(&l) else { return };
-        let ok = |t: &usize| {
+        let free = |t: &usize, of: &HashSet<String>| {
             let inside = at.iter().rev().take_while(|h| !matches!(h, Holder::Loop(s) if loops.get(s) == Some(t)));
             inside.into_iter().all(|h| match h {
                 Holder::Loop(_) => true,
-                Holder::Of(ty) => !holds(p, ty, &frees[t]),
+                Holder::Of(ty) => !holds(p, ty, of),
                 Holder::Any => false,
             })
         };
-        let v: Vec<usize> = ts.iter().copied().filter(ok).collect();
+        let (sure, more) = (want.get(&l).map_or(&[][..], |v| v), may.get(&l).map_or(&[][..], |v| v));
+        let mut v: Vec<usize> = vec![];
+        for t in sure.iter().chain(more.iter().filter(|t| !sure.contains(t))) {
+            if !free(t, frees.get(t).unwrap_or(&none)) {
+                continue;
+            }
+            if !free(t, taken_out.get(t).unwrap_or(&none)) {
+                if !sure.contains(t) {
+                    continue;
+                }
+                back.insert(*t);
+            }
+            v.push(*t);
+        }
         if !v.is_empty() {
             out.insert(l, v);
         }
     });
+    for (c, _, remover) in takers.into_iter().filter(|(_, t, _)| back.contains(t)) {
+        if remover {
+            k.dcalls.remove(&c);
+        } else {
+            k.dcalls.insert(c, Lets::Stored);
+        }
+    }
     k.inner = out;
 }
 /// A text that the expression makes, or a literal. `str(x)` of a text is x itself, so only numbers count there.
@@ -1420,8 +1452,6 @@ pub struct Drops {
     /// what functions take out that it calls and that only remove (`Facts::removes`). The caller may let it free the
     /// others and not these: `step(w)` still frees the old grid when a unit that its `kill(w, id)` takes out has a second place
     pub taken: (HashSet<String>, Vec<Ty>),
-    /// It is one of `Facts::removes` and has no loop that borrows the arena (`Keep::over`), nor has a function that it calls
-    plain: bool,
 }
 impl Drops {
     /// What may a call with the arguments `a` free here?
@@ -1434,14 +1464,9 @@ impl Drops {
         (ok(&self.stored) && !(self.stored.0.is_empty() && (self.taken.0.is_empty() || lets == Lets::Stored))).then_some(lets)
     }
 }
-/// Does function `me` call one of `Drops::plain` here? Where the calls go round in a circle that is not known.
-fn plain_call(p: &Prog, facts: &Facts, me: usize, e: &Expr) -> bool {
-    matches!(&e.k, EK::Call(_, _, _, Callee::User(g)) if facts.removes[*g] && !facts.seconds.get_or_init(|| Seconds::new(p, facts)).reaches(*g, me) && facts.kdrops(p, *g).plain)
-}
 pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> Drops {
     let k = plan_in(p, facts, &p.funcs[g], g, false);
-    let plain = facts.removes[g] && k.over.is_empty() && k.calls.keys().all(|c| plain_call(p, facts, g, unsafe { &**c }));
-    Drops { plain, stored: (k.kdrops, k.kinto), taken: (k.ktaken, k.kinto_taken) }
+    Drops { stored: (k.kdrops, k.kinto), taken: (k.ktaken, k.kinto_taken) }
 }
 /// The calls of a keep loop to functions that may free what they replace in its arena (`kdrops`): the loop lets them when
 /// none of those types can be held elsewhere by what the loop keeps (`shared`). Then the loop frees (`reuse`).
@@ -1885,8 +1910,9 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
     }
     // a loop that calls a function storing into older data (`Keep::calls`) cannot borrow the arena of the caller
     // (`Keep::over`). It frees what it replaces all the same: such a function stores only new values there (`dyn_ok`)
-    // But one that only takes out may use that arena while the loop has it, as if it stood there (`Drops::plain`).
-    let calls: HashSet<usize> = w.sites.iter().filter(|s| s.call.is_some_and(|c| k.calls.contains_key(&c)) && !plain_call(p, w.facts, w.me, s.value)).flat_map(|s| s.around.iter().filter_map(|l| k.loops.get(l).copied())).collect();
+    // But one that only takes out may use that arena while the loop has it, as if it stood there: no loop in it borrows it.
+    let remover = |e: &Expr| matches!(&e.k, EK::Call(_, _, _, Callee::User(g)) if w.facts.removes[*g]);
+    let calls: HashSet<usize> = w.sites.iter().filter(|s| s.call.is_some_and(|c| k.calls.contains_key(&c)) && !remover(s.value)).flat_map(|s| s.around.iter().filter_map(|l| k.loops.get(l).copied())).collect();
     let before = |t: usize| move |v: usize| !w.decl.get(&v).is_some_and(|d| d.contains(&keep[t]));
     for site in &w.sites {
         // only in a loop of this function
@@ -1963,10 +1989,11 @@ fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt],
         }
     }
     // every store of such a loop into the arena of the caller, also one that frees nothing, must find the lists there
-    k.over = k.stores.values().chain(k.pushes.values()).chain(k.outs.values().map(|o| &o.0)).chain(k.discard.values().map(|d| &d.1)).filter_map(|t| match t {
+    // Not in a function that only takes out: that frees in the lists of its caller (`kdrops`).
+    k.over = if w.facts.removes[w.me] { HashSet::new() } else { k.stores.values().chain(k.pushes.values()).chain(k.outs.values().map(|o| &o.0)).chain(k.discard.values().map(|d| &d.1)).filter_map(|t| match t {
         Target::OuterOr(n) if k.reuse.contains(n) && !calls.contains(n) => Some(*n),
         _ => None,
-    }).collect();
+    }).collect() };
     shared
 }
 

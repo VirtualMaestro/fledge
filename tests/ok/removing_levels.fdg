@@ -89,6 +89,32 @@ test "a unit out of a function around the frames, and the array of the level" {
 	}
 }
 
+// it takes out something of another type than the loop itself
+fn cut(grids: [[int]]) {
+	if len(grids)>2 { remove(grids, 0) }
+}
+
+fn mixed(w: World, grids: [[int]], from: int) {
+	for level in from..from+3 {
+		push(w.units, unit(level+1000))
+		let last = w.units[len(w.units)-1]
+		for i in 0..40 {
+			push(grids, [i, i])
+			cut(grids)
+			if len(w.units)>2 { remove(w.units, 0) }
+			push(w.units, unit(i))
+		}
+		assert last.name==$"unit {level+1000}"
+	}
+}
+
+test "a unit that the frames remove beside a function that removes other things" {
+	let w = World { units: [unit(1), unit(2)], grid: [] }
+	let grids: [[int]] = []
+	for k in 0..3 { mixed(w, grids, k*3) }
+	assert w.units[len(w.units)-1].name=="unit 39"&&grids[1][0]==39
+}
+
 fn main() {
 	print("ok")
 }
