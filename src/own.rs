@@ -2665,7 +2665,7 @@ impl Swaps {
                 Some(v) => {
                     let mut n = HashMap::new();
                     reads(body, &mut n);
-                    !n.contains_key(&v) && !set.contains(&v) && after(&f.body, v, s, false) == Some(true) && alone(p, values, f, v, &[s as *const Stmt], 0)
+                    !n.contains_key(&v) && after(&f.body, v, s, false) == Some(true) && alone(p, values, f, v, &[s as *const Stmt], 0)
                 }
                 None => parts_new(p, values, f, a, 0),
             };

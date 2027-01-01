@@ -16,8 +16,16 @@ fn some_new[T](i: int) -> [Unit[T]] {
 	for k in 0..i%3+1 { push(out, unit[T](i+k)) }
 	return out
 }
+// a change that every other name and place of an item shows
+fn touch[T](w: World[T]) {
+	for u in w.a {
+		u.id += 1000
+		u.tags[1] += 7
+	}
+}
 // empties a list and takes the memory of what was freed
 fn lose[T](w: World[T], i: int) {
+	touch(w)
 	w.a = []
 	for k in 0..6 { w.cur = unit[T](700+k+i) }
 }
@@ -40,15 +48,15 @@ fn read_after[T](w: World[T], i: int) -> int {
 	let list = some_new[T](i)
 	for u in list { push(w.a, u) }
 	lose(w, i)
-	return sum_of(list)
+	return list[0].id*31+list[0].tags[1]+len(list[0].name)
 }
 fn read_in_loop[T](w: World[T], i: int) -> int {
 	let list = some_new[T](i+2)
 	var n = 0
 	for u in list {
 		push(w.a, u)
-		if u.id%2==0 { lose(w, i) }
-		n = (n*31+hash(list[0]))%1000003
+		if len(w.a)==2 { lose(w, i) }
+		n = (n*31+list[0].id+list[0].tags[1]*7)%1000003
 	}
 	return n
 }
@@ -57,7 +65,7 @@ fn item_after[T](w: World[T], i: int) -> int {
 	for u in some_new[T](i) {
 		push(w.a, u)
 		lose(w, i)
-		n = (n*31+hash(u))%1000003
+		n = (n*31+u.id+u.tags[1]*7)%1000003
 	}
 	return n
 }
@@ -91,6 +99,32 @@ fn with_old[T](w: World[T], i: int) -> [Unit[T]] {
 fn older_item[T](w: World[T], i: int) -> int {
 	push(w.b, unit[T](i))
 	for u in with_old(w, i) { push(w.a, u) }
+	lose(w, i)
+	return sum_of(w.b)
+}
+fn older_here[T](w: World[T], i: int) -> int {
+	push(w.b, unit[T](i))
+	let out: [Unit[T]] = []
+	push(out, w.b[0])
+	for u in out { push(w.a, u) }
+	lose(w, i)
+	return sum_of(w.b)
+}
+fn named_part[T](w: World[T], i: int) -> int {
+	var n = 0
+	for u in some_new[T](i) {
+		let tags = u.tags
+		push(w.a, u)
+		lose(w, i)
+		n = (n*31+tags[0]+tags[1]*7)%1000003
+	}
+	return n
+}
+fn other_list[T](w: World[T], i: int) -> int {
+	var list = some_new[T](i)
+	if i%2==0 { list = w.b }
+	for u in list { push(w.a, u) }
+	w.b = some_new[T](i+1)
 	lose(w, i)
 	return sum_of(w.b)
 }
@@ -139,4 +173,13 @@ fn main() {
 	let k = world[[str]]()
 	for i in 0..60 { done(k, older_list(k, i)) }
 	print("older_list", k.h)
+	let m = world[[f64]]()
+	for i in 0..60 { done(m, older_here(m, i)) }
+	print("older_here", m.h)
+	let n = world[[bool]]()
+	for i in 0..60 { done(n, named_part(n, i)) }
+	print("named_part", n.h)
+	let o = world[[long]]()
+	for i in 0..60 { done(o, other_list(o, i)) }
+	print("other_list", o.h)
 }
