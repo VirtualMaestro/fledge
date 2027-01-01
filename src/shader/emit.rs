@@ -2291,6 +2291,13 @@ impl E<'_> {
                 if !m && matches!(op, Op::Shl | Op::Shr) && ga == G::V(S::I, 1) && self.whole(ea).is_some() && self.whole(eb).is_none() && fixed(self.p, eb) {
                     a = format!("i32({})", strip(&a));
                 }
+                // an i64 wraps. To MSL an overflow of a long is undefined: Metal takes the sign of `i64(u)*C` for known and
+                // makes a shift without the sign of a later `h>>13`. A ulong wraps
+                let (long, shl) = (G::V(S::L, 1), *op == Op::Shl);
+                if m && (shl && ga == long || matches!(op, Op::Add | Op::Sub | Op::Mul) && (ga == long || gb == long)) {
+                    let b = if shl { b } else { format!("ulong({})", strip(&b)) };
+                    return format!("long(ulong({}) {} {b})", strip(&a), lower::op_sym(*op));
+                }
                 let b = if !m && matches!(op, Op::Shl | Op::Shr) { self.count(&ga, eb, &b) } else { b };
                 // WGSL: `&&` and `||` with a small right side that reads no memory and calls no function of the program
                 // become `&` and `|`, without the branch and variable that naga writes for each short circuit. Not in
@@ -2659,6 +2666,7 @@ impl E<'_> {
     fn neg(&self, g: &G, x: &str) -> String {
         match g {
             G::V(S::U | S::Q, _) if !self.msl() => format!("({}() - {x})", self.g(g)),
+            G::V(S::L, 1) => format!("long(-ulong({}))", strip(x)),
             // `--21u` is no expression of MSL
             _ if x.starts_with('-') => format!("(-({x}))"),
             _ => format!("(-{x})"),
