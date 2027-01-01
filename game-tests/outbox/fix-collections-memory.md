@@ -1,0 +1,25 @@
+# collections: what a hash table outgrows is freed in a long loop
+
+branch: fix-collections-memory
+base: main
+
+Hi Alex,
+
+a `Set[str]`, `Counter` or `LRU` that lives for the whole game grows with every `add`, `put` and `remove`, also when it never has more than 20 keys. About 20 to 30 bytes for each operation, and the same again for each text that the loop makes.
+
+The reason is one line in `rehash`: `let vs = t.keys_only ? ovs : map(..)`. For the compiler this may be the old array or a new one, and such a value keeps the loop from freeing anything (spec/memory.md says so for `c ? a : b`). Now a set gets an empty array there, as it has no values anyway.
+
+This needs "What a loop stores after functions have read or filled it is freed when it is replaced" (fix-made-by-calls), so the branch stands on that one and has its commit too. Only the last commit is new.
+
+Peak memory of tests/memory/hash_tables.fdg (2,500,000 rounds), Linux:
+
+| | before | after |
+|---|---|---|
+| `fledge run` | 243 MB | 20 MB |
+| `build --release` | 132 MB | 2 MB |
+
+I ran all of collections against a model in Python too, 1,500 random programs of up to 400 operations in all three modes, and there is no difference.
+
+A `Deque` or an `LRU` of structs still grows, I write about that in an issue of its own.
+
+Cheers

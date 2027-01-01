@@ -24,7 +24,7 @@ The reason is `only_used` in own.rs. It asks that no function gets the value, as
 
 There is a second part in the runtime: when a map moves to the older data, its table was filled one entry at a time and grew on the way. The tables that it outgrew stayed, about 1 KB per round for a map with 20 entries (`g.near = around(i)`). Now it gets one table of the right size.
 
-With `--hot`, an edit after which a function keeps what it gets starts the program again, like the other things that running loops rely on.
+With `--hot`, an edit after which a function keeps what it gets starts the program again, like the other things that running loops rely on. Only where a loop that runs does rely on it: an edit of `frame(g: Game)` still reloads as before.
 
 Peak memory:
 
