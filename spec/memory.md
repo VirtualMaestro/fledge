@@ -173,10 +173,11 @@ Memory is given back by regions, never one value at a time:
   What `pop` and `remove` take out of older data is freed like a replaced value, with the key of a map entry; or it
   moves, when it is stored into one other place. That may be in a branch: after `let x = pop(a)`, `if keep { push(b, x) }`
   moves the item or gives it up, and so does `if k<len(a) { a[k] = x }`, which puts the last item in the place of another
-  one (tests/memory/swap_out.fdg). The store may stand after `else`, in an `else if` or deeper in branches of `if`, but not in a loop, a `match`
-  or an `if let` there. x has this one store; otherwise it is only read for numbers and texts, or its fields are set
-  (`x.at = k`): no call gets x itself. The other branches and what follows the `if` must not use x. An item that is neither
-  stored nor given up, as a `continue` comes first, stays until the loop ends. See tests/memory/branch_stores.fdg.
+  one (tests/memory/swap_out.fdg). The store may stand after `else`, in an `else if` or deeper in branches of `if`, but
+  not in a loop, a `match` or an `if let` there. x has this one store; otherwise it is only read for numbers and texts, or
+  its fields are set (`x.at = k`): no call gets x itself. The other branches and what follows the `if` must not use x. An
+  item that is neither stored nor given up, as a `continue` comes first, stays until an outer region or the program ends.
+  See tests/memory/branch_stores.fdg.
   `a[k] = a[len(a)-1]` with `pop(a)` right after it is the same, also with `let n = len(a)-1` before it (only a `let` without
   calls may stand between them) or `if k<n` or `if k!=n` around the store. k is a number, a variable or a field there.
   Texts of more than 4 KB are not freed this way.
