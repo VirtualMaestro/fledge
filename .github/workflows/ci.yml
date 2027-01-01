@@ -71,7 +71,7 @@ jobs:
       PART: ${{ fromJSON('{"macos-x86-64":"language","macos-x86-64-std":"std","windows-x64":"language","windows-x64-std":"std","windows-x64-graphics":"graphics","windows-arm64":"language","windows-arm64-std":"std","windows-arm64-graphics":"graphics"}')[matrix.name] }}
       # Intel Macs are slow: tests/memory.sh took 599 to 860 s there on main on 28 Dec, and once more than the 900 s of
       # tests/run.sh. So was tests/debug.sh --second on Windows x64 on 29 Dec, at the last programs. tests/memory.sh took
-      # 740 and 924 s on linux-x86-64 on 1 Jan, with 75 programs in tests/memory, and 700 s on macos-arm64 with fewer.
+      # 586 to 924 s on linux-x86-64 on 1 Jan, with 75 programs in tests/memory, and 1047 s on macos-arm64.
       TEST_LIMIT: ${{ (startsWith(matrix.name, 'macos') || startsWith(matrix.name, 'windows-x64') || matrix.name == 'linux-x86-64') && 1800 || 900 }}
     defaults: &test-defaults
       run:
@@ -211,7 +211,7 @@ jobs:
       group: test-macos-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ matrix.name == 'macos-arm64' && 'macos-latest' || 'macos-15-intel' }}
     timeout-minutes: 120 # the whole suite took 44 to 47 minutes on macos-latest on 21 Dec (tests/memory.sh 7 to 11), 56 on 24 Dec
-    # and then over 60, with tests/memory.sh at 6 to 9 minutes and the steps before the tests at 4 to 6; 78 to 80 on 1 Jan
+    # and then over 60, with tests/memory.sh at 6 to 9 minutes and the steps before the tests at 4 to 6; 84 on 1 Jan
     strategy:
       fail-fast: false
       matrix:
