@@ -18,6 +18,8 @@ Peak memory of tests/memory/hash_tables.fdg (2,500,000 rounds), Linux:
 | `fledge run` | 243 MB | 20 MB |
 | `build --release` | 132 MB | 2 MB |
 
+It has a price that you should know. A loop that adds text keys to a set frees in each round now, as a loop does that fills a `{str: bool}`. Each key is copied into the table and copied again when the table grows. So filling one very large set of texts takes about twice as long and needs about twice the memory at its peak, close to what the built-in map takes today, and filling very many small sets of texts takes several times as long. Sets of numbers change little in release builds. I think a server or a game that runs for hours needs this more, but it is your call.
+
 I ran all of collections against a model in Python too, 1,500 random programs of up to 400 operations in all three modes, and there is no difference.
 
 A `Deque` or an `LRU` of structs still grows, I write about that in an issue of its own.

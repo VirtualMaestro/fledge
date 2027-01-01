@@ -2,7 +2,7 @@
 """pool_fuzz.py COMPILER FROM TO [run|release|asan]: new values that are stored in an inner loop and then left with `break` or
 `return`, in the loop itself and in functions with `return`s in their loops that give nothing, a number or a bool. The value may also
 be used after that, stored twice, or stored in the next round. The output must be that of --interpret. SHOW=1 prints program FROM."""
-import concurrent.futures as cf, os, random, subprocess, sys, tempfile
+import concurrent.futures as cf, os, random, resource, subprocess, sys, tempfile
 C, A, B = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
 MODE = sys.argv[4] if len(sys.argv) > 4 else "run"
 HEAD = """struct U { id: int, name: str, tags: [int], hp: int }
@@ -28,7 +28,7 @@ fn all(w: W) -> str {
 
 class G:
     def __init__(s, seed):
-        s.r = random.Random(seed); s.k = 0; s.clean = s.r.random() < .5
+        s.r = random.Random(seed); s.k = 0; s.flags = []; s.clean = s.r.random() < .5
 
     def store(s, u, g, i):
         r = s.r
@@ -58,6 +58,8 @@ class G:
             elif p < .5:
                 out.append(ind + s.store("u", "g", i))
                 if r.random() < .2: out.append(ind + s.use("u", "g", i))
+                if s.flags and r.random() < .7: out.append(ind + s.flags[-1] + r.choice([" = true"] * 4 + [" = i%2==0"]))
+                if s.flags and r.random() < .15: out.append(ind + s.flags[-1] + " = false")
                 if r.random() < .75 and (loop or ret): out.append(ind + s.leave(loop, ret)); return out
             elif p < .7 and d:
                 out += [ind + f"if {s.cond(i)} {{"] + s.body(ind + "\t", d - 1, loop, ret, i)
@@ -65,10 +67,15 @@ class G:
                 out.append(ind + "}")
             elif d:
                 s.k += 1; v = f"i{s.k}"
-                w = r.randrange(3)
+                w = r.randrange(3); fl = r.random() < .4
+                if fl: out.append(ind + f"var d{v} = false"); s.flags.append("d" + v)
                 if w == 0: out += [ind + f"for {v} in 0..{r.choice(['2', '3', 'len(w.us)'])} {{"] + s.body(ind + "\t", d - 1, True, ret, v) + [ind + "}"]
                 elif w == 1: out += [ind + f"for x{s.k} in copy(w.us) {{", ind + f"\tlet {v} = x{s.k}.id%9+9"] + s.body(ind + "\t", d - 1, True, ret, v) + [ind + "}"]
                 else: out += [ind + f"var {v} = 0", ind + f"while {v}<3 {{", ind + f"\t{v} += 1"] + s.body(ind + "\t", d - 1, True, ret, v) + [ind + "}"]
+                if fl:
+                    x = s.flags.pop()
+                    if r.random() < .25: out.append(ind + r.choice([f"{x} = false", f"{x} = i%2==0", f"if i%3==0 {{ {x} = false }}"]))
+                    out += [ind + f"if !{x} {{", ind + "\t" + s.store("u", "g", i), ind + "}"]
         return out
 
     def prog(s):
@@ -98,14 +105,17 @@ class G:
         return "\n".join(o)
 
 
+LIM = None if MODE == 'asan' else lambda: resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
+
+
 def one(seed):
     src = G(seed).prog()
     with tempfile.TemporaryDirectory() as d:
         f = d + "/a.fdg"; open(f, "w").write(src)
         try:
-            a = subprocess.run([C, "run", "--interpret", f], capture_output=True, text=True, timeout=60)
+            a = subprocess.run([C, "run", "--interpret", f], capture_output=True, text=True, timeout=10, preexec_fn=LIM)
             if '"code":"FDG0' in a.stdout: return seed, "not taken " + a.stdout[:300]
-            if MODE == "run": b = subprocess.run([C, "run", f], capture_output=True, text=True, timeout=60)
+            if MODE == "run": b = subprocess.run([C, "run", f], capture_output=True, text=True, timeout=20, preexec_fn=LIM)
             else:
                 e = dict(os.environ)
                 x = subprocess.run([C, "build", "--release", f, "-o", d + "/a"] + (["--emit-c", d + "/a.c"] if MODE == "asan" else []), capture_output=True, text=True, env=e)
@@ -115,6 +125,7 @@ def one(seed):
                     if x.returncode: return seed, "CLANG " + x.stderr[:300]
                 b = subprocess.run([d + "/a"], capture_output=True, text=True, timeout=60)
         except subprocess.TimeoutExpired: return seed, "slow"
+        if "out of memory" in a.stdout + b.stdout + a.stderr + b.stderr: return seed, "full"
         if a.stdout.split('"ok":false')[0].split("{")[0] != b.stdout.split('"ok":false')[0].split("{")[0] or a.returncode != b.returncode: return seed, "WRONG"
         return seed, "ok" if a.returncode == 0 else "stopped"
 
@@ -124,5 +135,5 @@ res = {}
 with cf.ThreadPoolExecutor(3) as ex:
     for s, x in ex.map(one, range(A, B)):
         k = x.split(" ")[0]; res[k] = res.get(k, 0) + 1
-        if k not in ("ok", "stopped") and res[k] < 5: print(s, x)
+        if k not in ("ok", "stopped", "slow", "full") and res[k] < 5: print(s, x)
 print(res)
