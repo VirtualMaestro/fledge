@@ -148,7 +148,9 @@ entries in one store.
 | `finds_fuzz.py` | functions that give back what they found, made, or both; loops store it next to stores that replace the same data |
 | `queues_fuzz.py` | queues of events, options, structs and rows that loops fill and cut: slices, `filter`, `copy`, `pop`, second places |
 | `patterns_fuzz.py` | `if let`, `match` and `??` on values that a call made, was given or found; stored in one place or more |
-| `removers_fuzz.py` | functions that take items out of arrays and maps, and may name, store or give back the item before |
+| `removers_fuzz.py` | functions that take items out of arrays and maps, and may name, store or give back the item before; `NEST=1`: levels and frames |
+| `levels_fuzz.py`, `levels2_fuzz.py` | a loop over levels with a loop over frames: what a level holds is used after the frames; the second one has removals in the frames themselves |
+| `take_fuzz.py`, `deep_fuzz.py` | takes of all kinds in frames; what may hold a value around a loop (match, closures, half made values, nested calls) |
 | `gives_fuzz.py` | functions that store an argument in some branch only; loops give them new values, older ones and variables |
 | `given_loops_fuzz.py` | the same for functions with loops, early returns and two arguments |
 | `adders_fuzz.py` | functions that make an item, store it and give it back |
