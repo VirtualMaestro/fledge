@@ -147,6 +147,7 @@ entries in one store.
 | `swap_out_fuzz.py` | items that `pop` and `remove` take out and one store, or a branch, takes over; the last item put in the place of another one; with FN=1 in functions with loops |
 | `branch_stores_fuzz.py` | what `pop` takes out and one store in a tree of `if`s takes over: literals, options, maps, levels, functions |
 | `records_fuzz.py`, `records_check.py` | many living units with maps and large arrays: at each free the table of records is compared with the whole list |
+| `union_growth.py` | the peaks of a compiler with several memory changes against those with only some of them, for the programs of any generator (found a pair of PRs that grow only together) |
 | `no_slices.py` | runs another generator with `pop` and `remove` where its programs shorten a list with a slice: a slice gives each item a second place, and then no wrong free can show |
 | `keys_fuzz.py` | larger programs of the same kind |
 | `takes_fuzz.py` | `pop` and `remove` on new values before and after their store, against `--interpret` or under ASan |
