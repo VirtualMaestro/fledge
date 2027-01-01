@@ -6,7 +6,7 @@ Hi Alex,
 
 `fledge check` took these, and `fledge shader` then ended with "internal error: the WGSL written is wrong" (the MSL was written, with `void` in it):
 
-- a value of an enum in a shader (`let k = Kind.Metal`), and a constant that stands for an enum value, a text or a function (`let s = NAME`): FDG0013 now, as for `Kind` as a written type and for a text in quotes;
+- a value of an enum in a shader (`let k = Kind.Metal`), and a constant that stands for an enum value, a text, a function or a `T?` (`let s = NAME`): FDG0013 now, as for `Kind` as a written type and for a text in quotes;
 - `@workgroup(4) items: [Item]` where a field of `Item` is a text, an array, a map, an enum or a `T?`: FDG0015 at the field;
 - `@compute(4, 4)` with `@builtin(subgroup_invocation_id)`: naga takes it only in a workgroup of one dimension. FDG0023 now says so and what to write instead. MSL is as before. spec/shaders.md says it too.
 

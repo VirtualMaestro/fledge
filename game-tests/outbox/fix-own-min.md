@@ -26,6 +26,13 @@ fn min[T: ord](xs: [T]) -> T { .. }
 
 Now these functions do not see the functions of the program: `Names::prelude`, set while the checker is in one of them. Calls in the program are as before.
 
-I tried 16 names of built-ins with 9 signatures each against 64 calls of vector functions: no result changes now. tests/ok/vector_own_names.fdg has the main ones.
+The same could happen with calls that the compiler adds to a function of the program. They name the built-in function directly now:
+
+- `v[i]` with a `u32` as i, and a shift by a `u32`, call `int`. With an own `fn int(x: long)` the wrong lane was read;
+- `@uniform(n)`, a field `[T; n]` and `requires` clauses call `len`. An own `fn len(v: vec2) -> f32` is easy to have in shader code, and right programs were refused;
+- `map` over a stream calls `push`. With an own `fn push(xs: [int], a: int)` the result was empty;
+- `array(4, 0.5)` in a shader calls `f32`.
+
+I tried 16 names of built-ins with 9 signatures each against 64 calls of vector functions: no result changes now. Tests: tests/ok/vector_own_names.fdg and tests/ok/own_names_made.fdg.
 
 Cheers
