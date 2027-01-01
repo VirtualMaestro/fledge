@@ -241,6 +241,10 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
     // what the loops rely on that run now, also those of an earlier version
     let mut relied = crate::own::asked(old);
     relied.extend(&old.relied);
+    // (one that the new program lacks runs on with what it calls)
+    if let Some(a) = relied.iter().filter(|a| !crate::own::still(&new, &fnew, **a)).min_by_key(|a| (!kept.contains(&a.0), **a)) {
+        return Err(why("fn", &new.funcs[a.0].name, "may keep what it gets, or give something in it a second place, unlike before; loops of running code free memory by that (spec/memory.md)"));
+    }
     for &i in &kept {
         let ((a, ta), (b, tb)) = (fo.info(i), fnew.info(i));
         if a.keeps != b.keeps {
@@ -270,9 +274,6 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
         }
         if na && !nb {
             return Err(why("fn", &new.funcs[i].name, "may give back something that was made earlier, unlike before; loops of running code free memory by that (spec/memory.md)"));
-        }
-        if relied.iter().any(|a| a.0 == i && !crate::own::still(&new, &fnew, *a)) {
-            return Err(why("fn", &new.funcs[i].name, "may keep what it gets, or give something in it a second place, unlike before; loops of running code free memory by that (spec/memory.md)"));
         }
         if strict && (a.pure != b.pure || a.fails != b.fails || a.makes != b.makes || a.resizes != b.resizes || ta != tb) {
             return Err(why("fn", &new.funcs[i].name, "changes data, makes memory or may fail where it did not before (or the reverse); compiled callers rely on that"));
