@@ -3198,8 +3198,9 @@ impl Ways {
                 SK::Continue => Ways { continues: true, ..w },
                 SK::Return(_) => Ways { returns: true, ..w },
                 _ => {
+                    // (`let x = match k { 0 => continue, _ => 2 }` too)
                     let x = blocks(s).into_iter().map(|b| Ways::out(b)).fold(w, Ways::or);
-                    if matches!(s.k, SK::If(..) | SK::Match(_)) { x } else { Ways { returns: x.returns, ..w } }
+                    if matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..)) { Ways { returns: x.returns, ..w } } else { x }
                 }
             })
         })
