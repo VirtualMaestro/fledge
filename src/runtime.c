@@ -5711,18 +5711,31 @@ TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) {
 // a store in a function that took the arena ks of its caller replaces p there: freed when the caller let it (tn_ksd)
 TN void tn_drop_ks(tn_side *ks, int64_t ksd, void *p, const int32_t *d) { if (ksd && ks) tn_drop_in(ks, p, d); }
 // `x.items = filter(x.items, f)`: the items of a that b leaves out have no place any more. b has the others in the same order;
-// when it does not, f changed x.items meanwhile, and all stay
+// when it does not, f changed x.items meanwhile, and all stay. With d[0] b is a list that a loop over x.items filled (own.rs,
+// `Swaps::lists`): nothing changed a then, and what else is in b is new.
+static int tn_by_place(const void *a, const void *b) {
+    uintptr_t x = (uintptr_t)*(void *const *)a, y = (uintptr_t)*(void *const *)b;
+    return (x > y) - (x < y);
+}
 TN_FAR void tn_drop_rest(tn_side *s, int64_t leave, tn_arr *a, tn_arr *b, const int32_t *d) {
-    if (!s || !leave || a->len == b->len) return;
+    if (!s || !leave || (a->len == b->len && !d[0])) return;
     void **x = a->p, **y = b->p;
     int64_t n = a->len, m = b->len, k = 0;
     for (int64_t i = 0; i < n && k < m; i++) k += x[i] == y[k];
-    if (k < m) return;
-    k = 0;
-    for (int64_t i = 0; i < n; i++) {
-        if (k < m && x[i] == y[k]) k++;
-        else tn_drop_in(s, x[i], d);
+    if (k == m) {
+        k = 0;
+        for (int64_t i = 0; i < n; i++) {
+            if (k < m && x[i] == y[k]) k++;
+            else tn_drop_in(s, x[i], d);
+        }
+        return;
     }
+    void **v = d[0] ? malloc((size_t)m * sizeof *v) : 0;
+    if (!v) return;
+    memcpy(v, y, (size_t)m * sizeof *v);
+    qsort(v, (size_t)m, sizeof *v, tn_by_place);
+    for (int64_t i = 0; i < n; i++) if (!bsearch(&x[i], v, (size_t)m, sizeof *v, tn_by_place)) tn_drop_in(s, x[i], d);
+    free(v);
 }
 // ---- handles: tasks, channels, mutexes, atomics, rings (spec/concurrency.md, "Memory") ----
 // A handle is shared by all threads that have it, and counts its references. They are held by regions, as those of an
