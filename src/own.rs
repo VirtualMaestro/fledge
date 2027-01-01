@@ -3172,19 +3172,68 @@ fn unused(b: &[Stmt], v: usize) -> bool {
     reads(b, &mut n);
     !n.contains_key(&v)
 }
-/// Does nothing use variable v after statement `at` of the body b? None: `at` is not in b. After it comes what follows in
-/// its blocks, and in a loop around it the next round.
-fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool) -> Option<bool> {
+/// How control leaves the statements that follow one in its block
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    /// at the end of the block, or in more than one way
+    Falls,
+    /// always with a `break`
+    Breaks,
+    /// always with a `return`
+    Returns,
+}
+/// Does nothing use variable v after statement `at` of the body b, and how does the block end then? None: `at` is not in b.
+/// After it comes what follows in its blocks, and in a loop around it the next round, if no `break` or `return` follows.
+/// `on`: the variables that are true from there on, so that `if !done { .. }` does not run.
+fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool, on: &mut Vec<usize>) -> Option<(bool, Way)> {
     for (i, s) in b.iter().enumerate() {
         if std::ptr::eq(s, at) {
-            return Some(declared && unused(&b[i + 1..], v));
+            let (ok, way) = rest(&b[i + 1..], v, on);
+            return Some((declared && ok, way));
         }
-        if let Some(ok) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared)) {
-            return Some(ok && (!declared || matches!(s.k, SK::If(..) | SK::Match(_)) && unused(&b[i + 1..], v)));
+        if let Some((ok, way)) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared, on)) {
+            if !declared || !ok {
+                return Some((ok, way)); // v ends in there
+            }
+            return Some(match (&s.k, way) {
+                (_, Way::Returns) => (true, way),
+                (SK::If(..) | SK::Match(_), Way::Falls) | (SK::While(..) | SK::For(..) | SK::Each(..), Way::Breaks) => rest(&b[i + 1..], v, on),
+                (SK::If(..) | SK::Match(_), Way::Breaks) => (true, way),
+                _ => (false, way),
+            });
         }
         declared |= matches!(s.k, SK::Let(.., x) if x == v);
     }
     None
+}
+/// `after` for the statements that follow
+fn rest(b: &[Stmt], v: usize, on: &mut Vec<usize>) -> (bool, Way) {
+    /// May it leave the loop around it or end the round?
+    fn jumps(s: &Stmt) -> bool {
+        matches!(s.k, SK::Break | SK::Continue) || !matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..)) && blocks(s).into_iter().any(|b| b.iter().any(jumps))
+    }
+    fn sets(s: &Stmt, x: usize) -> bool {
+        matches!(&s.k, SK::Assign(l, ..) if var(l) == Some(x)) || blocks(s).into_iter().any(|b| b.iter().any(|s| sets(s, x)))
+    }
+    let mut mixed = false;
+    for s in b {
+        match &s.k {
+            SK::Break => return (true, if mixed { Way::Falls } else { Way::Breaks }),
+            SK::Continue => return (true, Way::Falls),
+            SK::Return(_) => return (unused(std::slice::from_ref(s), v), if mixed { Way::Falls } else { Way::Returns }),
+            SK::If(Expr { k: EK::Not(c), .. }, _, no) if no.is_empty() && var(c).is_some_and(|x| on.contains(&x)) => continue,
+            _ => {}
+        }
+        if !unused(std::slice::from_ref(s), v) {
+            return (false, Way::Falls);
+        }
+        mixed |= jumps(s);
+        on.retain(|x| !sets(s, *x));
+        if let SK::Assign(l, None, Expr { k: EK::Bool(true), .. }) = &s.k {
+            on.extend(var(l));
+        }
+    }
+    (true, Way::Falls)
 }
 /// Has the value of variable `v` of `f` no other name and no part that something else has, up to the statements `at`, which
 /// store or return it? Its only `let` makes it, only new values go into it, and it is used only as `only_used` says.
@@ -3221,7 +3270,7 @@ fn moves_out(p: &Prog, values: &Vals, f: &Func, v: usize, depth: usize) -> bool 
     }
     let mut sites = vec![];
     find(&f.body, v, &mut sites);
-    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, false) == Some(true);
+    let last = |s: &Stmt| matches!(s.k, SK::Return(_)) || after(&f.body, v, s, false, &mut vec![]).is_some_and(|x| x.0);
     let at: Vec<*const Stmt> = sites.iter().map(|(s, _)| *s as *const Stmt).collect();
     depth <= 20 && !sites.is_empty() && sites.iter().all(|(s, e)| stores_once(e, v, values) && last(s)) && alone(p, values, f, v, &at, depth)
 }
