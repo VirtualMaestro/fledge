@@ -612,24 +612,16 @@ fn could<'a>(facts: &Facts, b: &'a [Stmt], out: &mut Vec<Could<'a>>) {
 }
 
 pub fn plan(p: &Prog, facts: &Facts, f: &Func, me: usize) -> Keep {
-    plan_in(p, facts, f, me, For::Code).0
+    plan_in(p, facts, f, me, true)
 }
-/// What a plan is made for
-#[derive(PartialEq)]
-enum For {
-    Code,
-    /// `kdrops_of`: the functions that the loops here call are not asked which values they free (`Keep::dcalls`)
-    Drops,
-    /// `shared_of`: nothing after that
-    Shared,
-}
-/// The plan, and the types of values that its stores give a second place
-fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, what: For) -> (Keep, HashSet<String>) {
+/// `callees`: also ask the functions that loops call which values they free (`Keep::dcalls`); not when the plan is made
+/// for such a question
+fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, callees: bool) -> Keep {
     let takes = facts.pkeep[me] && !facts.idle[me];
     let mut loops = vec![];
     could(facts, &f.body, &mut loops);
     if loops.is_empty() && !takes {
-        return Default::default();
+        return Keep::default();
     }
     let mut w = Walk { p, facts, me, body: HashMap::default(), returns: vec![], decl: HashMap::default(), sites: vec![], lets: vec![], items: HashMap::new(), names: vec![], binds: vec![], twice: HashSet::new(), born: HashSet::new(), moved: HashSet::new(), sets: HashMap::new(), last: HashMap::new(), given: HashMap::new(), fixed: fixed(p, f, facts.values()), within: within(p, f), outer: HashSet::new(), conditional: HashMap::new(), takes: vec![], regions: region_loops(&f.body), set: HashSet::new(), known: Default::default(), copies: Default::default() };
     set_later(&f.body, &mut w.set);
@@ -673,7 +665,7 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, what: For) -> (Keep, Ha
         }
     }
     if keep.is_empty() && !takes {
-        return Default::default();
+        return Keep::default();
     }
     // a store that cannot be kept for its target takes the keep away from that loop; then targets change.
     // So does a `return` of data that may be in the side arenas: they could not be left, and each call would keep
@@ -777,19 +769,16 @@ fn plan_in(p: &Prog, facts: &Facts, f: &Func, me: usize, what: For) -> (Keep, Ha
     k.born = w.born.iter().copied().filter(|v| w.sites.iter().any(|s| s.whole && s.root == Some(*v) && k.stores.contains_key(&s.stmt))).collect();
     let from = Origins::new(p, facts, me);
     let shared = frees(p, &w, &from, &mut k, &keep, &own);
-    if what == For::Shared {
-        return (k, shared);
-    }
     if takes {
         if kdrops(p, &w, &from, &shared, &own, &mut k) {
             passes(p, facts, me, &w, &from, &shared, &mut k);
         }
     }
-    if what == For::Code {
+    if callees {
         dcalls(p, facts, &w, &from, &shared, &mut k);
     }
     inner(p, f, &w, &shared, &mut k);
-    (k, shared)
+    k
 }
 
 /// Can every store of `f` into data that may be older than the function take its value to any older arena?
@@ -1731,34 +1720,8 @@ fn may_free(p: &Prog, from: &Origins, types: &HashSet<String>, into: &[Ty], shar
 }
 /// What function `g` may free in the arena of its caller: `Keep::kdrops` and `Keep::kinto`
 pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> (HashSet<String>, Vec<Ty>) {
-    let k = plan_in(p, facts, &p.funcs[g], g, For::Drops).0;
+    let k = plan_in(p, facts, &p.funcs[g], g, false);
     (k.kdrops, k.kinto)
-}
-/// The types of values to which the stores of function `g` give a second place, of those that something here moves (`above`)
-pub fn shared_of(p: &Prog, facts: &Facts, g: usize) -> HashSet<String> {
-    let mut out = plan_in(p, facts, &p.funcs[g], g, For::Shared).1;
-    let all = facts.seconds.get_or_init(|| Seconds::new(p, facts));
-    out.retain(|t| all.parts.contains(t));
-    out
-}
-/// Those of the functions that call function `g`, also through others. Such a caller lets `g` free nothing when it frees one of
-/// these types, so a move of one in `g` (`Swaps`) could cost the memory of all else that `g` replaces. As an ordinary store it
-/// leaves that type alone. Another caller of `g`, or a loop of `g` over its own data, could have freed it: that is the price.
-/// A function that `g` calls too lets it free nothing anyway (`passes`).
-pub fn above(p: &Prog, facts: &Facts, g: usize) -> HashSet<String> {
-    let all = facts.seconds.get_or_init(|| Seconds::new(p, facts));
-    let mut seen = all.reached(g);
-    let (mut up, mut i) = (vec![g], 0);
-    while i < up.len() {
-        for &c in &all.callers[up[i]] {
-            if !std::mem::replace(&mut seen[c], true) {
-                up.push(c);
-            }
-        }
-        i += 1;
-    }
-    // the farthest first: each asks for its own callers, and so finds them done
-    up[1..].iter().rev().flat_map(|c| facts.shared(p, *c)).cloned().collect()
 }
 /// The calls of a keep loop to functions that may free what they replace in its arena (`kdrops`): the loop lets them when
 /// none of those types can be held elsewhere by what the loop keeps (`shared`). Then the loop frees (`reuse`).
@@ -1799,12 +1762,6 @@ pub struct Seconds {
     into: HashMap<String, Vec<(usize, Ty)>>,
     unknown: Vec<(usize, Ty)>,
     calls: Vec<Vec<usize>>,
-    /// the functions that call each one
-    callers: Vec<Vec<usize>>,
-    /// the types of the values that each function moves (`Swaps`)
-    moves: Vec<Vec<Ty>>,
-    /// all of these types and of what they hold
-    parts: HashSet<String>,
     /// the functions that the function values may be that each function has
     may: Vec<Vec<usize>>,
     any: Vec<bool>,
@@ -1831,13 +1788,6 @@ impl Seconds {
             }
         }
         seen
-    }
-    /// The types of the values that `g` and the functions it calls move
-    fn moves_in(&self, g: usize) -> Vec<&Ty> {
-        if self.moves.iter().all(|m| m.is_empty()) {
-            return vec![];
-        }
-        self.reached(g).iter().zip(&self.moves).filter(|(r, _)| **r).flat_map(|(_, m)| m).collect()
     }
     /// The types of the values to which `g` and the functions it calls give a second place
     fn refills(&self, g: usize) -> Vec<String> {
@@ -1890,9 +1840,6 @@ impl Seconds {
                 again.push((format!("{:?}", l.ty), format!("{row:?}")));
                 lists.push((format!("{:?}", l.ty), i, (**row).clone()));
             }
-            let types = puts.swaps.types();
-            types.iter().for_each(|t| all.parts.extend(gone(p, t, &HashSet::new())));
-            all.moves.push(types);
             all.olds.push(std::mem::take(&mut puts.swaps.olds));
             all.lists.extend(puts.swaps.refills.iter().map(|s| *s as usize));
             refills.push(again);
@@ -1902,10 +1849,6 @@ impl Seconds {
             if all.one_name(p, values, &t, &refills, &foreign) {
                 all.once.insert(t);
             }
-        }
-        all.callers = vec![vec![]; all.calls.len()];
-        for (i, c) in all.calls.iter().enumerate() {
-            c.iter().for_each(|g| all.callers[*g].push(i));
         }
         // a list that does not count gives its items a second place
         for (t, i, row) in lists.into_iter().filter(|x| !all.once.contains(&x.0)) {
@@ -2252,22 +2195,13 @@ fn refill_shapes(p: &Prog, site: &Site, t: &Ty, row: &Ty, shared: &HashSet<Strin
 fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> HashSet<String> {
     let mut shared = HashSet::new();
     let swaps = Swaps::new(p, w.facts.values(), &p.funcs[w.me]);
-    // where a function that calls this one gives a value a second place, one that moves here, or in a function that may free in
-    // an arena of this one, counts as stored (see `above`)
-    let all = w.facts.seconds.get_or_init(|| Seconds::new(p, w.facts));
-    let mut mine: Vec<&Ty> = all.moves[w.me].iter().collect();
-    for site in w.sites.iter().filter(|s| s.call.is_some()) {
-        let EK::Call(_, _, _, Callee::User(g)) = &site.value.k else { continue };
-        mine.extend(all.moves_in(*g));
-    }
-    if !mine.is_empty() {
-        let up = w.facts.above(p, w.me);
-        shared.extend(mine.into_iter().filter(|t| !gone(p, t, &HashSet::new()).is_disjoint(up)).map(|t| format!("{t:?}")));
-    }
     // what a function that is called here gives a second place
-    for site in w.sites.iter().filter(|s| s.call.is_some()) {
-        let EK::Call(_, _, _, Callee::User(g)) = &site.value.k else { continue };
-        shared.extend(all.refills(*g));
+    if w.sites.iter().any(|s| s.call.is_some()) {
+        let all = w.facts.seconds.get_or_init(|| Seconds::new(p, w.facts));
+        for site in w.sites.iter().filter(|s| s.call.is_some()) {
+            let EK::Call(_, _, _, Callee::User(g)) = &site.value.k else { continue };
+            shared.extend(all.refills(*g));
+        }
     }
     for site in w.sites.iter().filter(|s| k.stores.contains_key(&s.stmt) || s.push.is_some_and(|e| k.pushes.contains_key(&e))) {
         let to = site.push.map_or_else(|| k.stores.get(&site.stmt), |e| k.pushes.get(&e));
@@ -2699,21 +2633,6 @@ impl Swaps {
                 }
             }
         }
-    }
-    /// The types of what moves, without the new list of `survivors`, which has no place before, and without what `pop` and
-    /// `remove` take out: see `above`, such a move frees less than it could, but never costs
-    fn types(&self) -> Vec<Ty> {
-        fn value<'a>(s: *const Stmt) -> Option<&'a Expr> {
-            match &unsafe { &*s }.k { SK::Assign(_, _, r) => Some(r), _ => None }
-        }
-        let items = self.left.iter().filter(|(x, s)| !value(**s).is_some_and(|r| std::ptr::eq(r, **x))).map(|x| x.0);
-        let mut out: Vec<Ty> = vec![];
-        for t in self.stores.iter().filter_map(|s| value(*s)).chain(items.map(|e| unsafe { &**e })).map(|e| &e.ty) {
-            if !out.contains(t) {
-                out.push(t.clone());
-            }
-        }
-        out
     }
     /// Is this store the end of a move already?
     fn ends(&self, s: &Stmt) -> bool {
