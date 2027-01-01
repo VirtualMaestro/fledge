@@ -1,7 +1,7 @@
 // The last item takes the place of one that dies: what was there is freed, in the loop and in a function.
 struct Unit { id: int, name: str, path: [int], hp: int }
 
-struct World { units: [Unit], shots: [Unit], n: int }
+struct World { units: [Unit], shots: [Unit], old: [Unit], n: int }
 
 fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}", path: [i, i+1], hp: 1 }
 
@@ -10,11 +10,19 @@ fn kill(w: World, k: int) {
 	if k<len(w.units) { w.units[k] = last }
 }
 
+// the same, written the other way round
+fn drop(w: World, k: int) {
+	w.old[k] = w.old[len(w.old)-1]
+	pop(w.old)
+}
+
 fn main() {
-	let w = World { units: map(range(0, 20), i => unit(i)), shots: map(range(0, 20), i => unit(i)), n: 0 }
+	let w = World { units: map(range(0, 20), i => unit(i)), shots: map(range(0, 20), i => unit(i)), old: [unit(0), unit(1)], n: 0 }
 	for i in 0..1500000 {
 		kill(w, i%20)
 		push(w.units, unit(i))
+		push(w.old, unit(i))
+		drop(w, i%3)
 		w.shots[i%20].hp = 0
 		var k = 0
 		while k<len(w.shots) {
