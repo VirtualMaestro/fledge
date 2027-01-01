@@ -1,0 +1,25 @@
+// Many units live, each with a map. A round takes the oldest one out; a branch puts it in the place of another one or gives it up.
+// To find what it gives up must not take longer the more units there are (tests/memory/many_records.fdg).
+struct Unit {
+	id: int
+	seen: {int: int}
+}
+
+struct World {
+	units: [Unit]
+}
+
+fn unit(i: int) -> Unit = Unit { id: i, seen: {i: 1, i+1: 2} }
+
+fn main() {
+	let w = World { units: [] }
+	for i in 0..60000 {
+		push(w.units, unit(i))
+	}
+	for i in 0..300000 {
+		push(w.units, unit(i))
+		let x = remove(w.units, 0)
+		if i%64==0 { w.units[1] = x }
+	}
+	print(len(w.units))
+}
