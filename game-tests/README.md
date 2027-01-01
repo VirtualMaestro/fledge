@@ -145,6 +145,7 @@ entries in one store.
 | `holders_fuzz.py` | keys, values and texts that are held while inner loops replace the map they came from (805 of 3,000 wrong before #194) |
 | `last_store_fuzz.py` | a variable whose value moves with its last store: branches, `break`, `continue`, `return`, flags (`run` against `--interpret`) |
 | `swap_out_fuzz.py` | items that `pop` and `remove` take out and one store, or a branch, takes over; the last item put in the place of another one; with FN=1 in functions with loops |
+| `branch_stores_fuzz.py` | what `pop` takes out and one store in a tree of `if`s takes over: literals, options, maps, levels, functions |
 | `no_slices.py` | runs another generator with `pop` and `remove` where its programs shorten a list with a slice: a slice gives each item a second place, and then no wrong free can show |
 | `keys_fuzz.py` | larger programs of the same kind |
 | `takes_fuzz.py` | `pop` and `remove` on new values before and after their store, against `--interpret` or under ASan |

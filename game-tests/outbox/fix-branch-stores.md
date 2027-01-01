@@ -30,7 +30,9 @@ Peak memory of tests/memory/branch_stores.fdg (800,000 rounds), Linux:
 | `fledge run` | 243 MB | 18 MB |
 | `build --release` | 228 MB | 2 MB |
 
-Random programs with these forms, with levels that hold units and functions that call each other, print the same in `run` as in `--interpret` (8,000 programs, and 50 in release with ASan).
+One thing to know: a function that gives up units in a branch now counts as one that frees units. If its caller gives a unit a second place in the same loop (`w.hist[i%2] = w.units[0]`), the loop frees nothing of what that function replaces, as it is already for the plain form. So a few programs keep more than before. In 200 random programs 148 free more now, and 2 less.
+
+Random programs with these forms, with levels that hold units and functions that call each other, print the same in `run` as in `--interpret` (22,000 programs, and some in release with ASan).
 
 This stands on #219, #230, #231 and #232 and has their commits.
 

@@ -19,12 +19,14 @@ fn k1(@builtin(global_invocation_id) id: uvec3, us: [u32], out: [u32]) {
 
 `uint min[long](uint a, uint b) { return /*not for the GPU*/; }`
 
-Generic functions cannot run in a shader, and with #151 a name such as `clamp` or `mix` means the built-in function there. But `min`, `max`, `abs`, `sqrt`, `floor` and `int` of numbers are left to the checker, and that one took the generic function of the program.
+A call `f(x)` of a generic function is refused in a shader, and with #151 a name such as `clamp` or `mix` means the built-in function there. But `min`, `max`, `abs`, `sqrt`, `floor`, `int`, `float` and `f32` of numbers are left to the checker, and that one took the generic function of the program.
 
-Now the lowering says that the built-in one is meant, so the function gives the same in the shader and when it runs on the CPU. Outside of shaders the generic one is called as before.
+Now the lowering says that the built-in one is meant. So the function gives the same in the shader and when it runs on the CPU. Elsewhere the generic one is called as before. A helper that a shader calls counts as shader code, so its `min` is the built-in one for CPU code too.
+
+Functions of an `impl` are not changed: `abs(ps[0])` with `impl Big for P { fn abs(..) }` runs in a shader as before.
 
 Test: tests/ok/generic_beside_shader.fdg, in tests/shaders.sh also for five targets.
 
-This stands on #151 and #222 and has their commits. Its own change is a few lines in src/shader/lower.rs.
+This stands on #151 and #222 and has their commits. Its own change is a few lines in src/shader/lower.rs and src/check.rs.
 
 Cheers
