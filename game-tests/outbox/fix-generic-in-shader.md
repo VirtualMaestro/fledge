@@ -23,7 +23,7 @@ A call `f(x)` of a generic function is refused in a shader, and a name such as `
 
 Now the lowering says that the built-in one is meant. So the function gives the same in the shader and when it runs on the CPU. Elsewhere the generic one is called as before. A helper that a shader calls counts as shader code, so its `min` is the built-in one for CPU code too.
 
-Functions of an `impl` are not changed: `abs(ps[0])` with `impl Big for P { fn abs(..) }` runs in a shader as before. In the body of such a function a generic `min` is still taken, with the same internal error; that is not repaired here.
+Functions of an `impl` are not changed: `abs(ps[0])` with `impl Big for P { fn abs(..) }` runs in a shader as before. In the body of such a function a generic `min` is still taken, often with the same internal error; that is not repaired here.
 
 Test: tests/ok/generic_beside_shader.fdg, in tests/shaders.sh also for five targets, with the errors, `abs` of a u64 and a function of an `impl`.
 
