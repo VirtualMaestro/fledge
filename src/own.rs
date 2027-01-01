@@ -3099,6 +3099,8 @@ fn only_used(b: &[Stmt], v: usize, u: Uses) -> bool {
             SK::Let(..) if here(s) => true, // `moves_out` and `born` ask the same of it
             _ if here(s) => false,
             // plain items and texts are read out of the data
+            // (an item names a part of it still when the loop itself stores it)
+            SK::Each(_, _, a, body, _) if root(a) == Some(v) && !matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, u.values)) && has_store(body, u.at) => false,
             SK::Each(_, _, a, _, x) if root(a) == Some(v) => matches!(&a.ty, Ty::Arr(t) if **t == Ty::Str || plain(t, u.values) || name(*x)) && inside(a, v, u),
             // in a function that gets the data the name ends before the data goes elsewhere
             SK::Expr(e) if takes(e) => taken_out(e, v, u), // nothing gets the item
@@ -3166,74 +3168,101 @@ fn used_there(p: &Prog, values: &Vals, b: &[Stmt], v: usize, at: *const Stmt, fi
     let (seen, names) = Default::default();
     only_used(b, v, Uses { values, at: &[at], calls: Lends { p, seen: &seen, names: &names, depth: 0, reads: true, fills } })
 }
+/// Is one of the statements `at` that do not return in this block?
+fn has_store(b: &[Stmt], at: &[*const Stmt]) -> bool {
+    b.iter().any(|s| !matches!(s.k, SK::Return(_)) && at.iter().any(|x| std::ptr::eq(s, *x)) || blocks(s).into_iter().any(|b| has_store(b, at)))
+}
 /// Is variable v not named in a block?
 fn unused(b: &[Stmt], v: usize) -> bool {
     let mut n = HashMap::new();
     reads(b, &mut n);
     !n.contains_key(&v)
 }
-/// How control leaves the statements that follow one in its block
-#[derive(Clone, Copy, PartialEq)]
-enum Way {
-    /// at the end of the block, or in more than one way
-    Falls,
-    /// always with a `break`
-    Breaks,
-    /// always with a `return`
-    Returns,
+/// The ways in which a block may end.
+#[derive(Clone, Copy, Default)]
+struct Ways {
+    falls: bool, // comes to its end
+    breaks: bool,
+    continues: bool,
+    returns: bool,
 }
-/// Does nothing use variable v after statement `at` of the body b, and how does the block end then? None: `at` is not in b.
-/// After it comes what follows in its blocks, and in a loop around it the next round, if no `break` or `return` follows.
+impl Ways {
+    fn or(self, w: Ways) -> Ways {
+        Ways { falls: self.falls || w.falls, breaks: self.breaks || w.breaks, continues: self.continues || w.continues, returns: self.returns || w.returns }
+    }
+    /// How `b` may leave the block that it stands in, or what it is part of, before its end
+    fn out(b: &[Stmt]) -> Ways {
+        b.iter().fold(Ways::default(), |w, s| {
+            w.or(match &s.k {
+                SK::Break => Ways { breaks: true, ..w },
+                SK::Continue => Ways { continues: true, ..w },
+                SK::Return(_) => Ways { returns: true, ..w },
+                _ => {
+                    let x = blocks(s).into_iter().map(|b| Ways::out(b)).fold(w, Ways::or);
+                    if matches!(s.k, SK::If(..) | SK::Match(_)) { x } else { Ways { returns: x.returns, ..w } }
+                }
+            })
+        })
+    }
+}
+/// Does nothing use variable v after statement `at` of the body b, and how may the block end then? None: `at` is not in b.
+/// After it comes what follows in its blocks, and in a loop around it the next round, if no `break` or `return` comes first.
 /// `on`: the variables that are true from there on, so that `if !done { .. }` does not run.
-fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool, on: &mut Vec<usize>) -> Option<(bool, Way)> {
+fn after(b: &[Stmt], v: usize, at: &Stmt, mut declared: bool, on: &mut Vec<usize>) -> Option<(bool, Ways)> {
     for (i, s) in b.iter().enumerate() {
         if std::ptr::eq(s, at) {
-            let (ok, way) = rest(&b[i + 1..], v, on);
-            return Some((declared && ok, way));
+            let (ok, w) = rest(&b[i + 1..], v, on, Ways::default());
+            return Some((declared && ok, w));
         }
-        if let Some((ok, way)) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared, on)) {
+        if let Some((ok, w)) = blocks(s).into_iter().find_map(|b| after(b, v, at, declared, on)) {
             if !declared || !ok {
-                return Some((ok, way)); // v ends in there
+                return Some((ok, w)); // v ends in there
             }
-            return Some(match (&s.k, way) {
-                (_, Way::Returns) => (true, way),
-                (SK::If(..) | SK::Match(_), Way::Falls) | (SK::While(..) | SK::For(..) | SK::Each(..), Way::Breaks) => rest(&b[i + 1..], v, on),
-                (SK::If(..) | SK::Match(_), Way::Breaks) => (true, way),
-                _ => (false, way),
-            });
+            let (on_goes, left) = match &s.k {
+                SK::If(..) | SK::Match(_) => (w.falls, Ways { falls: false, ..w }),
+                SK::While(..) | SK::For(..) | SK::Each(..) if !w.falls && !w.continues => (w.breaks, Ways { returns: w.returns, ..Ways::default() }),
+                _ => return Some((false, w)), // the next round
+            };
+            return Some(if on_goes { rest(&b[i + 1..], v, on, left) } else { (true, left) });
         }
         declared |= matches!(s.k, SK::Let(.., x) if x == v);
     }
     None
 }
-/// `after` for the statements that follow
-fn rest(b: &[Stmt], v: usize, on: &mut Vec<usize>) -> (bool, Way) {
-    /// May it leave the loop around it or end the round?
-    fn jumps(s: &Stmt) -> bool {
-        matches!(s.k, SK::Break | SK::Continue) || !matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..)) && blocks(s).into_iter().any(|b| b.iter().any(jumps))
-    }
+/// `after` for the statements that follow. `left`: how the block may have ended before them.
+fn rest(b: &[Stmt], v: usize, on: &mut Vec<usize>, mut left: Ways) -> (bool, Ways) {
     fn sets(s: &Stmt, x: usize) -> bool {
         matches!(&s.k, SK::Assign(l, ..) if var(l) == Some(x)) || blocks(s).into_iter().any(|b| b.iter().any(|s| sets(s, x)))
     }
-    let mut mixed = false;
     for s in b {
-        match &s.k {
-            SK::Break => return (true, if mixed { Way::Falls } else { Way::Breaks }),
-            SK::Continue => return (true, Way::Falls),
-            SK::Return(_) => return (unused(std::slice::from_ref(s), v), if mixed { Way::Falls } else { Way::Returns }),
-            SK::If(Expr { k: EK::Not(c), .. }, _, no) if no.is_empty() && var(c).is_some_and(|x| on.contains(&x)) => continue,
-            _ => {}
+        // `if done { .. }` or `if !done { .. }`: which of its blocks runs
+        let runs = match &s.k {
+            SK::If(Expr { k: EK::Not(c), .. }, _, no) if var(c).is_some_and(|x| on.contains(&x)) => Some(no),
+            SK::If(c, yes, _) if var(c).is_some_and(|x| on.contains(&x)) => Some(yes),
+            _ => None,
+        };
+        if let Some(b) = runs {
+            let (ok, w) = rest(b, v, on, left);
+            if !ok || !w.falls {
+                return (ok, w);
+            }
+            left = Ways { falls: false, ..w };
+            continue;
         }
         if !unused(std::slice::from_ref(s), v) {
-            return (false, Way::Falls);
+            return (false, left);
         }
-        mixed |= jumps(s);
+        left = left.or(Ways::out(std::slice::from_ref(s)));
+        if matches!(s.k, SK::Break | SK::Continue | SK::Return(_)) {
+            return (true, left);
+        }
         on.retain(|x| !sets(s, *x));
-        if let SK::Assign(l, None, Expr { k: EK::Bool(true), .. }) = &s.k {
+        // (a `break` before it has left the loop without it)
+        if let (SK::Assign(l, None, Expr { k: EK::Bool(true), .. }), false) = (&s.k, left.breaks) {
             on.extend(var(l));
         }
     }
-    (true, Way::Falls)
+    (true, Ways { falls: true, ..left })
 }
 /// Has the value of variable `v` of `f` no other name and no part that something else has, up to the statements `at`, which
 /// store or return it? Its only `let` makes it, only new values go into it, and it is used only as `only_used` says.

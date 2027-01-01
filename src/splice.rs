@@ -47,7 +47,8 @@ pub fn splice(p: &mut Prog) {
     let mut extra: Vec<Vec<Ty>> = vec![vec![]; p.funcs.len()];
     let mut bodies: Vec<Option<Vec<Stmt>>> = (0..p.funcs.len()).map(|i| {
         let f = &p.funcs[i];
-        if !could[i] || !bad[i] || !all && loops(&f.body) && !crate::own::plan(p, &facts, f, i).loops.is_empty() {
+        // (a body far over the limit of `sizes` is not even rewritten)
+        if !could[i] || !bad[i] || size(&f.body) > 2 * ONCE || !all && loops(&f.body) && !crate::own::plan(p, &facts, f, i).loops.is_empty() {
             return None;
         }
         straight(f).or_else(|| {
