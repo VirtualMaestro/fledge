@@ -2405,6 +2405,9 @@ impl<'a> C<'a> {
                     self.test(c, a);
                     self.block(a);
                     self.line(format!("goto past{n}; }}"));
+                    if let Some((v, t)) = self.keep.of_skip(s) {
+                        self.drop_old(s, Some(t), &format!("v{v}"));
+                    }
                 }
                 SK::Match(m) => self.matching(m, "", Some(n)),
                 _ => unreachable!(),
@@ -2644,7 +2647,7 @@ impl<'a> C<'a> {
             SK::If(c, a, b) => {
                 self.test(c, a);
                 self.block(a);
-                if let Some(&(v, t, _)) = self.keep.discard.get(&(s as *const Stmt)) {
+                if let Some((v, t)) = self.keep.of_skip(s) {
                     self.line("} else {".into());
                     self.drop_old(s, Some(t), &format!("v{v}"));
                     self.block(b);
