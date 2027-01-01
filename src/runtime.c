@@ -5851,6 +5851,11 @@ static void *tn_made_v(tn_side *s, void *p, const int32_t *d, int32_t i) {
             int64_t k = x->key;
             if (d[i + 1] == 1) k = (int64_t)tn_keep_str_slow((tn_str *)k, s);
             tn_use(s);
+            if (!r->cap && m->len > TN_MAP_FIRST) { // the right size at once: a table that it outgrows here would stay
+                int64_t cap = TN_MAP_FIRST;
+                while (cap < m->len) cap *= 2;
+                tn_map_grow_rs(r, cap, s->f > TN_FREES_ON ? s : 0, d[i + 1], 0);
+            }
             void *q = tn_map_put_rs(r, k, d[i + 1], s->f > TN_FREES_ON ? s : 0);
             tn_unuse(s);
             if (d[i + 3]) { // the box of a value struct or a 128-bit number

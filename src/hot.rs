@@ -261,12 +261,15 @@ pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan
         if !fnew.lent[i].params.is_subset(&fo.lent[i].params) {
             return Err(why("fn", &new.funcs[i].name, "now stores something into its arguments that was made earlier; loops of running code free memory by that (spec/memory.md)"));
         }
-        let ((ia, na), (ib, nb)) = (crate::own::relied_on(old, &fo, i), crate::own::relied_on(&new, &fnew, i));
+        let ((ia, na, la), (ib, nb, lb)) = (crate::own::relied_on(old, &fo, i), crate::own::relied_on(&new, &fnew, i));
         if ia != ib {
             return Err(why("fn", &new.funcs[i].name, "gives other values a second place than before; loops of running code free memory by that (spec/memory.md)"));
         }
         if na && !nb {
             return Err(why("fn", &new.funcs[i].name, "may give back something that was made earlier, unlike before; loops of running code free memory by that (spec/memory.md)"));
+        }
+        if !la.is_subset(&lb) {
+            return Err(why("fn", &new.funcs[i].name, "may keep what it gets, or give something in it a second place, unlike before; loops of running code free memory by that (spec/memory.md)"));
         }
         if strict && (a.pure != b.pure || a.fails != b.fails || a.makes != b.makes || a.resizes != b.resizes || ta != tb) {
             return Err(why("fn", &new.funcs[i].name, "changes data, makes memory or may fail where it did not before (or the reverse); compiled callers rely on that"));

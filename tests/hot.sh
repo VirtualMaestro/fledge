@@ -334,4 +334,31 @@ for flag in "" --interpret; do
     change 'gives an array a second name or place' 'for s in g.shots { s.left -= 1 }' $'let l = g.shots\n\tfor s in l { s.left -= 1 }'
     change 'captures values in a function value' 'x => x+1' 'x => x+i-i+1'
 done
+# and for a function that only read what the loop stores after the call
+cat > base.fdg <<'F'
+use time
+
+struct Game {
+	near: [int]
+}
+
+fn look(near: [int]) -> int {
+	let n = 1
+	return near[n-1]
+}
+
+fn main() {
+	let g = Game { near: [] }
+	for i in 0..2000 {
+		let near = [i, i+1]
+		assert look(near)==i
+		g.near = near
+		time.sleep(5)
+		if i==3 { write_file("running", "") }
+	}
+}
+F
+for flag in "" --interpret; do
+    change 'may keep what it gets' 'let n = 1' $'let n = 1\n\tlet all = [near, near]'
+done
 exit $bad
