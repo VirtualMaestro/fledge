@@ -30,16 +30,35 @@ struct More {
 }
 
 @fragment
-fn structs(v: In, in_: More) -> vec4 {
-	if in_.front {
-		return vec4(v.uv, in_.k)
+fn structs(v: In, in__: More) -> vec4 {
+	if in__.front {
+		return vec4(v.uv, in__.k)
 	}
 	return vec4(float(v.n))
 }
 
 @fragment
-fn alone(@location(1) in_: int) -> vec4 {
-	return vec4(float(in_))
+fn alone(@location(1) in__: int) -> vec4 {
+	return vec4(float(in__))
+}
+
+// a struct and a function with the names that the inputs get
+struct last_in {
+	@builtin(position) pos: vec4
+	@location(0) uv: vec2
+}
+
+fn in_(x: float) -> float {
+	var s = x
+	for i in 0..3 {
+		s = s*1.5+sin(s)
+	}
+	return s
+}
+
+@fragment
+fn last(v: last_in, @location(2) k: vec2) -> vec4 {
+	return vec4(v.uv, in_(k.x), k.y)
 }
 
 test "the CPU" {

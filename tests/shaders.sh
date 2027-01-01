@@ -125,6 +125,11 @@ for f in "$here"/*.fdg; do
     fi
 done
 
+# the names and attributes of the one [[stage_in]] of an entry point, also without the Metal compiler
+for want in 'int in__ \[\[user(locn1)\]\] \[\[flat\]\];' 'both(both_in in__ \[\[stage_in\]\])' 'alone(alone_in in___ \[\[stage_in\]\])' 'last(last_in_ in__ \[\[stage_in\]\])'; do
+    grep -q "$want" "$dir/stageins.metal" || fail "stageins msl has no $want"
+done
+
 # Every reserved word of the targets (tests/shaders/words.txt) as a name, for the validators that are installed
 if python3 -c "" 2>/dev/null; then
     targets=

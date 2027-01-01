@@ -1450,7 +1450,7 @@ impl E<'_> {
         // Metal has one [[stage_in]] for an entry point: a struct beside other inputs is put together from it
         let alone = en.params.iter().filter(|x| matches!(x.kind, PKind::StageIn | PKind::Location(_))).count() == 1;
         let mut stage_in = "in_".to_string();
-        while self.names.contains(&stage_in) {
+        while self.names.contains(&stage_in) || self.taken(&stage_in) {
             stage_in.push('_');
         }
         // Reserve helper names before issuing any parameter declarations.
@@ -1536,7 +1536,7 @@ impl E<'_> {
                     let s = &p.structs[*s];
                     let mut fields = vec![];
                     for (f, t) in s.fields.iter().zip(&s.tys) {
-                        let mut n = format!("{id}_{}", self.fid(&f.0));
+                        let mut n = self.fid(&format!("{id}_{}", f.0));
                         while en.params.iter().any(|x| self.id(&x.name) == n) || taken.contains(&n) {
                             n.push('_');
                         }
@@ -1663,8 +1663,12 @@ impl E<'_> {
             self.rename.insert(x.name.clone(), format!("{id}_each"));
         }
         if m && !inputs.is_empty() {
-            let _ = writeln!(self.out, "struct {name}_in {{\n{}\n}};\n", inputs.join("\n"));
-            ps.insert(0, format!("{name}_in {stage_in} [[stage_in]]"));
+            let mut of = format!("{name}_in");
+            while self.taken(&of) {
+                of.push('_');
+            }
+            let _ = writeln!(self.out, "struct {of} {{\n{}\n}};\n", inputs.join("\n"));
+            ps.insert(0, format!("{of} {stage_in} [[stage_in]]"));
         }
         let ret = &f.ret_ty;
         if m {
