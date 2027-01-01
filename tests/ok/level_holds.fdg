@@ -6,7 +6,7 @@ struct Unit {
 
 struct World {
 	units: [Unit]
-	names: {int: Unit}
+	seen: {str: int}
 	grid: [int]
 	n: int
 }
@@ -17,7 +17,7 @@ fn main() {
 
 fn unit(i: int) -> Unit = Unit { id: i, name: $"unit {i}" }
 
-fn world() -> World = World { units: [unit(1), unit(2)], names: {}, grid: [], n: 0 }
+fn world() -> World = World { units: [unit(1), unit(2)], seen: {}, grid: [], n: 0 }
 
 fn play(w: World, from: int) {
 	for level in from..from+3 {
@@ -33,17 +33,18 @@ fn play(w: World, from: int) {
 	}
 }
 
-fn play_last(w: World, from: int) {
+fn play_keys(w: World, from: int) {
 	for level in from..from+3 {
-		w.names[7] = unit(level+1000)
-		let first = w.names[7]
+		w.seen[$"level {level}"] = level
+		let first = keys(w.seen)[len(w.seen)-1]
 		for i in 0..40 {
 			w.grid = [i, i+1, i+2]
 			w.n += len($"garbage {i}")
-			remove(w.names, 7)
-			w.names[7] = unit(i)
+			remove(w.seen, $"level {level}")
+			remove(w.seen, $"key {i-1}")
+			w.seen[$"key {i}"] = i
 		}
-		assert first.name==$"unit {level+1000}"&&first.id==level+1000
+		assert first==$"level {level}"
 	}
 }
 
@@ -53,8 +54,8 @@ test "a unit that the frames remove from an array" {
 	assert w.units[len(w.units)-1].name=="unit 39"&&w.grid[2]==41
 }
 
-test "a unit that the frames remove from a map" {
+test "a text key that the frames remove from a map" {
 	let w = world()
-	for k in 0..3 { play_last(w, k*3) }
-	assert w.names[7].name=="unit 39"
+	for k in 0..3 { play_keys(w, k*3) }
+	assert w.seen["key 39"]==39&&w.grid[2]==41
 }
