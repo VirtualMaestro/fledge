@@ -602,6 +602,37 @@ for target in wgsl spirv msl hlsl glsl; do
 	out=$("$fledge" shader tests/ok/generic_beside_shader.fdg --target $target -o "$dir/beside.$target" 2>&1); case $out in *'"ok":true'*) ;; *) fail "a generic min beside a shader, $target: $out" ;; esac
 done
 grep -q "min(work_us\[i\], 50u)" "$dir/beside.wgsl" || fail "the min of a shader beside a generic one: $(cat "$dir/beside.wgsl")"
+expect FDG0006 '`min` takes 1 or 2 argument(s), got 0' <<'F'
+fn min[T: num](a: T, b: T) -> T = a<b ? a : b
+@compute(1)
+fn cs(@builtin(global_invocation_id) id: uvec3, out: [int]) { out[int(id.x)] = min() }
+F
+cat > "$dir/wide.fdg" <<'F'
+fn abs[T: num](a: T) -> T = a*a
+@compute(1)
+fn cs(@builtin(global_invocation_id) id: uvec3, xs: [u64], out: [u64]) { out[id.x] = abs(xs[id.x]) }
+fn main() {
+	let out: [u64] = [0]
+	cs(uvec3(0), [18446744073709551613], out)
+	print(out[0], abs(3))
+}
+F
+out=$("$fledge" run "$dir/wide.fdg" 2>&1); [ "$out" = "18446744073709551613 9" ] || fail "abs of an u64 in a shader: $out"
+# a function of an impl runs in a shader, `abs` too
+cat > "$dir/impl.fdg" <<'F'
+struct P { x: f32 }
+interface Big { fn abs(a: Self) -> f32 }
+impl Big for P { fn abs(a: P) -> f32 = a.x*2.0 }
+@compute(1)
+fn cs(@builtin(global_invocation_id) id: uvec3, ps: [P], out: [f32]) { out[0] = abs(ps[0]) }
+fn main() {
+	let out = [f32(0.0)]
+	cs(uvec3(0), [P { x: 3.5 }], out)
+	print(out[0])
+}
+F
+out=$("$fledge" run "$dir/impl.fdg" 2>&1); [ "$out" = 7.0 ] || fail "the abs of an impl in a shader: $out"
+out=$("$fledge" shader "$dir/impl.fdg" --target wgsl 2>&1); case $out in *" * 2.0"*) ;; *) fail "the abs of an impl in a shader: $out" ;; esac
 # an impl of an interface of another file: its functions are lib.length there, and `length` is the built-in one
 mkdir -p "$dir/far"
 cat > "$dir/far/lib.fdg" <<'F'
