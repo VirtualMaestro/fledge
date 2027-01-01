@@ -29,7 +29,9 @@ fn all(w: W) -> str {
 class G:
     def __init__(s, r): s.r = r; s.v = 0; s.fns = []
     def new(s): s.v += 1; return f"v{s.v}"
-    def arr(s): return s.r.choice(["w.us", "w.us", "w.us", "w.old", "w.rows[0]", "w.rows[1]", "a"])
+    def arr(s):
+        if FN and s.r.random() < .1: return s.r.choice(["w.rows[w.rows[0][0].hp%2]", "w.rows[i%2]", "w.rows[w.rows[i%2][len(w.rows[i%2])-1].hp%2]"])
+        return s.r.choice(["w.us", "w.us", "w.us", "w.old", "w.rows[0]", "w.rows[1]", "a"])
     def cond(s, a, k):
         r = s.r
         return r.choice([f"{k}<len({a})", f"{k}<len({a})", f"{k}!=len({a})&&{k}<len({a})", f"i%3==0&&{k}<len({a})", f"{k}<len({a})&&{a}[{k}].hp<2", f"less(w, {k}, len({a}))"])
@@ -62,6 +64,12 @@ class G:
         put = r.choice([f"{b}[{k}] = {x}"] * 4 + [f"push({b}, {x})", f"w.best = {x}", f"w.sel = {x}", f"insert({b}, 0, {x})", f"w.m[{k}] = {x}"])
         yes = ([s.side()] if r.random() < .25 else []) + (s.leave(loop) if r.random() < .15 else []) + [put] + ([s.side(x if r.random() < .3 else None)] if r.random() < .25 else []) + (s.leave(loop) if r.random() < .1 else [])
         no = [] if r.random() < .6 else [s.side(x if r.random() < .25 else None)] + (s.leave(loop) if r.random() < .2 else [])
+        if FN and r.random() < .25: L += [r.choice([f"let n{x} = len({b})", "w.n += 1", f"if len({x}.tags)>3 {{ w.n += 1 }}", f"{x}.hp = {k}%3"])]
+        if FN and r.random() < .25: yes = [f"if {s.cond(b, k)} {{"] + [t + y for y in yes] + (["} else {", t + s.side(), "}"] if r.random() < .4 else ["}"]) + ([s.side()] if r.random() < .3 else [])
+        if FN and r.random() < .3:
+            no = no or [s.side()]
+            L += [f"if {r.choice(['i%3==0', f'{k}>=len({b})', f'{x}.hp==2', f'!({s.cond(b, k)})'])} {{"] + [t + y for y in no] + r.choice([["} else {"], [f"}} else if {s.cond(b, k)} {{"]]) + [t + y for y in yes] + ["}"]
+            return L
         L += [f"if {s.cond(b, k)} {{"] + [t + y for y in yes] + (["} else {"] + [t + y for y in no] if no else []) + ["}"]
         if r.random() < .1: L += [s.side(x)]
         return L

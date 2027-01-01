@@ -22,7 +22,7 @@ let last = pop(w.units)
 if k<len(w.units) { w.units[k] = last }
 ```
 
-which the loop understands. Both items are read before that, so a wrong k stops the program at the same line with the same message, with an empty list too (tests/fix.sh checks this in all modes). It also takes `let n = len(a)-1` before it, and `if k<n` or `if k!=n` around the store. k has to be a number, a variable or a field. `-g` and `--hot` keep the lines as they are written, like the calls.
+which the loop understands. Both items are read before that, so a wrong k stops the program at the same line with the same message, with an empty list too (tests/fix.sh checks this in all modes). It also takes `let n = len(a)-1` before it, and `if k<n` or `if k!=n` around the store. k has to be a number, a variable or a field. A list whose place the store itself may change stays as it is written: `g[g[0][0][0]]`, or `n.kids[0].kids`, where `n.kids[0]` may be n. `-g` and `--hot` keep the lines as they are written, like the calls.
 
 Peak memory of tests/memory/swap_out.fdg (1,500,000 rounds), Linux:
 
