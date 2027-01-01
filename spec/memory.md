@@ -120,6 +120,9 @@ Memory is given back by regions, never one value at a time:
     of fields (`w.front`, `w.back`). So does `a[k] = a[len(a)-1]`, `pop(a)`. See tests/memory/swaps.fdg.
     What `pop(a)` or `remove(a, i)` takes out moves too: `let x = pop(a)`, then one store of x, or one in each branch of
     an `if` or `match`. See tests/memory/taken_items.fdg.
+    A list may move as a whole: `w.now = w.later`, `w.later = []`, also with `let now = w.later` and the two stores after it.
+    And its items may: a loop over it that pushes each to one other place, and right after the loop `w.later = []`. Nothing
+    leaves the function from that loop, and nothing in it takes items out of that list or out of another one of the type.
   - "made by this run" is checked by address against the arena below the loop, so values made before the loop
     began, or by an earlier call, are never freed;
   - what a round read stays valid until the round ends, also a value it replaced: that is freed at the start of the
@@ -213,6 +216,10 @@ this type has a second place or name in the program: it is never stored elsewher
 filter one, itself or in a call, has it in a parameter, a variable (`let shots = g.shots`), a `for x in` around that,
 or the place of a store whose value does it (`g.shots[0] = make(g)`).
 Otherwise the items stay, as those of a type with two places.
+A loop may do the same as `filter`: `let left: [Shot] = []`, a loop over `g.shots` that pushes an item to `left` at most once on
+each way through its body, and then `g.shots = left`. New values may go into `left` too. Before the store `left` is only
+pushed to and read for its length, or for a number or text of an item (`left[0].hp`); after it nothing uses `left`. In
+between nothing takes items out of `g.shots`. See tests/memory/survivor_lists.fdg.
 An item may move inside its own array too. `g.shots[i] = pop(g.shots)` frees the item that it replaces. `g.shots[n] = s` after
 `let s = g.shots[i]` gives an item two places for a moment, so no item of this type is freed: neither one that `pop` takes
 out, nor one that a store replaces. Values of other types in the items are. So take dead items out with `filter`, `remove` or

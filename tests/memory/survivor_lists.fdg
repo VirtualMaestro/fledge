@@ -1,0 +1,66 @@
+// What a frame of a game does with its lists, flat in memory: a loop puts what is left into a new list, and that goes back to its
+// place; new things wait in a list of their own until the end of the frame; two lists of events change places.
+struct Shot { at: int, ttl: int, name: str }
+struct Game { shots: [Shot], sparks: [Shot], born: [Shot], now: [Shot], later: [Shot], back: [Shot], n: int }
+
+fn shot(i: int) -> Shot = Shot { at: i, ttl: i%5+2, name: $"shot {i}" }
+
+// the survivors of one list
+fn age(g: Game, frame: int) {
+	let left: [Shot] = []
+	for s in g.shots {
+		if s.at+s.ttl<=frame { continue }
+		push(left, s)
+		if s.at%4==0&&s.at==frame-1 { push(left, shot(frame)) }
+	}
+	g.n = (g.n+len(left))%1000003
+	g.shots = left
+}
+// by number
+fn burn(g: Game, frame: int) {
+	let left: [Shot] = []
+	for i in 0..len(g.sparks) {
+		let s = g.sparks[i]
+		if s.at+s.ttl>frame { push(left, s) }
+	}
+	g.sparks = left
+}
+// what waited joins the others
+fn join_in(g: Game) {
+	for s in g.born {
+		if s.ttl>3 {
+			push(g.shots, s)
+		} else {
+			push(g.sparks, s)
+		}
+	}
+	g.born = []
+}
+// events of this frame and of the next
+fn turn(g: Game) {
+	g.now = g.later
+	g.later = []
+	for e in g.now { g.n = (g.n*7+len(e.name))%1000003 }
+}
+fn turn_back(g: Game) {
+	let now = g.back
+	g.back = []
+	g.now = now
+}
+
+fn main() {
+	let g = Game { shots: [], sparks: [], born: [], now: [], later: [], back: [], n: 0 }
+	for frame in 0..600000 {
+		push(g.born, shot(frame))
+		push(g.born, shot(frame+1))
+		push(g.later, shot(frame+2))
+		push(g.back, shot(frame+3))
+		join_in(g)
+		age(g, frame)
+		burn(g, frame)
+		turn(g)
+		turn_back(g)
+		g.n = (g.n+len(g.now))%1000003
+	}
+	print(g.n, len(g.shots), len(g.sparks))
+}

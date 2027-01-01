@@ -1,0 +1,171 @@
+// A list that a loop fills with items of another one and that goes back to its place, and a list put into another one and then
+// emptied. Each function has something in it that gives an item a second place, or takes one away while it is needed.
+// Each has units of a type of its own (`T`): nothing of a type is freed when any function of the program gives it a second place.
+struct Unit[T] { id: int, name: str, tags: [int], marks: [T] }
+struct World[T] { a: [Unit[T]], b: [Unit[T]], cur: Unit[T], h: int }
+
+fn unit[T](i: int) -> Unit[T] = Unit[T] { id: i, name: $"unit {i}", tags: [i, i*3], marks: [] }
+fn hash[T](u: Unit[T]) -> int = (u.id*31+len(u.name)*7+u.tags[1])%1000003
+fn sum_of[T](list: [Unit[T]]) -> int {
+	var h = len(list)
+	for u in list { h = (h*31+hash(u))%1000003 }
+	return h
+}
+// takes the memory of what was freed
+fn churn[T](w: World[T], i: int) {
+	for k in 0..6 { w.cur = unit[T](700+k+i) }
+}
+
+fn twice[T](w: World[T], i: int) -> int {
+	let left: [Unit[T]] = []
+	for u in w.a {
+		if (u.id+i)%3!=0 { push(left, u) }
+		if (u.id+i)%5==0&&len(left)<9 { push(left, u) }
+	}
+	let n = len(left)
+	w.a = left
+	return n
+}
+fn read_after[T](w: World[T], i: int) -> int {
+	let left: [Unit[T]] = []
+	for u in w.a {
+		if u.id%3!=0 { push(left, u) }
+	}
+	w.a = left
+	w.a = []
+	churn(w, i)
+	return sum_of(left)
+}
+fn taken_between[T](w: World[T], i: int) -> int {
+	let left: [Unit[T]] = []
+	for u in w.a {
+		if u.id%3!=1 { push(left, u) }
+	}
+	w.a = filter(w.a, u => u.id%2==0)
+	churn(w, i)
+	w.a = left
+	return sum_of(w.a)
+}
+fn taken_in_loop[T](w: World[T], i: int) -> int {
+	let left: [Unit[T]] = []
+	for u in w.a {
+		push(left, u)
+		if u.id%4==1 {
+			if len(w.a)>1 { w.a[1] = unit[T](i) }
+			churn(w, i)
+			break
+		}
+	}
+	w.a = left
+	return sum_of(w.a)
+}
+fn two_lists[T](w: World[T], i: int) -> int {
+	let left: [Unit[T]] = []
+	for u in w.a {
+		if u.id%3!=0 { push(left, u) }
+	}
+	w.b = left
+	w.a = left
+	w.b = filter(w.b, u => u.id%2==0)
+	churn(w, i)
+	return sum_of(w.a)
+}
+fn other_list[T](w: World[T], i: int) -> int {
+	var left: [Unit[T]] = []
+	for u in w.a {
+		if u.id%3!=0 { push(left, u) }
+	}
+	if i%3==0 { left = w.b }
+	w.a = left
+	w.b = []
+	churn(w, i)
+	return sum_of(w.a)
+}
+fn left_early[T](w: World[T], i: int) -> int {
+	for u in w.a {
+		push(w.b, u)
+		if u.id%7==3 { return 1 }
+	}
+	w.a = []
+	return 0
+}
+fn taken_while_moved[T](w: World[T], i: int) -> int {
+	w.b = []
+	for u in w.a {
+		push(w.b, u)
+		if len(w.a)>2 { remove(w.a, 0) }
+		churn(w, i)
+	}
+	w.a = []
+	return sum_of(w.b)
+}
+
+fn fill[T](w: World[T], i: int) {
+	for k in 0..4 { push(w.a, unit[T](i*2+k)) }
+	if len(w.a)>12 { w.a = filter(w.a, u => u.id>i) }
+}
+fn done[T](w: World[T], i: int, n: int) {
+	churn(w, i)
+	w.h = (w.h*31+n+sum_of(w.a)*3+sum_of(w.b))%1000003
+}
+fn world[T]() -> World[T] = World[T] { a: [], b: [], cur: unit[T](0), h: 0 }
+
+fn main() {
+	let a = world[int]()
+	for i in 0..60 {
+		fill(a, i)
+		let n = twice(a, i)
+		done(a, i, n)
+	}
+	print("twice", a.h)
+	let b = world[long]()
+	for i in 0..60 {
+		fill(b, i)
+		let n = read_after(b, i)
+		done(b, i, n)
+	}
+	print("read_after", b.h)
+	let c = world[f64]()
+	for i in 0..60 {
+		fill(c, i)
+		let n = taken_between(c, i)
+		done(c, i, n)
+	}
+	print("taken_between", c.h)
+	let d = world[bool]()
+	for i in 0..60 {
+		fill(d, i)
+		let n = taken_in_loop(d, i)
+		done(d, i, n)
+	}
+	print("taken_in_loop", d.h)
+	let e = world[str]()
+	for i in 0..60 {
+		fill(e, i)
+		let n = two_lists(e, i)
+		done(e, i, n)
+	}
+	print("two_lists", e.h)
+	let f = world[u8]()
+	for i in 0..60 {
+		fill(f, i)
+		let n = other_list(f, i)
+		done(f, i, n)
+	}
+	print("other_list", f.h)
+	let g = world[i16]()
+	for i in 0..60 {
+		fill(g, i)
+		let n = left_early(g, i)
+		if i%5==4 { g.b = [] }
+		done(g, i, n)
+	}
+	print("left_early", g.h)
+	let h = world[u32]()
+	for i in 0..60 {
+		fill(h, i)
+		let n = taken_while_moved(h, i)
+		done(h, i, n)
+	}
+	print("taken_while_moved", h.h)
+}
