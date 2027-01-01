@@ -125,8 +125,9 @@ Memory is given back by regions, never one value at a time:
     the block, and no item goes away: no list of them, no item and no value with one in it is replaced or taken out. Or first
     `let old = w.later`, `w.later = []`, and then the loop: the last use of `old`, which is only read for numbers and texts before.
     Arrays of this type have one place and no other name then, as for the items that `filter` leaves out (below).
-    In a function all these moves count only when no function that calls it, also through others, gives a value of these types
-    a second place (`push(w.log, w.units[0])`). That one keeps them anyway, and then the function frees what else it replaces.
+    In a function these moves count only when no function that calls it, also through others, gives a value of these types a
+    second place (`push(w.log, w.units[0])`). Else that caller could let the function free nothing at all. So the items stay, and
+    what else the function replaces is freed. It is the same in a function between the two.
     See tests/memory/shared_in_caller.fdg.
   - "made by this run" is checked by address against the arena below the loop, so values made before the loop
     began, or by an earlier call, are never freed;

@@ -1713,8 +1713,7 @@ fn passes(p: &Prog, facts: &Facts, me: usize, w: &Walk, from: &Origins, shared: 
             continue;
         }
         let (types, into) = facts.kdrops(p, *g);
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
-        if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
+        if may_free(p, from, types, into, shared, a, &before) {
             k.dcalls.insert(c);
             k.kdrops.extend(types.iter().cloned());
             k.kinto.extend(into.iter().cloned());
@@ -1724,31 +1723,42 @@ fn passes(p: &Prog, facts: &Facts, me: usize, w: &Walk, from: &Origins, shared: 
         }
     }
 }
+/// May a call with the arguments `a` free these types (`kdrops_of`)? None of them is shared, and each argument that holds a
+/// place which the function replaces leads to older data, or holds nothing of these types that has another place.
+fn may_free(p: &Prog, from: &Origins, types: &HashSet<String>, into: &[Ty], shared: &HashSet<String>, a: &[Expr], before: &dyn Fn(usize) -> bool) -> bool {
+    let only = |x: &Expr| from.old(x, before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
+    !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only)
+}
 /// What function `g` may free in the arena of its caller: `Keep::kdrops` and `Keep::kinto`
 pub fn kdrops_of(p: &Prog, facts: &Facts, g: usize) -> (HashSet<String>, Vec<Ty>) {
     let k = plan_in(p, facts, &p.funcs[g], g, For::Drops).0;
     (k.kdrops, k.kinto)
 }
-/// The types of values to which the stores of function `g` give a second place
+/// The types of values to which the stores of function `g` give a second place, of those that something here moves (`above`)
 pub fn shared_of(p: &Prog, facts: &Facts, g: usize) -> HashSet<String> {
-    plan_in(p, facts, &p.funcs[g], g, For::Shared).1
+    let mut out = plan_in(p, facts, &p.funcs[g], g, For::Shared).1;
+    let all = facts.seconds.get_or_init(|| Seconds::new(p, facts));
+    out.retain(|t| all.parts.contains(t));
+    out
 }
-/// Those of the functions that call function `g`, also through others. They let it free nothing in their arena when it frees
-/// such a type, so a move of one there (`Swaps`) would only cost: as an ordinary store it leaves that type alone, and all else
-/// is freed. A function that `g` calls too lets it free nothing anyway (`passes`).
+/// Those of the functions that call function `g`, also through others. Such a caller lets `g` free nothing when it frees one of
+/// these types, so a move of one in `g` (`Swaps`) could cost the memory of all else that `g` replaces. As an ordinary store it
+/// leaves that type alone. Another caller of `g`, or a loop of `g` over its own data, could have freed it: that is the price.
+/// A function that `g` calls too lets it free nothing anyway (`passes`).
 pub fn above(p: &Prog, facts: &Facts, g: usize) -> HashSet<String> {
     let all = facts.seconds.get_or_init(|| Seconds::new(p, facts));
-    let below = all.reached(g);
-    let (mut seen, mut todo, mut out) = (below.clone(), vec![g], HashSet::new());
-    while let Some(f) = todo.pop() {
-        for &c in &all.callers[f] {
+    let mut seen = all.reached(g);
+    let (mut up, mut i) = (vec![g], 0);
+    while i < up.len() {
+        for &c in &all.callers[up[i]] {
             if !std::mem::replace(&mut seen[c], true) {
-                out.extend(facts.shared(p, c).iter().cloned());
-                todo.push(c);
+                up.push(c);
             }
         }
+        i += 1;
     }
-    out
+    // the farthest first: each asks for its own callers, and so finds them done
+    up[1..].iter().rev().flat_map(|c| facts.shared(p, *c)).cloned().collect()
 }
 /// The calls of a keep loop to functions that may free what they replace in its arena (`kdrops`): the loop lets them when
 /// none of those types can be held elsewhere by what the loop keeps (`shared`). Then the loop frees (`reuse`).
@@ -1759,8 +1769,7 @@ fn dcalls(p: &Prog, facts: &Facts, w: &Walk, from: &Origins, shared: &HashSet<St
         let Some(&Target::Loop(t)) = k.calls.get(&c) else { continue };
         let (types, into) = facts.kdrops(p, *g);
         let before = |v: usize| !w.decl.get(&v).is_some_and(|d| site.around.iter().any(|l| k.loops.get(l) == Some(&t) && d.contains(l)));
-        let only = |x: &Expr| from.old(x, &before, 0) || into.iter().all(|t| !holds(p, &x.ty, &HashSet::from([format!("{t:?}")])) || !from.shares(t, types));
-        if !types.is_empty() && types.is_disjoint(shared) && a.iter().all(only) {
+        if may_free(p, from, types, into, shared, a, &before) {
             k.dcalls.insert(c);
             k.reuse.insert(t);
         }
@@ -1794,6 +1803,8 @@ pub struct Seconds {
     callers: Vec<Vec<usize>>,
     /// the types of the values that each function moves (`Swaps`)
     moves: Vec<Vec<Ty>>,
+    /// all of these types and of what they hold
+    parts: HashSet<String>,
     /// the functions that the function values may be that each function has
     may: Vec<Vec<usize>>,
     any: Vec<bool>,
@@ -1879,7 +1890,9 @@ impl Seconds {
                 again.push((format!("{:?}", l.ty), format!("{row:?}")));
                 lists.push((format!("{:?}", l.ty), i, (**row).clone()));
             }
-            all.moves.push(puts.swaps.types());
+            let types = puts.swaps.types();
+            types.iter().for_each(|t| all.parts.extend(gone(p, t, &HashSet::new())));
+            all.moves.push(types);
             all.olds.push(std::mem::take(&mut puts.swaps.olds));
             all.lists.extend(puts.swaps.refills.iter().map(|s| *s as usize));
             refills.push(again);
@@ -2239,10 +2252,14 @@ fn refill_shapes(p: &Prog, site: &Site, t: &Ty, row: &Ty, shared: &HashSet<Strin
 fn frees(p: &Prog, w: &Walk, from: &Origins, k: &mut Keep, keep: &[*const Stmt], own: &Ids) -> HashSet<String> {
     let mut shared = HashSet::new();
     let swaps = Swaps::new(p, w.facts.values(), &p.funcs[w.me]);
-    // where a function that calls this one gives a value a second place, one that moves here or in a called function counts as
-    // stored (see `above`)
+    // where a function that calls this one gives a value a second place, one that moves here, or in a function that may free in
+    // an arena of this one, counts as stored (see `above`)
     let all = w.facts.seconds.get_or_init(|| Seconds::new(p, w.facts));
-    let mine = all.moves_in(w.me);
+    let mut mine: Vec<&Ty> = all.moves[w.me].iter().collect();
+    for site in w.sites.iter().filter(|s| s.call.is_some()) {
+        let EK::Call(_, _, _, Callee::User(g)) = &site.value.k else { continue };
+        mine.extend(all.moves_in(*g));
+    }
     if !mine.is_empty() {
         let up = w.facts.above(p, w.me);
         shared.extend(mine.into_iter().filter(|t| !gone(p, t, &HashSet::new()).is_disjoint(up)).map(|t| format!("{t:?}")));
@@ -2683,14 +2700,15 @@ impl Swaps {
             }
         }
     }
-    /// The types of what moves, without the new list of `survivors`, which has no place before
+    /// The types of what moves, without the new list of `survivors`, which has no place before, and without what `pop` and
+    /// `remove` take out: see `above`, such a move frees less than it could, but never costs
     fn types(&self) -> Vec<Ty> {
-        fn value(s: *const Stmt) -> Option<&'static Expr> {
+        fn value<'a>(s: *const Stmt) -> Option<&'a Expr> {
             match &unsafe { &*s }.k { SK::Assign(_, _, r) => Some(r), _ => None }
         }
         let items = self.left.iter().filter(|(x, s)| !value(**s).is_some_and(|r| std::ptr::eq(r, **x))).map(|x| x.0);
         let mut out: Vec<Ty> = vec![];
-        for t in self.stores.iter().filter_map(|s| value(*s)).chain(self.moved.iter().chain(items).map(|e| unsafe { &**e })).map(|e| &e.ty) {
+        for t in self.stores.iter().filter_map(|s| value(*s)).chain(items.map(|e| unsafe { &**e })).map(|e| &e.ty) {
             if !out.contains(t) {
                 out.push(t.clone());
             }
