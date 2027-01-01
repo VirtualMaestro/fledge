@@ -4220,7 +4220,7 @@ impl<'a> Checker<'a> {
                 Ty::Arr(_) | Ty::Map(..) => {
                     label = format!("len({label})");
                     let vsp = v.sp;
-                    made(EK::Call("len".into(), vsp, vec![v], Callee::Unresolved), vsp, Ty::Int)
+                    made(EK::Call("len".into(), vsp, vec![v], Callee::Builtin(B::Len)), vsp, Ty::Int)
                 }
                 Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str => v,
                 Ty::Enum(_, k) if k > 0 => v,
