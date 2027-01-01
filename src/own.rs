@@ -2998,6 +2998,10 @@ struct Seen {
     level: Cell<usize>,
     /// how often a parameter came up again, which counts as a yes until the first one is done
     again: Cell<usize>,
+    /// the answer was no because of DEEP: another way to this function may be shorter
+    deep: Cell<bool>,
+    /// only collect the questions that an answer stands on (`asked`)
+    below: Option<RefCell<Vec<Ask>>>,
 }
 const DEEP: usize = 200;
 #[derive(Clone, Copy)]
@@ -3109,6 +3113,10 @@ fn only_used(b: &[Stmt], v: usize, u: Uses) -> bool {
 /// Does function `g` only use the data of its parameter `i` as `only_used` says, and put only new values into it? Then the
 /// data has no other name and no part that something else has after the call either.
 fn gives_back(p: &Prog, values: &Vals, g: usize, i: usize, how: (usize, bool), seen: &Seen) -> bool {
+    if let Some(b) = &seen.below {
+        b.borrow_mut().push((g, i, how));
+        return gives_back(p, values, g, i, how, &Default::default());
+    }
     if let Some(x) = values.5.lock().unwrap().get(&(g, i, how)) {
         return *x;
     }
@@ -3120,8 +3128,14 @@ fn gives_back(p: &Prog, values: &Vals, g: usize, i: usize, how: (usize, bool), s
     }
     let f = &p.funcs[g];
     seen.level.set(seen.level.get() + 1);
-    let x = seen.level.get() < DEEP && f.ext.is_none() && i < f.nparams && !f.name.contains(" parallel ") && used_alone(p, values, f, i, &[], how, seen);
+    if seen.level.get() > DEEP {
+        seen.deep.set(true);
+    }
+    let x = !seen.deep.get() && f.ext.is_none() && i < f.nparams && !f.name.contains(" parallel ") && used_alone(p, values, f, i, &[], how, seen);
     seen.level.set(seen.level.get() - 1);
+    if !x && seen.deep.get() {
+        return false;
+    }
     if !x || seen.again.get() == again {
         values.5.lock().unwrap().insert((g, i, how), x);
     } else if first {
@@ -3259,12 +3273,19 @@ pub fn relied_on(p: &Prog, facts: &Facts, g: usize) -> (Vec<String>, bool) {
 }
 /// A question of `gives_back`: function, parameter, depth and `Lends::reads`
 pub type Ask = (usize, usize, (usize, bool));
-/// What the code of the program relies on about the functions that it calls: these only use the data that they get.
+/// What the code of the program relies on about the functions that it calls: these only use the data that they get. With
+/// the answers that such an answer stands on: a function that waits while the reload comes goes on with its old body.
 pub fn asked(p: &Prog) -> HashSet<Ask> {
     let facts = Facts::new(p).closed_calls(p, false);
     p.funcs.iter().enumerate().filter(|(_, f)| f.ext.is_none()).for_each(|(i, f)| { plan(p, &facts, f, i); });
-    let asked = facts.values().6.lock().unwrap();
-    asked.clone()
+    let mut all = facts.values().6.lock().unwrap().clone();
+    let mut todo: Vec<Ask> = all.iter().copied().collect();
+    while let Some((g, i, how)) = todo.pop() {
+        let seen = Seen { below: Some(Default::default()), ..Default::default() };
+        used_alone(p, facts.values(), &p.funcs[g], i, &[], how, &seen);
+        todo.extend(seen.below.unwrap().into_inner().into_iter().filter(|a| all.insert(*a)));
+    }
+    all
 }
 /// Is the answer still yes in this program?
 pub fn still(p: &Prog, facts: &Facts, (g, i, how): Ask) -> bool {
