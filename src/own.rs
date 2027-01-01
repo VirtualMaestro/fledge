@@ -1830,7 +1830,7 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
     for site in &w.takes {
         // `let x = pop(a)`, then `if k<len(a) { a[k] = x }`: the value goes only when the store does not run
         let skipped = w.taken.get(&(site.value as *const Expr));
-        if skipped.is_some_and(|s| s.0.is_empty()) || moved.contains(&(site.value as *const Expr)) {
+        if skipped.map_or(moved.contains(&(site.value as *const Expr)), |s| s.0.is_empty()) {
             continue;
         }
         // in a loop that has the arena while it runs (`Keep::over`) it waits in the lists of that loop, as `frees` planned it
