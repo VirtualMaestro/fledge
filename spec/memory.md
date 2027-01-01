@@ -203,8 +203,9 @@ Memory is given back by regions, never one value at a time:
     `order(near)`. Not one that stores it or a part of it elsewhere, gives an item in it a second place or gives it back, nor
     one with `match` or `if let` on a part of it or with `sort_by`. See
     tests/memory/lent_before_store.fdg. Each branch may have a store of its own. A store in an inner loop counts when
-    `break` or `return` follows, as in the search for a free place, also with `done = true` before the `break` and
-    `if !done { push(w.units, u) }` after the loop (tests/memory/pool_stores.fdg). It
+    `break` or `return` follows on every way, as in the search for a free place, also with `done = true` before the
+    `break` and `if !done { push(w.units, u) }` after the loop (tests/memory/pool_stores.fdg). Not with a `continue`, and
+    not in a loop over what the value itself holds (`for p in u.parts { all[0] = u  break }`). It
     may be a part of a literal, and the statement may also read a number or text of it: `Room { size: len(tiles), tiles:
     tiles }`. With `let r = Room { tiles: tiles }`, then a store of r, both move;
   - a function of the program whose every `return` gives a new value or a variable of that kind;
