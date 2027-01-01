@@ -125,11 +125,24 @@ class G:
             q = r.random()
             if q < .35 and s.stores < 2:
                 o.append(t + s.store(i))
-                if s.fl and r.random() < .5: o.append(t + s.fl[-1] + " = true")
+                if s.fl and r.random() < .15: o.append(t + f"if {s.cond(i)} {{ {s.leave(loop) or 'W.n += 1'} }}")
+                if s.fl and r.random() < .55: o.append(t + r.choice(s.fl) + " = true")
+                if s.fl and r.random() < .1: o.append(t + f"if {s.cond(i)} {{ {r.choice(s.fl)} = {r.choice(['true', 'false'])} }}")
                 if r.random() < .4 and s.leave(loop): o.append(t + s.leave(loop)); return o
             elif q < .42 and s.fl: o.append(t + r.choice(s.fl) + r.choice([" = true"] * 3 + [" = false"]))
             elif q < .55 and s.leave(loop): o.append(t + f"if {s.cond(i)} {{ {s.leave(loop)} }}")
-            elif q < .6: o.append(t + s.small(i))
+            elif q < .57: o.append(t + s.small(i))
+            elif q < .63 and s.leave(loop):
+                x = s.id("x"); o += [t + f"let {x} = match {i}%3 {{ {r.randrange(3)} => {s.leave(loop)}, _ => 2 }}", t + f"W.n += {x}"]
+            elif q < .73 and s.fl:
+                f = r.choice(s.fl); n = r.choice(["", "!"]); o.append(t + f"if {n}{f} {{")
+                yes, no = (s.seq(t + "\t", max(d - 1, 0), loop, i) for _ in "ab")
+                z = r.random(); lv = s.leave(loop)
+                if z < .35 and lv: yes = [t + "\t" + lv]
+                elif z < .5 and lv: no = [t + "\t" + lv]
+                elif z < .6: yes.append(t + "\t" + f + " = " + r.choice(["true", "false"]))
+                o += yes + ([t + "} else {"] + no if r.random() < .6 else []) + [t + "}"]
+            elif q < .76 and s.fl and len(s.fl) > 1: o.append(t + s.fl[0] + " = " + r.choice(["true", "true", s.fl[1], "!" + s.fl[1]]))
             elif q < .8 and d:
                 o += [t + f"if {s.cond(i)} {{"] + s.seq(t + "\t", d - 1, loop, i)
                 if r.random() < .3: o += [t + "} else {"] + s.seq(t + "\t", d - 1, loop, i)
@@ -141,7 +154,7 @@ class G:
         return o
     def loop(s, t, d, loop, i):
         r = s.r; o = []; f = None; v = s.id("k")
-        if r.random() < .4: f = s.id("f"); o.append(t + f"var {f} = false"); s.fl.append(f)
+        if r.random() < .6: f = s.id("f"); o.append(t + f"var {f} = false"); s.fl.append(f)
         q = r.random()
         if q < .6: o += [t + f"for {v} in 0..{r.choice([1,2,3,4])} {{"] + s.seq(t + "\t", d - 1, True, v) + [t + "}"]
         elif q < .8 or NOALIAS: o += [t + f"var {v} = 0", t + f"while {v}<3 {{", t + f"\t{v} += 1"] + s.seq(t + "\t", d - 1, True, v) + [t + "}"]
@@ -149,7 +162,12 @@ class G:
             a = s.id("a"); s.al.append(a)
             o += [t + f"for {a} in u.ps {{", t + f"\tlet {v} = {a}.hp"] + s.seq(t + "\t", d - 1, True, v) + [t + "}"]; s.al.pop()
         if f:
-            if r.random() < .7:
+            z = r.random()
+            if r.random() < .08: o.append(t + f + r.choice([" = false", " = true", " = W.n%2==0"]))
+            if z < .15 and s.leave(loop): o.append(t + f"if {f} {{ {s.leave(loop)} }}")
+            elif z < .3: o += [t + f"if {f} {{"] + s.seq(t + "\t", max(d - 2, 0), loop, i) + [t + "} else {", t + "\t" + s.store(i), t + "}"]
+            elif z < .4: o += [t + f"if !{f} {{", t + "\t" + s.store(i), t + "} else {"] + s.seq(t + "\t", max(d - 2, 0), loop, i) + [t + "}"]
+            elif z < .8:
                 o += [t + f"if !{f} {{", t + "\t" + s.store(i)] + ([t + "\t" + s.leave(loop)] if s.leave(loop) and r.random() < .3 else []) + [t + "}"]
             s.fl.pop()
         return o
@@ -158,7 +176,7 @@ class G:
             s.stores = 0; s.flags = []; s.fl = []; s.al = []; s.plain = True
             b = s.seq("\t", 3, False, "i") if s.r.random() < .5 else s.loop("\t", 4, False, "i")
             if s.r.random() < .3: b += s.seq("\t", 2, False, "i")
-            if s.stores and s.stores < 4 and len(b) < 40: return b
+            if s.stores and s.stores < 5 and len(b) < 45: return b
         return s.unit0()
     def unit0(s):
         """a body with one new value, tries until it stores it"""
@@ -176,7 +194,7 @@ class G:
                 b = s.unit(); m += ["\t\tif i>=0 {", f"\t\t\tlet u = mk(i+{k})", f"\t\t\tlet g = {g}"] + ["\t\t" + x.replace("W.", "w.") for x in b] + ["\t\t}"]
             elif kind == "fn":
                 t = r.choice(["", "int", "long", "bool"])
-                s.ret = {"": lambda: "", "int": lambda: r.choice(["i", "3", "W.n", "len(W.us)"]), "long": lambda: r.choice(["i", "long(i)*3000000000", "W.n"]), "bool": lambda: r.choice(["true", "false", "W.n%2==0"])}[t]
+                s.ret = {"": lambda: "", "int": lambda: r.choice(["i", "3", "W.n", "len(W.us)", "u.hp" if r.random() < .2 else "7"]), "long": lambda: r.choice(["i", "long(i)*3000000000", "W.n"]), "bool": lambda: r.choice(["true", "false", "W.n%2==0"])}[t]
                 own = r.random() < .3
                 b = s.unit()
                 b = [x.replace("W.", "w.") for x in b]
