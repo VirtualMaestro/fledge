@@ -143,6 +143,8 @@ entries in one store.
 | `shader_cpu_gpu.py` | random compute shaders: `run` and `--interpret` against SPIR-V on lavapipe; found `v.yx = v` and the shifts of 64-bit integers, `u+(k>>1)` |
 | `int_u32_forms.py` | an int next to a u32 in a shader, one form at a time, CPU against lavapipe |
 | `holders_fuzz.py` | keys, values and texts that are held while inner loops replace the map they came from (805 of 3,000 wrong before #194) |
+| `last_store_fuzz.py` | a variable whose value moves with its last store: branches, `break`, `continue`, `return`, flags (`run` against `--interpret`) |
+| `swap_out_fuzz.py` | items that `pop` and `remove` take out and one store, or a branch, takes over; the last item put in the place of another one; with FN=1 in functions with loops |
 | `keys_fuzz.py` | larger programs of the same kind |
 | `takes_fuzz.py` | `pop` and `remove` on new values before and after their store, against `--interpret` or under ASan |
 | `finds_fuzz.py` | functions that give back what they found, made, or both; loops store it next to stores that replace the same data |
