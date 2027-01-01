@@ -988,6 +988,8 @@ struct Older<'a> {
     /// those that a pattern names: a part of the value
     binds: HashSet<usize>,
     fixed: HashSet<usize>,
+    /// where `born_lets` are stored: from there on they are a part of that data
+    stored: HashMap<usize, &'a Expr>,
     /// what the functions of the program give back (`Find`)
     finds: &'a [Option<Find>],
 }
@@ -1034,7 +1036,16 @@ impl<'a> Older<'a> {
         }
         let mut binds = HashSet::new();
         named(&f.body, &mut binds);
-        Older { nparams: f.nparams, of, binds, fixed: fixed(p, f, values), finds }
+        let place = |s: &'a Stmt| match &s.k {
+            SK::Assign(l, ..) => match &l.k {
+                EK::Field(x, ..) | EK::Index(x, _) => Some(&**x),
+                _ => None,
+            },
+            SK::Expr(e) => pushed(e).map(|x| x.0),
+            _ => None,
+        };
+        let stored = born_lets(p, values, f).into_iter().filter_map(|(v, _, at)| Some((v, place(at)?))).collect();
+        Older { nparams: f.nparams, of, binds, fixed: fixed(p, f, values), stored, finds }
     }
     /// Do the arguments of the call `e`, from which the function takes what it gives (`Find::params`), lead to older data?
     fn leads(&self, e: &Expr, found: &Find, seen: &mut Met, params: &mut BTreeSet<usize>) -> bool {
@@ -1334,6 +1345,11 @@ impl Giving<'_> {
     fn variable(&mut self, e: &Expr, v: usize) -> bool {
         if !self.seen.insert(v) {
             return true;
+        }
+        // `let u = unit(i)`, `push(w.units, u)`, `return u`: u is in the data of w
+        if let Some(place) = self.older.stored.get(&v).filter(|_| self.at.iter().all(|s| matches!(s.0.k, SK::Return(_)))) {
+            self.there = true;
+            return self.from(place);
         }
         let older = self.older;
         let Some(of) = older.of.get(&v) else { return false };
@@ -3222,7 +3238,7 @@ impl<'a> Walk<'a> {
             let before = self.outer.len();
             for &(v, s, at) in &lets {
                 let Some(site) = self.sites.iter().find(|s| std::ptr::eq(s.stmt, at)) else { continue };
-                if self.outer.contains(&v) || site.call.is_some() || site.boxed || site.key.is_some() || self.target(site, &[], own, true) != Some(Target::Outer) {
+                if self.outer.contains(&v) || site.call.is_some() || site.boxed || self.target(site, &[], own, true) != Some(Target::Outer) {
                     continue;
                 }
                 let SK::Let(.., e, _) = &s.k else { continue };
@@ -3783,11 +3799,15 @@ fn born_let<'a>(p: &Prog, values: &Vals, f: &Func, s: &Stmt, rest: &'a [Stmt]) -
     if !heap || !new || f.locals.get(*v) != Some(&e.ty) {
         return None;
     }
-    let at = rest.iter().find(|s| match &s.k {
+    let k = rest.iter().position(|s| match &s.k {
         SK::Assign(_, _, r) => stores(r, *v),
         SK::Expr(e) => pushed(e).is_some_and(|(_, x)| stores(x, *v)),
         _ => false,
     })?;
+    let at = &rest[k];
+    // `return b` after it gives back what is in that data by then (`Giving::variable`)
+    let mut uses: Vec<*const Stmt> = vec![at];
+    uses.extend(rest[k..].iter().filter(|s| matches!(&s.k, SK::Return(Some(e)) if var(e) == Some(*v))).map(|s| s as *const Stmt));
     let mut n = 0;
     lets(&f.body, *v, &mut n);
     if n != 1 {
@@ -3798,8 +3818,7 @@ fn born_let<'a>(p: &Prog, values: &Vals, f: &Func, s: &Stmt, rest: &'a [Stmt]) -
         SK::Expr(e) => pushed(e)?,
         _ => return None,
     };
-    let keyed = matches!(&place.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
-    (stores_once(value, *v, values) && !keyed && !matches!(place.k, EK::Var(..)) && used_there(p, values, &f.body, *v, at, &[], false) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
+    (stores_once(value, *v, values) && !matches!(place.k, EK::Var(..)) && used_up_to(p, values, &f.body, *v, &uses) && !(called(value, values) && ends(p, values, f, value))).then_some((*v, at))
 }
 /// A branch of an `if`: the first one (true), or the one after `else`
 type Branch = (*const Stmt, bool);
