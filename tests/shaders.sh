@@ -597,6 +597,30 @@ fn main() {
 F
 out=$("$fledge" run "$tmp/named.fdg" 2>&1); [ "$out" = "3 2.0" ] || fail "a generic clamp beside a shader: $out"
 out=$("$fledge" shader "$tmp/named.fdg" --target wgsl 2>&1); case $out in *"clamp(f32(id.x), 0.0, 1.0)"*) ;; *) fail "the clamp of a shader beside a generic one: $out" ;; esac
+# an impl of an interface of another file: its functions are lib.length there, and `length` is the built-in one
+mkdir -p "$tmp/far"
+cat > "$tmp/far/lib.fdg" <<'F'
+interface Sized { fn length(x: Self) -> f32 }
+fn size[T: Sized](x: T) -> f32 = length(x)
+F
+cat > "$tmp/far/main.fdg" <<'F'
+use lib
+struct Bar { at: vec2 }
+impl lib.Sized for Bar { fn length(x: Bar) -> f32 = length(x.at)*2.0 }
+fn main() { print(length(vec2(3.0, 4.0)), lib.length(Bar { at: vec2(3.0, 4.0) }), lib.size(Bar { at: vec2(0.0, 2.0) })) }
+F
+out=$("$fledge" run "$tmp/far/main.fdg" 2>&1); [ "$out" = "5.0 10.0 4.0" ] || fail "length beside an impl of another file's interface: $out"
+# the same with code that makes the program again: the result must not depend on that
+cat > "$tmp/again.fdg" <<'F'
+use json
+struct A { n: int }
+fn f(o: uvec2?) { if let q = o { print(q.x*2) } }
+fn main() {
+	f(uvec2(4000000000))
+	print(json.write(A { n: 1 }))
+}
+F
+out=$("$fledge" run "$tmp/again.fdg" 2>&1 | tr '\n' ' '); [ "$out" = '3705032704 {"n":1} ' ] || fail "a lane beside json.write: $out"
 expect FDG0013 '`print` cannot run' <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3) {

@@ -329,7 +329,7 @@ pub const UNKNOWN: &str = "?args";
 #[derive(Default)]
 pub struct Found {
     pub asked: HashSet<(usize, usize)>,
-    /// those whose lane or field is written: not allowed for a vector that is a parameter
+    /// those that are written, or a lane or field of them: other rules hold there for a vector
     written: HashSet<(usize, usize)>,
     /// what the checker saw, None for two types, and how often that changed
     known: HashMap<(usize, usize), (Option<G>, u8)>,
@@ -345,27 +345,30 @@ impl Found {
     pub fn start(&mut self) {
         *self = Found { known: std::mem::take(&mut self.known), ..Found::default() };
     }
-    /// Adds what the checker saw. True if the program has to be made again: it has errors that this may explain, or it
-    /// was made without knowing what is rounded, or that a lane of a parameter is written.
+    /// Adds what the checker saw, if the program has to be made again with that: it has errors that this may explain, or
+    /// it was made without knowing what is rounded, or a vector that is written. Otherwise nothing is kept, so that the
+    /// result does not depend on whether another part of the program needs the types.
     pub fn add(&mut self, seen: Vec<(Span, G)>, errors: bool) -> bool {
         // the types of this round; one place with two types (code that is checked twice) has none
         let mut round: HashMap<(usize, usize), Option<G>> = HashMap::new();
         for (sp, g) in seen {
             round.entry((sp.s, sp.e)).and_modify(|o| if o.as_ref() != Some(&g) { *o = None }).or_insert(Some(g));
         }
-        let (mut new, mut matters) = (false, errors || self.mixed);
-        for (at, g) in round {
-            let own = g.as_ref().is_some_and(|g| g.is_value() && self.written.contains(&at) || matches!(g, G::St(k) if self.half.contains(k)));
-            // a later round knows more: what is around an error may have had a wrong type before. The limit only makes
-            // sure that this ends
-            let (old, changes) = self.known.entry(at).or_insert((None, 0));
-            if *old != g && *changes < 8 {
-                (*old, *changes) = (g, *changes + 1);
-                new = true;
-                matters |= own;
-            }
+        // a later round knows more: what is around an error may have had a wrong type before. The limit only makes
+        // sure that this ends
+        round.retain(|at, g| self.known.get(at).map_or(g.is_some(), |(old, changes)| old != g && *changes < 8));
+        let own = |at: &(usize, usize), g: &G| match g {
+            G::St(k) => self.half.contains(k),
+            _ => g.is_value() && (self.written.contains(at) || matches!(g.kind(), Some(S::U | S::H))),
+        };
+        if round.is_empty() || !(errors || self.mixed || round.iter().any(|(at, g)| g.as_ref().is_some_and(|g| own(at, g)))) {
+            return false;
         }
-        new && matters
+        for (at, g) in round {
+            let known = self.known.entry(at).or_insert((None, 0));
+            *known = (g, known.1 + 1);
+        }
+        true
     }
     /// Forgets what is known from the place `s` on: another text stands there now.
     pub fn cut(&mut self, s: usize) {
@@ -729,7 +732,12 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         }
         l.open.entry((file, m.f.name.clone())).or_default().extend(all);
     }
-    for f in p.impls.iter().flat_map(|i| &i.funcs) {
+    // in the file of the interface: from another one they are called as `lib.length(x)`
+    for (i, f) in p.impls.iter().flat_map(|i| i.funcs.iter().map(move |f| (i, f))) {
+        l.file = file_of(f.sp.s);
+        if l.item(&i.iface).is_none_or(|x| x.0 != l.file) {
+            continue;
+        }
         let key = (file_of(f.sp.s), f.name.clone());
         if !l.funcs.contains_key(&key) {
             l.funcs.insert(key.clone(), (vec![], G::Other, false));
@@ -1641,6 +1649,7 @@ impl Lower<'_> {
                 self.scopes.last_mut().unwrap().insert(n, g);
             }
             SK::Assign(place, op, val) => {
+                self.found.written.insert((place.sp.s, place.sp.e));
                 let tv = self.ex(val);
                 if let Some(r) = root(place) {
                     if self.uniform_arr.contains(r) && !matches!(place.k, EK::Var(..)) {
