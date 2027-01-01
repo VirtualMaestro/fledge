@@ -8,7 +8,7 @@ H = os.path.dirname(os.path.abspath(__file__)); U, A, B, G = os.path.abspath(sys
 N = os.environ.get("ROUNDS", "40000")
 CS = [U]+[os.path.abspath(c) for c in sys.argv[5:]]
 E = {k: v for k, v in os.environ.items() if not k.endswith("_BASE_URL")}
-PEAK = "import resource,subprocess,sys\nr=subprocess.run(sys.argv[1:],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=40)\nprint(r.returncode,resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)"
+PEAK = tempfile.mkdtemp()+"/peak"; subprocess.run(["cc", "-O1", "-w", H+"/peak.c", "-o", PEAK], check=True)
 def cmd(c, t=90, **e):
     try: return subprocess.run(c, capture_output=True, text=True, timeout=t, env={**E, **e})
     except subprocess.TimeoutExpired: return None
@@ -21,9 +21,9 @@ def one(s):
         for i, c in enumerate(CS):
             r = cmd([c, "build", "--release", d+"/a.fdg", "-o", f"{d}/a{i}"])
             if not r or r.returncode: return s, None
-            r = cmd([sys.executable, "-c", PEAK, f"{d}/a{i}"])
-            if not r or not r.stdout.startswith("0 "): return s, None
-            got.append(int(r.stdout.split()[1])//1024)
+            r = cmd([PEAK, f"{d}/a{i}"])
+            if not r or not r.stdout[:1].isdigit(): return s, None
+            got.append(int(r.stdout.split()[0])//1024)
         return s, got
 n = bad = grow = 0
 with cf.ThreadPoolExecutor(int(os.environ.get("J", "3"))) as ex:
