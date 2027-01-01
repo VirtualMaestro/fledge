@@ -246,7 +246,8 @@ pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag>
             let (size, align) = match item.and_then(|_| size_align(g, structs)) {
                 Ok(x) => x,
                 Err(m) => {
-                    let m = m.replace("a ? ", &format!("`{}` ", crate::parser::show_ty(t))); // no type of the GPU
+                    // no type of the GPU: `size_align` does not know its name
+                    let m = ["a ? ", "this type "].iter().fold(m, |m, x| m.replace(x, &format!("`{}` ", crate::parser::show_ty(t))));
                     errs.push(Diag::new("FDG0014", *sp, format!("field `{name}`: {m}")));
                     bad = true;
                     break;
