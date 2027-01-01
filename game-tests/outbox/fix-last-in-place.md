@@ -33,6 +33,6 @@ Peak memory of tests/memory/swap_out.fdg (1,500,000 rounds), Linux:
 
 4,000 random programs with these forms print the same in `run` and `--interpret`, and 80 of them in release with ASan.
 
-This stands on "Removing an item by putting the last one in its place frees it" (branch fix-swap-remove) and has its commit too. Only the last commit is new.
+This stands on #230 and has its commits too. New is only "Loops that free: a[k] = a[len(a)-1] with pop(a) after it takes the last item out first".
 
 Cheers

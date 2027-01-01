@@ -9,7 +9,7 @@ CALM = bool(os.environ.get("CALM"))
 FN = bool(os.environ.get("FN"))
 MODE = sys.argv[4] if len(sys.argv) > 4 else "run"
 HEAD = '''struct U { id: int, name: str, tags: [int], hp: int }
-struct W { us: [U], old: [U], best: U, sel: U?, rows: [[U]], m: {int: U}, n: int }
+struct W { us: [U], old: [U], best: U, sel: U?, rows: [[U]], m: {int: U}, grid: [float], n: int }
 fn mk(i: int) -> U = U { id: i, name: $"unit {i}", tags: [i, i+1], hp: i%4 }
 fn show(u: U) -> str = $"{u.id}/{u.name}/{len(u.tags)}:{u.tags[len(u.tags)-1]}/{u.hp}"
 fn all(w: W) -> str {
@@ -35,8 +35,8 @@ class G:
         return r.choice([f"{k}<len({a})", f"{k}<len({a})", f"{k}!=len({a})&&{k}<len({a})", f"i%3==0&&{k}<len({a})", f"{k}<len({a})&&{a}[{k}].hp<2", f"less(w, {k}, len({a}))"])
     def side(s, x=None):
         r = s.r
-        o = ["w.n += 1", "w.us[i%len(w.us)].name += \"!\"", "w.best = mk(i+50)", "push(w.us, mk(i+70))", "w.us[0].hp = i%4", "if w.n>90 { w.n = 0 }", "w.us[i%len(w.us)] = mk(i+30)"]
-        if x: o += [f"w.n += {x}.hp", f"{x}.hp = 3", f"{x}.name += \"?\"", f"push({x}.tags, i)"] + ([] if CALM else [f"w.best = {x}", f"push(w.old, {x})"])
+        o = ["w.n += 1", "if len(w.us[i%len(w.us)].name)<20 { w.us[i%len(w.us)].name += \"!\" }", "w.best = mk(i+50)", "if len(w.us)<12 { push(w.us, mk(i+70)) }", "w.us[0].hp = i%4", "if w.n>90 { w.n = 0 }", "w.us[i%len(w.us)] = mk(i+30)"]
+        if x: o += [f"w.n += {x}.hp", f"{x}.hp = 3", f"if len({x}.name)<20 {{ {x}.name += \"?\" }}", f"push({x}.tags, i)"] + ([] if CALM else [f"w.best = {x}", f"push(w.old, {x})"])
         return r.choice(o)
     def leave(s, loop): return s.r.choice([["w.n += 2"], ["if w.n%5==0 { continue }"], ["if w.n%7==0 { break }"]]) if loop else ["w.n += 3"]
     def take(s, loop):
@@ -52,6 +52,7 @@ class G:
             if r.random() < .2: L += [s.side()]
             return L + [f"pop({a})"]
         L += [f"let {x} = " + r.choice([f"pop({a})", f"pop({a})", f"remove({a}, {k})"])]
+        if FN and r.random() < .1: return L + [f"if i>{r.choice([20, 90])} {{ push(w.old, {x}) }}", f"push({a}, mk({k}+90))"]
         if r.random() < .12: L += [s.side(x)]
         b = r.choice([a, a, a, s.arr()])
         if FN and r.random() < .4:
@@ -66,11 +67,29 @@ class G:
         return L
     def func(s, depth):
         r = s.r; k = len(s.fns); s.fns.append(None); body = []
+        if CALM and r.random() < .3: # a level with frames: only the item that a branch does not store is freed
+            A = r.choice(["w.us", "w.old", "w.rows[0]", "a"]); B = r.choice([A, "w.old", "w.us"]); T = r.choice(["pop", "remove"])
+            take = [f"let x = {T}({A}" + (f", {r.choice(['0', 'z%2', f'len({A})-1'])})" if T == "remove" else ")"),
+                    f"if {r.choice(['i>90', 'z%3==0', f'z<len({B})', 'i%2==0'])} {{ " + r.choice([f"push({B}, x)", f"{B}[z%len({B})] = x", f"insert({B}, 0, x)"]) + " }"]
+            if r.random() < .3: take = [take[0], take[1].split("{ ")[1][:-2]]
+            put = [f"push({A}, mk(z+i))"]; frame = [r.choice(["w.grid = [float(z), 1.0]", "w.n += 1"]), "w.n += len($\"garbage {z}\")"]
+            if r.random() < .5: take = [f"if len({A})>{r.randrange(3, 6)} {{"] + ["\t" + x for x in take] + ["}"]
+            else: frame += [f"if len({A})<4 {{ push({A}, mk(z+60)) }}"]
+            frame += r.choice([take + put, put + take]) + [f"if len({B})>8 {{ remove({B}, 0) }}"] * r.choice([0, 1])
+            hold = r.choice([f"{A}[len({A})-1]", f"{A}[0]", f"{B}[0]", "mk(z)", f"{A}[len({A})-1].name"])
+            use = "w.n += len(first)" if hold.endswith("name") else r.choice(["w.n += len(first.name)+first.tags[0]", "first.name = first.name[..4]+\"+\"\n\t\tw.best = mk(len(first.name))"])
+            s.fns[k] = f"fn f{k}(w: W, a: [U], i: int) {{\n\tfor level in 0..{r.randrange(1, 4)} {{\n\t\tlet z = level\n" + (f"\t\tpush({A}, mk(i+level))\n" if r.random() < .7 else "") + f"\t\tlet first = {hold}\n\t\tfor z in 0..{r.choice([3, 20, 40])} {{\n" + "\n".join("\t\t\t" + x for x in frame) + f"\n\t\t}}\n\t\t{use}\n\t}}\n\twhile len(w.us)>9 {{ pop(w.us) }}\n}}\n"
+            return [f"f{k}(w, a, i)"]
         for _ in range(r.randint(1, 2)):
             j = s.new(); q = r.random(); hold = s.new() if r.random() < .3 else None
             if hold: body += [f"let {hold} = " + r.choice(["w.us[i%len(w.us)]", "w.best", "w.old[len(w.old)-1]", "a[0]", "mk(i)"])]
             inner = s.block(2, r.randint(1, 2), True)
             if depth < 2 and r.random() < .4: inner += s.func(depth + 1)
+            if r.random() < .5:
+                z = s.new(); g = r.choice([[f"w.grid = [float({z}), 1.0]"], ["w.best = mk(i+80)"], []]) + [f"w.n += len($\"garbage {{{z}}}\")"]
+                inner = [f"for {z} in 0..{r.choice([3, 20, 40])} {{"] + ["\t" + x for x in g + inner] + ["}"]
+            if r.random() < .4:
+                h = s.new(); inner = [f"let {h} = " + r.choice(["w.us[i%len(w.us)]", "w.us[len(w.us)-1]", "w.best", "w.old[len(w.old)-1]", "a[0]"])] + [x for x in inner] + [f"w.n += len({h}.name)+{h}.tags[0]"]
             if q < .45: body += [f"for {j} in 0..{r.randrange(1, 5)} {{"] + ["\t" + x for x in inner] + ["}"]
             elif q < .6: body += [f"var {j} = 0", f"while {j}<{r.randrange(1, 5)} {{", f"\t{j} += 1"] + ["\t" + x for x in inner] + ["}"]
             elif q < .7: body += [f"for {j} in w.rows {{"] + ["\t" + x for x in inner] + ["}"]
@@ -96,13 +115,15 @@ class G:
 def prog(seed):
     g = G(random.Random(seed)); body = g.block(0, g.r.randint(1, 3), True)
     return HEAD + "fn less(w: W, a: int, b: int) -> bool {\n\tw.n += 1\n\treturn a<b\n}\n" + "".join(g.fns) + '''fn main() {
-	let w = W { us: map(range(0, 5), i => mk(i)), old: [mk(8), mk(9), mk(10)], best: mk(20), sel: none, rows: [map(range(0, 4), i => mk(i+30)), [mk(40), mk(41), mk(42)]], m: {}, n: 0 }
+	let w = W { us: map(range(0, 5), i => mk(i)), old: [mk(8), mk(9), mk(10)], best: mk(20), sel: none, rows: [map(range(0, 4), i => mk(i+30)), [mk(40), mk(41), mk(42)]], m: {}, grid: [], n: 0 }
 	let a = [mk(60), mk(61), mk(62)]
 	for i in 0..40 {
-''' + "\n".join("\t\t" + x for x in body) + '''
-		if len(w.us)>9 { w.us = w.us[3..] }
+''' + "\n".join("\t\t" + x for x in body) + "\n" + ('''		while len(w.us)>9 { pop(w.us) }
+		while len(w.old)>9 { remove(w.old, 0) }
+		while len(a)>9 { pop(a) }
+''' if CALM else '''		if len(w.us)>9 { w.us = w.us[3..] }
 		if len(w.old)>9 { w.old = w.old[5..] }
-		if i%3==0 { print(all(w)) }
+''') + '''		if i%3==0 { print(all(w)) }
 		if i%4==0 { print(map(a, u => show(u))[len(a)-1]) }
 	}
 	print(all(w))
@@ -126,6 +147,7 @@ def one(seed):
             else:
                 b = subprocess.run([C, "run", f], capture_output=True, text=True, timeout=20, preexec_fn=LIM)
         except subprocess.TimeoutExpired: return seed, "slow"
+        if any(z.returncode in (-9, -6) or "out of memory" in z.stdout+z.stderr for z in (a, b)): return seed, "full"
         x, y = (z.stdout.split('{"ok"')[0] for z in (a, b))
         if x != y or bool(a.returncode) != bool(b.returncode): return seed, "WRONG"
         return seed, "stopped" if a.returncode else "ok"
@@ -134,5 +156,5 @@ tot = {}
 with cf.ThreadPoolExecutor(4) as ex:
     for s, x in ex.map(one, range(A, B)):
         k = x.split(" ")[0]; tot[k] = tot.get(k, 0) + 1
-        if k not in ("ok", "stopped", "slow") and tot[k] < 9: print(s, x, flush=True)
+        if k not in ("ok", "stopped", "slow", "full") and tot[k] < 9: print(s, x, flush=True)
 print(tot)

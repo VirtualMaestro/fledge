@@ -29,8 +29,8 @@ Peak memory of tests/memory/taken_in_functions.fdg (300,000 rounds), Linux:
 | `fledge run` | 209 MB | 18 MB |
 | `build --release` | 193 MB | 2 MB |
 
-I let random programs run against it, where functions with loops take units out, store them, hold some of them and call each other: 4,500 in `run` against `--interpret`, and 120 in release with ASan. All print the same.
+Random programs run against it: functions with loops and levels take units out, store them, hold some of them or their names, and call each other. The first 4,500 found nothing, as my generator cut its lists with slices, and then a loop frees no unit at all. With `pop` in that place it found a wrong free of mine at once: a level that holds a unit which its frames take out and do not store. That is repaired and has a test (tests/ok/swap_out.fdg), and now 1,500 programs in `run` and 150 in release with ASan print the same as `--interpret`.
 
-This stands on fix-swap-remove and fix-last-in-place and has their commits. Only the commits after them are new.
+This stands on #219, #230 and #231 and has their commits. It needs #219: more frames free units with this change, so the case of #219 would come up more often.
 
 Cheers

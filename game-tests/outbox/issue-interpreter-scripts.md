@@ -33,13 +33,13 @@ Peak memory of the C host after 100,000 and after 400,000 resumes:
 
 So about 41 bytes stay per frame for one unit with a path of 8 numbers. With 100 such units at 60 frames a second that is close to 0.9 GB an hour, and with longer paths more.
 
-It is the same with `fledge run --interpret`: what a loop replaces in older data stays, except in a few simple loops. With `fn make(i: int) -> [int] = array(40, i)` and only `g.a = make(i)` in the loop, the peak is 22 MB after 50,000 rounds and 49 MB after 200,000. spec/memory.md says this for texts ("`run --interpret` keeps the texts that a loop replaces in older data, except in a few simple loops"), not for lists, maps and structs.
+It is the same with `fledge run --interpret`: what a loop replaces in older data stays, except in a few simple loops. With `fn make(i: int) -> [int] = array(40, i)` and only `g.a = make(i)` in the loop, the peak is 22 MB after 50,000 rounds and 49 MB after 200,000. spec/memory.md says this for texts ("`run --interpret` frees replaced texts of any size in fields, but not in items and entries"), not for lists, maps and structs.
 
 spec/streams.md says it in half a sentence ("With `--interpret`, a loop that keeps anything keeps every item"), and spec/concurrency.md for `parallel for`. "Coroutines" in spec/embedding.md doesn't say it at all, and there it matters most: short calls free everything at their end, but a coroutine lives as long as the level, and the interpreter is what a host gets when it doesn't ask for machine code. On systems that allow no code made at run time it is the only way.
 
 Two questions:
 
 1. Is it planned that the interpreter frees replaced values in such loops as compiled code does? The plan from own.rs is there, it only isn't used.
-2. Until then, shall I send a PR that says it in those two places, with the ways around it: `fledge_context_jit`, or the long-lived data on the side of the host and a short call per frame?
+2. Until then, shall I send a PR that says it in spec/memory.md and spec/embedding.md, with the ways around it: `fledge_context_jit`, or the long-lived data on the side of the host and a short call per frame?
 
 Cheers

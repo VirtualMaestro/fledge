@@ -28,6 +28,8 @@ Peak memory of tests/memory/swap_out.fdg (1,500,000 rounds), Linux:
 
 4,500 random programs with such branches print the same in `run` and `--interpret`, and 60 of them in release with ASan.
 
-What is left: `a[k] = a[len(a)-1]`, then `pop(a)`. There the item has two places for a moment, so the loop still frees no value of its type. I have an idea for that one too, it will be a change of its own.
+In a release build an `if` with more than 100 `else if` after it is written side by side (`chain` in cgen.rs). It drops the item too now, and `Keep::check` counts these drops, so a backend that forgets one stops.
+
+The other way to write it, `a[k] = a[len(a)-1]`, then `pop(a)`, is in #231, and functions with loops of their own are in #232.
 
 Cheers
