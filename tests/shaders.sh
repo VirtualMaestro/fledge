@@ -665,13 +665,6 @@ done
 for x in 'struct vs_in_own {' 'float(i), 1.0f), vs_in(q)' 'uint i_in_own \[\[vertex_id\]\]' 'float4(vs3_in.x, vs3_in.y' 'i < i_end2;'; do
     grep -q "$x" "$dir/made.metal" || fail "msl of made_names.fdg: no $x"
 done
-# subgroup_invocation_id in a workgroup of two dimensions: only Metal
-printf '@compute(8, 8)\nfn two(@builtin(subgroup_invocation_id) s: int, out: [int]) {\n\tout[s] = s\n}\n' >"$dir/two.fdg"
-for t in wgsl spirv hlsl; do
-    out=$("$fledge" shader "$dir/two.fdg" --target $t 2>&1)
-    case $out in *'"FDG0023"'*"workgroup of one dimension"*) ;; *) fail "$t of a subgroup in two dimensions: $out" ;; esac
-done
-"$fledge" shader "$dir/two.fdg" --target msl >"$dir/log" 2>&1 || fail "msl of a subgroup in two dimensions: $(head -c 400 "$dir/log")"
 # ray queries and mesh shaders: not in WGSL nor GLSL ES (FDG0023, naming the target)
 for t in wgsl:WGSL glsl:"GLSL ES"; do
     out=$("$fledge" shader "$here/rayquery.fdg" --target "${t%%:*}" 2>&1)

@@ -41,10 +41,6 @@ fn module_with(wgsl: &str, change: impl FnOnce(&mut naga::Module)) -> Result<(na
         .map_err(|e| {
             let text = e.emit_to_string(wgsl);
             let refused = text.contains("Division by zero").then(|| refused(wgsl, "division by zero", e.location(wgsl).map(|l| l.offset as usize))).flatten();
-            if text.contains("Workgroup size is multi dimensional") {
-                let name = text.split("Entry point ").nth(1).and_then(|x| x.split(' ').next()).unwrap_or("");
-                return format!("FDG0023: `{name}` takes subgroup_invocation_id, which needs a workgroup of one dimension in every target but msl; write @compute(64) instead of @compute(8, 8), or use --target msl");
-            }
             refused.unwrap_or_else(|| format!("internal error: the WGSL written does not validate:\n{text}\n{wgsl}"))
         })?;
     Ok((m, info))
