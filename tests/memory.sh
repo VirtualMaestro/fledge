@@ -83,7 +83,8 @@ one() {
 }
 export -f one fail limit
 export secs fledge cc san leak_opt link="${libs[*]}" # bash does not export arrays
-printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
+printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {} ||
+    fail "not every program was checked with ASan: an xargs or bash of this script failed"
 
 [ "$(uname)" = Darwin ] && ! command -v leaks >/dev/null && echo "SKIP memory leaks: no leaks (Xcode command line tools)"
 [ "$(uname -sm)" = "Darwin x86_64" ] && echo "SKIP memory leaks: \`leaks\` leaves stopped programs on Intel Macs, and the CI machine froze around them (see tests/objc.sh)"
@@ -304,6 +305,7 @@ flat() {
 }
 export -f flat peak
 export short
-printf '%s\n' tests/memory/*.fdg | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'flat "$1"' _ {}
+printf '%s\n' tests/memory/*.fdg | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'flat "$1"' _ {} ||
+    fail "not every program of tests/memory was measured: an xargs or bash of this script failed"
 [ -e "$tmp/failed" ] && exit 1
 echo "memory tests passed"
