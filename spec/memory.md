@@ -174,10 +174,11 @@ Memory is given back by regions, never one value at a time:
   moves, when it is stored into one other place. That may be in a branch: after `let x = pop(a)`, `if keep { push(b, x) }`
   moves the item or gives it up, and so does `if k<len(a) { a[k] = x }`, which puts the last item in the place of another
   one (tests/memory/swap_out.fdg). The store may stand after `else`, in an `else if` or deeper in branches, not in a loop
-  there, and may be the only one. Before it, and after it in the same block, x may be read and its fields set (`x.at = k`).
+  there, and may be the only one. Otherwise x is only read for numbers and texts, or
+  its fields are set (`x.at = k`): no call gets x itself.
   The other branches and what follows the `if` must not use x. See tests/memory/branch_stores.fdg.
-  `a[k] = a[len(a)-1]` with `pop(a)` right after it is the same, also with `let n = len(a)-1` before it or `if k<n` around
-  the store. k is a number, a variable or a field there.
+  `a[k] = a[len(a)-1]` with `pop(a)` right after it is the same, also with `let n = len(a)-1` before it (only a `let` without
+  calls may stand between them) or `if k<n` or `if k!=n` around the store. k is a number, a variable or a field there.
   Texts of more than 4 KB are not freed this way.
 - **New values made by calls.** A literal is made directly in the arena of the place that it is stored into. The value of
   a call is moved there when the round ends with it: `w.row = map(a, f)`, `w.grid[i] = array(n, 0)`,

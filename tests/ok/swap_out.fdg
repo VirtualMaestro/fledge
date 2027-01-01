@@ -89,17 +89,18 @@ test "the last one is stored before it is taken out" {
 		drop(w.units, i*3%len(w.units))
 		push(w.units, unit(i))
 		let n = len(w.units)-1
-		let k = i%len(w.units)
+		let k = i%5
 		w.units[k] = w.units[n]
 		pop(w.units)
 		if k<len(w.units) { w.units[k].name += "." }
 		push(w.units, unit(i+50))
-		if i%7!=len(w.units)-1 { w.units[i%5] = w.units[len(w.units)-1] }
+		let m = (i*3)%5
+		if m<len(w.units)-1 { w.units[m] = w.units[len(w.units)-1] }
 		pop(w.units)
 		push(w.units, unit(i+70))
 		first.name += "!"
 	}
-	assert text(w.units)=="95 unit 95 190 3, 116 unit 116 232 0, 118 unit 118 236 2, 98 unit 98 196 2, 119 unit 119 238 3"
+	assert text(w.units)=="95 unit 95 190 3, 97 unit 97 194 1, 99 unit 99 198 3, 48 unit 48. 96 0, 119 unit 119 238 3"
 	assert len(first.name)==56
 }
 
@@ -185,6 +186,49 @@ test "an item goes into one place in some branch" {
 	assert text(w.old)=="48 unit 48 96 0, 34 unit 34 68 2, 6 unit 6 12 2, 54 unit 54+ 108 2, 58 unit 58+ 116 2"
 	assert w.best.name=="unit 60"&&w.n==82
 	if let u = w.sel { assert u.name=="unit 59" }
+}
+
+struct Node { id: int, kids: [Node] }
+
+fn leaf(i: int) -> Node = Node { id: i, kids: [] }
+
+test "the store changes which array the pop takes from" {
+	let g = [[[0], [5], [1]], [[7], [8]]]
+	g[g[0][0][0]][0] = g[g[0][0][0]][len(g[g[0][0][0]])-1]
+	pop(g[g[0][0][0]])
+	assert len(g[0])==3&&len(g[1])==1
+	let n = leaf(0)
+	push(n.kids, n)
+	push(n.kids, leaf(1))
+	push(n.kids, Node { id: 2, kids: [leaf(3)] })
+	n.kids[0].kids[0] = n.kids[0].kids[len(n.kids[0].kids)-1]
+	pop(n.kids[0].kids)
+	assert join(map(n.kids, k => $"{k.id}:{len(k.kids)}"), " ")=="2:0 1:0 2:0"
+}
+
+struct Box { v: [int] }
+
+struct Store { boxes: [Box], box: Box, units: [Unit] }
+
+fn unpack(s: Store) {
+	for k in 0..3 {
+		push(s.units, unit(1000+k))
+		let first = s.units[len(s.units)-1]
+		for i in 0..9 {
+			push(s.boxes, Box { v: [i] })
+			let x = pop(s.boxes)
+			s.box = x
+			remove(s.units, 0)
+			push(s.units, unit(i))
+		}
+		assert first.id==1000+k
+	}
+}
+
+test "a level holds a unit while its frames free only boxes" {
+	let s = Store { boxes: [], box: Box { v: [] }, units: [unit(1)] }
+	for i in 0..3 { unpack(s) }
+	assert s.box.v[0]==8&&s.units[len(s.units)-1].id==8
 }
 
 fn main() {

@@ -406,7 +406,7 @@ fn lasts(p: &Prog, b: &mut Vec<Stmt>, locals: &mut Vec<Ty>) {
             SK::Match(m) => m.arms.iter_mut().for_each(|a| lasts(p, &mut a.body, locals)),
             _ => {}
         }
-        if let Some(new) = b.get(at + 1).and_then(|next| last_out(p, at.checked_sub(1).map(|i| &b[i]), &b[at], next, locals.len())) {
+        if let Some(new) = b.get(at + 1).and_then(|next| last_out(p, &b[..at], &b[at], next, locals.len())) {
             let SK::Let(.., x, _) = &new[new.len() - 2].k else { unreachable!() };
             locals.push(x.ty.clone());
             let n = new.len();
@@ -418,14 +418,25 @@ fn lasts(p: &Prog, b: &mut Vec<Stmt>, locals: &mut Vec<Ty>) {
     }
 }
 /// The statements for the store `s` and the `pop` after it; `last` is the number of the new variable
-fn last_out(p: &Prog, before: Option<&Stmt>, s: &Stmt, next: &Stmt, last: usize) -> Option<Vec<Stmt>> {
-    /// a place or a number that reads the same before and after the `pop`
+fn last_out(p: &Prog, before: &[Stmt], s: &Stmt, next: &Stmt, last: usize) -> Option<Vec<Stmt>> {
+    /// no item: the store or the `pop` could change it
+    fn plain(e: &Expr) -> bool {
+        matches!(e.k, EK::Var(..) | EK::Int(_)) || matches!(&e.k, EK::Field(x, ..) if plain(x))
+    }
+    /// Is the array e another one after an item of some `[T]` is replaced? `n.kids[0].kids` may be, when `n.kids[0]` is n.
+    fn moves(e: &Expr, of: &Ty) -> bool {
+        match &e.k {
+            EK::Field(x, ..) => moves(x, of),
+            EK::Index(x, _) => x.ty == *of || moves(x, of),
+            _ => false,
+        }
+    }
     fn same(x: &Expr, y: &Expr) -> bool {
         match (&x.k, &y.k) {
             (EK::Var(_, v), EK::Var(_, w)) => v == w,
             (EK::Int(v), EK::Int(w)) => v == w,
             (EK::Field(x, .., f), EK::Field(y, .., g)) => f == g && same(x, y),
-            (EK::Index(x, i), EK::Index(y, j)) => matches!(x.ty, Ty::Arr(_)) && same(x, y) && same(i, j),
+            (EK::Index(x, i), EK::Index(y, j)) => matches!(x.ty, Ty::Arr(_)) && same(x, y) && plain(i) && same(i, j),
             _ => false,
         }
     }
@@ -433,7 +444,7 @@ fn last_out(p: &Prog, before: Option<&Stmt>, s: &Stmt, next: &Stmt, last: usize)
     let EK::Call(_, _, a, Callee::Builtin(B::Pop)) = &out.k else { return None };
     let a = &a[0];
     let Ty::Arr(item) = &a.ty else { return None };
-    if p.is_value(item) || !matches!(**item, Ty::Struct(_) | Ty::Arr(_) | Ty::Map(..) | Ty::Enum(_, 0)) || p.deletes(item) {
+    if p.is_value(item) || !matches!(**item, Ty::Struct(_) | Ty::Arr(_) | Ty::Map(..) | Ty::Enum(_, 0)) || p.deletes(item) || moves(a, &a.ty) {
         return None;
     }
     let end = |e: &Expr| -> Option<Expr> {
@@ -444,10 +455,17 @@ fn last_out(p: &Prog, before: Option<&Stmt>, s: &Stmt, next: &Stmt, last: usize)
             },
             _ => None,
         };
-        match (&e.k, before.map(|b| &b.k)) {
-            (EK::Var(_, v), Some(SK::Let(_, _, _, false, _, e, w))) if v == w => minus(e),
-            _ => minus(e),
+        // other variables may stand between `let n = len(a)-1` and the store, when nothing runs there
+        fn quiet(e: &Expr) -> bool {
+            let mut ok = !matches!(e.k, EK::Match(_) | EK::CallFn(..) | EK::Call(..)) || matches!(&e.k, EK::Call(_, _, _, Callee::Builtin(B::Len)));
+            crate::fast::parts(e, &mut |x| ok &= quiet(x));
+            ok
         }
+        let EK::Var(_, v) = &e.k else { return minus(e) };
+        before.iter().rev().map_while(|s| match &s.k {
+            SK::Let(_, _, _, set, _, e, w) if quiet(e) => Some((e, (w == v).then_some(*set))),
+            _ => None,
+        }).find_map(|(e, is)| is.map(|set| (e, set))).and_then(|(e, set)| if set { None } else { minus(e) })
     };
     let (guard, store) = match &s.k {
         SK::If(c, yes, no) if no.is_empty() && yes.len() == 1 => (Some(c), &yes[0]),
@@ -455,10 +473,6 @@ fn last_out(p: &Prog, before: Option<&Stmt>, s: &Stmt, next: &Stmt, last: usize)
     };
     let SK::Assign(to, None, from) = &store.k else { return None };
     let (EK::Index(x, k), EK::Index(y, n)) = (&to.k, &from.k) else { return None };
-    // (no item in k: it could be the one that goes)
-    fn plain(e: &Expr) -> bool {
-        matches!(e.k, EK::Var(..) | EK::Int(_)) || matches!(&e.k, EK::Field(x, ..) if plain(x))
-    }
     if !same(x, a) || !same(y, a) || !plain(k) || from.ty != **item {
         return None;
     }

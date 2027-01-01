@@ -1334,11 +1334,8 @@ fn kdrops(p: &Prog, w: &Walk, from: &Origins, shared: &HashSet<String>, own: &Id
             continue;
         }
         // in a loop that has the arena while it runs (`Keep::over`) it waits in the lists of that loop, as `frees` planned it
-        if matches!(skipped.and_then(|s| k.gives_up(s)), Some(Target::OuterOr(t)) if k.over.contains(t)) {
-            continue;
-        }
-        // in a loop that has the arena while it runs (`Keep::over`) it waits in the lists of that loop, as `frees` planned it
-        if matches!(k.outs.get(&(site.value as *const Expr)), Some((Target::OuterOr(t), _)) if k.over.contains(t)) {
+        let planned = k.outs.get(&(site.value as *const Expr)).map(|o| &o.0).or_else(|| k.gives_up(skipped?));
+        if matches!(planned, Some(Target::OuterOr(t)) if k.over.contains(t)) {
             continue;
         }
         let (Some(Target::Outer), Some((ty, key))) = (w.target(site, &[], own, true), taken(site.value)) else { continue };
