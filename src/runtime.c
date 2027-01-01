@@ -1774,7 +1774,8 @@ _Static_assert(sizeof(tn_side) <= 144, "tn_side must fit the slots in clif.rs an
 _Static_assert(_Alignof(tn_side) <= _Alignof(uint64_t), "tn_side must be aligned in the interpreter slot");
 // A loop in a function that got the arena ks of its caller (tn_ks) frees what it replaces there too: while it runs, ks has
 // the marks and lists of this loop (tn_side_enter_ks), and its own ones wait in cur1, chunk1, f1, np1. `by` is the side
-// arena of that loop, whose `over` is ks. Nothing else stores into ks meanwhile: such a loop calls no function that takes it.
+// arena of that loop, whose `over` is ks. Nothing else stores into ks meanwhile: such a loop calls no function that takes it, but for
+// those that only take out and have no such loop (own::Drops::plain).
 // `lets`: the caller lets the function free what its own loop made too (tn_ksd). Then blocks from before this loop began
 // go to the lists of the caller's loop, which frees them when its next round begins: this round of it may still hold them.
 // the side arenas of this thread, innermost first (see tn_home)
@@ -1897,9 +1898,9 @@ static void tn_sides_back(void *s) {
 TN tn_side *tn_ks_take(void) { tn_side *s = tn_ks; tn_ks = 0; return s; }
 TN int64_t tn_ksd_take(void) { int64_t d = tn_ksd; tn_ksd = 0; return d; }
 TN void tn_ks_set(tn_side *s) { if (s) TN_LENT(s, "at a call"); tn_ks = s; tn_ksd = 0; }
-TN void tn_ks_set_d(tn_side *s) { tn_ks_set(s); tn_ksd = s != 0; }
-// the same when the function that calls may let it do so or not
-TN void tn_ks_pass(tn_side *s, int64_t ksd) { tn_ks_set(s); tn_ksd = s && ksd; }
+TN void tn_ks_pass(tn_side *s, int64_t ksd) { tn_ks_set(s); tn_ksd = s ? ksd : 0; }
+// the same for a function that only takes out: it has no loop that borrows s, so s may be lent to the loop that calls it
+TN void tn_ks_pass_on(tn_side *s, int64_t ksd) { tn_ks = s; tn_ksd = s ? ksd : 0; }
 TN void tn_side_enter(tn_side *s) {
     if (!tn_sides && tn_ar.text_lo) tn_text_none();
     tn_chunk *c = tn_spare; // first of all: without memory for it the loop did not begin
