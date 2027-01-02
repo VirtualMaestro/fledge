@@ -241,10 +241,7 @@ pub struct Facts {
     /// where the program puts values that may have another place already (src/own.rs)
     pub seconds: std::sync::OnceLock<crate::own::Seconds>,
     /// what each function may free in the arena of its caller (see `Facts::kdrops`)
-    kdrops: Vec<std::sync::OnceLock<(HashSet<String>, Vec<Ty>)>>,
-    /// `own::shared_of` and `own::above` of each function
-    shared: Vec<std::sync::OnceLock<HashSet<String>>>,
-    above: Vec<std::sync::OnceLock<HashSet<String>>>,
+    kdrops: Vec<std::sync::OnceLock<(HashSet<String>, HashSet<Ty>)>>,
 }
 /// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
 /// What its code does first; the closure is the first parameter.
@@ -855,7 +852,7 @@ impl Facts {
                 back[i] = Back { holds, frees: f.ret_ty == Ty::Obj, ..Back::default() };
             }
         }
-        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], lent: vec![], finds: vec![], idle: vec![], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default(), kdrops: vec![Default::default(); n], shared: vec![Default::default(); n], above: vec![Default::default(); n] };
+        let mut f = Facts { funcs, stores, tidy, values, back, pkeep: vec![false; n], lent: vec![], finds: vec![], idle: vec![], asks: vec![], links, quiet: quiet.clone(), seconds: Default::default(), kdrops: vec![Default::default(); n] };
         f.finds = if lend { crate::own::finds(p, &f.values, &f.links.calls) } else { vec![None; n] };
         (f.pkeep, f.lent) = f.param_keepers(p, owns, lend);
         f.idle = (0..n).map(|i| f.pkeep[i] && crate::own::idle(p, &p.funcs[i], &f.lent[i], &f.values, &f.finds)).collect();
@@ -870,14 +867,8 @@ impl Facts {
         f.asks = f.links.calls.iter().map(|c| c.iter().any(|g| f.pkeep[*g])).collect();
         f
     }
-    pub fn shared(&self, p: &Prog, g: usize) -> &HashSet<String> {
-        self.shared[g].get_or_init(|| crate::own::shared_of(p, self, g))
-    }
-    pub fn above(&self, p: &Prog, g: usize) -> &HashSet<String> {
-        self.above[g].get_or_init(|| crate::own::above(p, self, g))
-    }
     /// The types that function `g` may free in the arena that its caller gives it, and the types of the places there
-    pub fn kdrops(&self, p: &Prog, g: usize) -> &(HashSet<String>, Vec<Ty>) {
+    pub fn kdrops(&self, p: &Prog, g: usize) -> &(HashSet<String>, HashSet<Ty>) {
         self.kdrops[g].get_or_init(|| crate::own::kdrops_of(p, self, g))
     }
     /// The functions that keep only through stores into their parameters' data (see `pkeep`): the largest set
