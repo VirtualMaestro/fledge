@@ -1821,6 +1821,16 @@ impl<'a> C<'a> {
             self.line(format!("int32_t {t}; if (__builtin_expect(__builtin_{f}_overflow({l}, {r}, &{t}), 0)) tn_panic(217, {line}, 0, 0);"));
             return t;
         }
+        // gcc 12 and later take a number for 0.0 or for no -0.0 when they see an int become it, or its `fabs`, in the same
+        // expression, and make `0.0 - (double)n` and `0.0 + -(double)n` -0.0 for n = 0. They do not look into a variable.
+        if matches!(op, Op::Add | Op::Sub) && matches!(ty, Ty::Float | Ty::F32) {
+            let sees = |v: &str| ["(double)", "(float)", "fabs", " ? "].iter().any(|w| v.contains(w));
+            if sees(l) || sees(r) {
+                let l = if sees(l) { self.atom(ty, l) } else { l.into() };
+                let r = if sees(r) { self.atom(ty, r) } else { r.into() };
+                return self.inline(ty, format!("{l} {} {r}", if op == Op::Add { "+" } else { "-" }));
+            }
+        }
         let v = match (op, ty) {
             (Op::Add, Ty::Str) => return self.tmp(ty, format!("tn_concat({l}, {r})")),
             (Op::Div | Op::Rem, _) if ty.is_integer() => {
@@ -3326,9 +3336,10 @@ impl<'a> C<'a> {
                     } else {
                         // the arena of the caller only when that one lets this function too
                         let d = match (self.keep.lets_drop(e), t) {
-                            (false, _) => "0",
-                            (_, Target::Loop(_)) => "1",
-                            _ => leave(t),
+                            (0, _) => "0".into(),
+                            (d, Target::Loop(_)) => d.to_string(),
+                            (1, _) => leave(t).into(),
+                            (d, _) => format!("({0}) ? ({0}) | {d} : 0", leave(t)),
                         };
                         self.line(format!("tn_ks = {t}; tn_ksd = {d};"));
                     }
